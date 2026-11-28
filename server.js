@@ -1,4 +1,5 @@
 const express = require('express');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
@@ -75,6 +76,8 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
+// Comprimir HTML, CSS y JavaScript para reducir transferencia en conexiones móviles.
+app.use(compression({ threshold: 1024 }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.set('trust proxy', 1);
 
@@ -83,14 +86,6 @@ const infoLimiter = rateLimit({
     max: 30,
     skipFailedRequests: true,
     message: { error: 'Demasiadas consultas correctas desde esta IP. Inténtalo más tarde.' }
-});
-
-const downloadLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000,
-    max: 5,
-    // No descontar el cupo por intentos que terminan en HTTP 4xx/5xx.
-    skipFailedRequests: true,
-    message: { error: 'Has alcanzado el límite de descargas correctas por hora.' }
 });
 
 function normalizeUrl(value) {
@@ -2341,7 +2336,7 @@ app.post('/api/gallery', infoLimiter, async (req, res) => {
     }
 });
 
-app.post('/api/image/download', downloadLimiter, async (req, res) => {
+app.post('/api/image/download', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL de la imagen es requerida.' });
     const controller = new AbortController();
@@ -2660,7 +2655,7 @@ async function finalizeMp4(videoPath, audioPath, tempDir, id, targetHeight = nul
     return finalPath;
 }
 
-app.post('/api/download-best', downloadLimiter, async (req, res) => {
+app.post('/api/download-best', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
     const requestedFormatId = String(req.body?.formatId || '');
@@ -2948,8 +2943,17 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
     }
 });
 
-app.get('*', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+app.use((req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.path.startsWith('/api/')) {
+        return res.status(404).json({ error: 'Ruta API no encontrada.' });
+    }
+    return res.status(404).type('html').send(
+        '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>Página no encontrada | MediaGrab Pro</title><body style="font-family:system-ui;background:#101114;color:#f1f1f1;padding:2rem;max-width:42rem;margin:auto">' +
+        '<h1>Página no encontrada</h1><p>La dirección que buscas no existe o ya no está disponible.</p>' +
+        '<p><a style="color:#e8cd83" href="/">Volver a MediaGrab Pro</a></p></body></html>'
+    );
 });
 
 const PORT = process.env.PORT || 3000;
