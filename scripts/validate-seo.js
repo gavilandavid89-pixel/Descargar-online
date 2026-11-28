@@ -37,7 +37,9 @@ for (const [, absolute, route] of urls) {
   assert.match(page, /rel="canonical"/);
   assert.match(page, /<h1[ >]/);
   assert.match(page, /<script type="application\/ld\+json">/);
-  assert.match(page, /href="\/"|href="\/"/);
+  assert.match(page, /href="\/"/);
+  assert.match(page, /name="twitter:title"/);
+  assert.match(page, /name="twitter:description"/);
 }
 assert.match(server, /windowMs: 24 \* 60 \* 60 \* 1000/);
 assert.match(server, /max: 5/);
