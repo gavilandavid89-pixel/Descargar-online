@@ -85,17 +85,6 @@ const infoLimiter = rateLimit({
     message: { error: 'Demasiadas consultas correctas desde esta IP. Inténtalo más tarde.' }
 });
 
-const downloadLimiter = rateLimit({
-    // El proyecto no tiene cuentas de usuario: el cupo se aplica por IP pública.
-    // Es un límite diario práctico, no una identificación individual de personas.
-    windowMs: 24 * 60 * 60 * 1000,
-    max: 5,
-    skipFailedRequests: true,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    message: { error: 'Has alcanzado el límite de 5 descargas correctas en las últimas 24 horas desde esta dirección IP.' }
-});
-
 function normalizeUrl(value) {
     return typeof value === 'string' ? value.trim() : '';
 }
@@ -2344,7 +2333,7 @@ app.post('/api/gallery', infoLimiter, async (req, res) => {
     }
 });
 
-app.post('/api/image/download', downloadLimiter, async (req, res) => {
+app.post('/api/image/download', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL de la imagen es requerida.' });
     const controller = new AbortController();
@@ -2663,7 +2652,7 @@ async function finalizeMp4(videoPath, audioPath, tempDir, id, targetHeight = nul
     return finalPath;
 }
 
-app.post('/api/download-best', downloadLimiter, async (req, res) => {
+app.post('/api/download-best', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
     const requestedFormatId = String(req.body?.formatId || '');
