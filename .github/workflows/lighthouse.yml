@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: 20
       - name: Install app runtime dependencies
-        run: npm install --no-save express@4.19.2 express-rate-limit@7.2.0
+        run: npm install --no-save express@4.19.2 express-rate-limit@7.2.0 compression@1.8.1
       - name: Run Lighthouse on homepage and seven SEO guides
         uses: treosh/lighthouse-ci-action@v12
         with:
