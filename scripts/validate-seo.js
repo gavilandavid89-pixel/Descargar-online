@@ -41,7 +41,7 @@ for (const [, absolute, route] of urls) {
   assert.match(page, /name="twitter:title"/);
   assert.match(page, /name="twitter:description"/);
 }
-assert.match(server, /windowMs: 24 \* 60 \* 60 \* 1000/);
-assert.match(server, /max: 5/);
+assert.doesNotMatch(server, /downloadLimiter/);
+assert.doesNotMatch(server, /Has alcanzado el límite de descargas/);
 assert.match(server, /return res\.status\(404\)/);
-console.log('SEO validation passed: homepage, 7 landing pages, robots, sitemap, daily limit (5) and 404 handling.');
+console.log('SEO validation passed: homepage, 7 landing pages, robots, sitemap, unlimited downloads and 404 handling.');
