@@ -93,7 +93,7 @@ const downloadLimiter = rateLimit({
     skipFailedRequests: true,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    message: { error: 'Has alcanzado el límite de 5 descargas correctas en las últimas 24 horas desde esta conexión.' }
+    message: { error: 'Has alcanzado el límite de 5 descargas correctas en las últimas 24 horas desde esta dirección IP.' }
 });
 
 function normalizeUrl(value) {
