@@ -1,4 +1,5 @@
 const express = require('express');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
@@ -75,6 +76,8 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
+// Comprimir HTML, CSS y JavaScript para reducir transferencia en conexiones móviles.
+app.use(compression({ threshold: 1024 }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.set('trust proxy', 1);
 
