@@ -32,9 +32,9 @@
     }
     </script>
     <script src="https://cdn.tailwindcss.com" defer></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print" onload="this.media='all'">\n    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
 
-    <link rel="stylesheet" href="/text-tone.css?v=3">
+    <link rel="stylesheet" href="/text-tone.css?v=3" media="print" onload="this.media='all'">\n    <noscript><link rel="stylesheet" href="/text-tone.css?v=3"></noscript>
     <style id="metallic-theme">
         :root { color-scheme: dark; --metal-gold:#d6b66a; --metal-gold-bright:#ffe6a0; --metal-gray:#555b63; --metal-black:#101114; }
         body { background: radial-gradient(ellipse at top, #454a51 0%, #24272c 42%, #101114 100%) !important; color:#f1f1f1 !important; }
@@ -61,7 +61,7 @@
         #galleryList img { aspect-ratio:4/3; object-fit:cover; width:100%; border-radius:.6rem; }
         #galleryList button { background:linear-gradient(145deg,#30343a,#17191d); border:1px solid var(--metal-gold); padding:.55rem; text-align:left; min-width:0; }
         #galleryList button span { display:block; overflow-wrap:anywhere; color:#e9e9e9; font-size:.78rem; margin-top:.45rem; }
-        .metallic-title { color:#e8cd83 !important; text-shadow:0 0 14px #d6b66a45; }
+        .metallic-title { color:#e8cd83 !important; text-shadow:0 0 14px #d6b66a45; }\n        #fetchForm input, #fetchForm button { min-height:44px; }\n        nav[aria-label="Guías de descarga por plataforma"] a { display:flex; align-items:center; min-height:44px; }
 
         #creatorView .creator-no-thumbnail { background:linear-gradient(145deg,#292b30,#17191d); }
         #creatorView .creator-card { box-shadow:none !important; border-radius:0 !important; }
@@ -191,13 +191,13 @@
                 
                 <!-- Miniatura -->
                 <div class="w-full md:w-5/12 flex-shrink-0">
-                    <img id="thumbImg" src="" alt="Vista previa del contenido multimedia analizado" loading="lazy" decoding="async" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
+                    <img id="thumbImg" src="" width="400" height="225" alt="Vista previa del contenido multimedia analizado" loading="lazy" decoding="async" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
                 </div>
 
                 <!-- Info y Metadatos -->
                 <div class="w-full md:w-7/12 flex flex-col justify-between">
                     <div>
-                        <h3 id="videoTitle" class="text-xl font-bold mb-2 line-clamp-2 text-white"></h3>
+                        <h2 id="videoTitle" class="text-xl font-bold mb-2 line-clamp-2 text-white"></h2>
                         <p id="videoUploader" class="text-sm text-indigo-400 font-medium mb-4"></p>
                         <button id="viewCreatorButton" type="button" class="hidden mb-4 rounded-xl border border-amber-300/50 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-amber-200 transition hover:bg-slate-800">
                             <i class="fa-solid fa-user-group mr-2"></i>Ver perfil del creador
