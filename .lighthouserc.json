@@ -16,13 +16,21 @@
         "http://localhost:3000/descargar-imagenes-gif/"
       ],
       "settings": {
-        "preset": "mobile",
         "onlyCategories": [
           "performance",
           "accessibility",
           "best-practices",
           "seo"
-        ]
+        ],
+        "formFactor": "mobile",
+        "screenEmulation": {
+          "mobile": true,
+          "width": 390,
+          "height": 844,
+          "deviceScaleFactor": 3,
+          "disabled": false
+        },
+        "throttlingMethod": "simulate"
       }
     },
     "assert": {
