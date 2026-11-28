@@ -89,11 +89,11 @@ const downloadLimiter = rateLimit({
     // El proyecto no tiene cuentas de usuario: el cupo se aplica por IP pública.
     // Es un límite diario práctico, no una identificación individual de personas.
     windowMs: 24 * 60 * 60 * 1000,
-    max: 3,
+    max: 5,
     skipFailedRequests: true,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    message: { error: 'Has alcanzado el límite de 3 descargas correctas por día desde esta conexión.' }
+    message: { error: 'Has alcanzado el límite de 5 descargas correctas en las últimas 24 horas desde esta conexión.' }
 });
 
 function normalizeUrl(value) {
