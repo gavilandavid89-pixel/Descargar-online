@@ -638,7 +638,7 @@
                         ? String(Number(f.width)) + ' × ' + String(Number(f.height)) + ' px (' + orientationLabel + ')'
                         : (Number(f.height) > 0
                             ? 'Formato vertical · ' + Number(f.height) + ' px de alto'
-                            : 'Resolución no disponible'));
+                            : ''));
 
                 const sizeLabel = formatBytes(f.filesize);
                 const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
@@ -647,11 +647,11 @@
                 const codecLabel = codecName ? ` · ${codecName}` : '';
                 const audioLabel = f.hasAudio === false ? ' · audio aparte (se combina al descargar)' : '';
                 const qualityBadge = bestQualityFormat && bestQualityFormat.formatId === f.formatId ? ' · ★ recomendada' : '';
-                const rateBps = Number(f.rateBps || 0);
+                const rateBps = ['video', 'total'].includes(f.rateScope) ? Number(f.rateBps || 0) : 0;
                 const rateValue = rateBps >= 1000000
                     ? `${(rateBps / 1000000).toFixed(1)} Mbps`
                     : rateBps >= 1000 ? `${Math.round(rateBps / 1000)} kbps` : '';
-                const rateLabel = rateValue ? ` · ${f.rateApproximate ? '≈ ' : ''}${rateValue}` : '';
+                const rateLabel = rateValue ? ` · ${rateValue}` : '';
                 label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${rateLabel}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
 
                 const actionBtn = document.createElement('button');
