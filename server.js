@@ -846,13 +846,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
                 estimatedBitrateKbps: 0,
                 formatId
             };
-        }).filter(Boolean).sort((a, b) =>
-            Number(b.height) - Number(a.height) ||
-            Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0) ||
-            Number(b.filesize || 0) - Number(a.filesize || 0) ||
-            Number(b.width || 0) - Number(a.width || 0) ||
-            Number(b.fps || 0) - Number(a.fps || 0)
-        );
+        // Mantener el orden original de GenDownload: no inferimos una jerarquía
+        // de calidad a partir de resolución, bitrate, tamaño o FPS.
+        }).filter(Boolean);
 
         if (!formats.length) throw new Error('GenDownload no devolvió enlaces de vídeo utilizables.');
 
