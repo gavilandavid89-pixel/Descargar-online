@@ -103,7 +103,7 @@ jobs:
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
-          TEST_YOUTUBE_URL: ${{ inputs.youtube_url }}
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB') }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://vt.tiktok.com/ZSsobmdrG/') }}
           TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://www.instagram.com/share/BBZXrOn26B') }}
           TEST_FACEBOOK_URL: ${{ inputs.facebook_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
