@@ -597,29 +597,9 @@
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
 
+            // Cada atributo se muestra por separado; ninguno se convierte en una
+            // puntuación ni se usa para declarar un formato como "mejor".
             const availableFormats = Array.isArray(data.formats) ? data.formats : [];
-            const canEstimateQuality = data.platform === 'youtube' &&
-                availableFormats.filter(f => Number(f.height) > 0 && Number(f.rateBps) > 0 && f.vcodec).length >= 2;
-            const qualityScore = f => {
-                const height = Number(f.height || 0);
-                const fps = Number(f.fps || 0);
-                const videoBitrate = Number(f.rateScope === 'video' ? f.rateBps : 0) / 1000;
-                const codec = String(f.vcodec || '').toLowerCase();
-                const hdr = String(f.dynamicRange || '').toLowerCase();
-                const codecBonus = /av01|av1/.test(codec) ? 3 : /vp9|hev1|hvc1|h265/.test(codec) ? 2 : /avc|h264/.test(codec) ? 1 : 0;
-                const hdrBonus = hdr && hdr !== 'sdr' ? 1 : 0;
-                // La resolución pesa mucho, pero no puede ocultar diferencias extremas
-                // de bitrate; códec, FPS y HDR son señales secundarias, no garantías.
-                return height * 1000 + Math.min(fps, 120) * 1000 +
-                    Math.log2(Math.max(videoBitrate, 1)) * 50000 +
-                    codecBonus * 10000 + hdrBonus * 5000;
-            };
-            let bestQualityFormat = null;
-            if (canEstimateQuality) {
-                bestQualityFormat = availableFormats
-                    .filter(f => Number(f.height) > 0 && Number(f.rateBps) > 0 && f.vcodec)
-                    .reduce((best, current) => !best || qualityScore(current) > qualityScore(best) ? current : best, null);
-            }
             availableFormats.forEach(f => {
                 const btn = document.createElement('div');
                 btn.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
@@ -646,13 +626,15 @@
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
                 const codecLabel = codecName ? ` · ${codecName}` : '';
                 const audioLabel = f.hasAudio === false ? ' · audio aparte (se combina al descargar)' : '';
-                const qualityBadge = bestQualityFormat && bestQualityFormat.formatId === f.formatId ? ' · ★ recomendada' : '';
-                const rateBps = ['video', 'total'].includes(f.rateScope) ? Number(f.rateBps || 0) : 0;
+                // La tasa se presenta como dato independiente, incluso si el proveedor
+                // no especifica si corresponde al vídeo o al flujo completo.
+                const rateBps = Number(f.rateBps || 0);
                 const rateValue = rateBps >= 1000000
                     ? `${(rateBps / 1000000).toFixed(1)} Mbps`
                     : rateBps >= 1000 ? `${Math.round(rateBps / 1000)} kbps` : '';
                 const rateLabel = rateValue ? ` · ${rateValue}` : '';
-                label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${rateLabel}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
+                
+                label.innerText = `${resolutionLabel}${f.fps ? ` · ${f.fps}fps` : ''}${rateLabel}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
