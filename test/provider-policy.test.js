@@ -80,3 +80,29 @@ test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', ()
     assert.match(genBlock, /\}\)\.filter\(Boolean\);/);
     assert.doesNotMatch(genBlock, /\}\)\.filter\(Boolean\)\.sort/);
 });
+
+
+test('las descargas con audio integrado conservan el archivo original sin transcodificar', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /agentDecision = 'archivo_original_passthrough_sin_conversion'/);
+    assert.match(source, /if \(videoFile\.audio\) \{[\s\S]*?finalPath = videoFile\.path;/);
+    assert.doesNotMatch(source, /libx264|libx265|videoNeedsTranscode|audioNeedsTranscode|shouldDownscale/);
+    assert.doesNotMatch(source, /scale=-2:/);
+});
+
+test('las pistas separadas se unen mediante copia directa en Matroska', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function finalizeOriginalStreams(');
+    const end = source.indexOf('\napp.post(', start);
+    assert.ok(start >= 0 && end > start);
+    const block = source.slice(start, end);
+    assert.match(block, /'-c', 'copy'/);
+    assert.match(block, /'-f', 'matroska'/);
+    assert.doesNotMatch(block, /libx264|libx265|aac|scale=/);
+});
+
+test('la respuesta conserva el MIME y la extensión del archivo final', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /mimeByExtension\[finalExtension\] \|\| 'application\/octet-stream'/);
+    assert.match(source, /contentDisposition\(info\.title, finalProbe\.height, finalExtension\)/);
+});
