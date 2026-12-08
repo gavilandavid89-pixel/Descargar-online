@@ -59,6 +59,23 @@ test('GenDownload se invoca únicamente desde el respaldo controlado por políti
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
 });
 
+test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function normalizeFormats(');
+    const end = source.indexOf('\\nfunction isAllowedGenDownloadStreamUrl', start);
+    const block = source.slice(start, end);
+    assert.match(block, /\(height > 0 && width > 0\)/);
+    assert.match(block, /_normalizedWidth: width/);
+    assert.match(block, /vcodec: String\(f\._normalizedVcodec \|\| 'unknown'\)/);
+});
+
+test('los metadatos de audio desconocidos no se presentan como ausencia de audio', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /hasAudio: f\.acodec === 'none' \? false : \(f\.acodec \? true : null\)/);
+    assert.match(source, /selected\.hasAudio === false/);
+    assert.match(source, /else if \(formatId\) \{[\s\S]*?selectors\.push\(formatId\);/);
+});
+
 test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
