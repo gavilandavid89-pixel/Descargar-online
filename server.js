@@ -1124,9 +1124,21 @@ async function getYouTubeApiInfo(url) {
     endpoint.searchParams.set('id', videoId);
     endpoint.searchParams.set('key', apiKey);
 
-    const response = await fetch(endpoint, { headers: { accept: 'application/json' } });
-    if (!response.ok) throw new Error(`YouTube Data API respondió HTTP ${response.status}`);
-    const payload = await response.json();
+    // La API oficial aporta metadatos, nunca enlaces de descarga. Un timeout
+    // corto evita que su disponibilidad retrase el extractor de formatos.
+    const timeout = createTimeoutSignal(undefined, 8000);
+    let response;
+    let payload;
+    try {
+        response = await fetch(endpoint, {
+            headers: { accept: 'application/json' },
+            signal: timeout.signal
+        });
+        if (!response.ok) throw new Error(`YouTube Data API respondió HTTP ${response.status}`);
+        payload = await response.json();
+    } finally {
+        timeout.cleanup();
+    }
     const item = payload.items && payload.items[0];
     if (!item) throw new Error('La API de YouTube no encontró un vídeo público con ese enlace.');
 
