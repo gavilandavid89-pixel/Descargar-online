@@ -14,7 +14,7 @@ const LOG_PATH='/tmp/downloader-server.log';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,primaryWorked:0,fallbackRescued:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackRescued:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -52,7 +52,7 @@ function writeReport(){
  report.generatedAt=new Date().toISOString();
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const out=['# Informe E2E de proveedores','', 'Generado: '+report.generatedAt,
- 'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; fallos: '+report.summary.failed,
+ 'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; fallos técnicos: '+report.summary.failed,
  'yt-dlp principal funcional: '+report.summary.primaryWorked+'/'+report.summary.total,
  'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,'',
  'Los enlaces se muestran sin parámetros de consulta. Tiempos en milisegundos.',''];
@@ -68,6 +68,7 @@ function writeReport(){
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
+  if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
   out.push('','### Formatos devueltos','','| Proveedor | ID | Resolución | FPS | Bitrate kbps | Tamaño bytes | Contenedor | Codecs |','|---|---|---:|---:|---:|---:|---|---|');
   for(const f of p.formats?.items||[])out.push('| '+f.provider+' | '+f.formatId+' | '+f.width+'×'+f.height+' | '+f.fps+' | '+f.bitrateKbps+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');
@@ -87,7 +88,14 @@ async function testPlatform(platform,rawUrl,hosts){
   console.log('\n=== '+platform+' ===');
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
-  if(!fr.response.ok)throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
+  if(!fr.response.ok){
+   if(fr.data.failureCode==='AUDIENCE_RESTRICTED'){
+    p.status='BLOCKED_RESTRICTION';p.restrictionMessage=fr.data.error||'La plataforma restringió esta publicación por audiencia.';
+    console.log('CONTENT_RESTRICTED '+platform+' code='+fr.data.failureCode+' elapsedMs='+fr.elapsedMs);
+    return;
+   }
+   throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
+  }
   const info=fr.data;if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
   if(!Array.isArray(info.formats)||!info.formats.length)throw new Error('/api/formats no devolvió formatos');
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
@@ -116,7 +124,8 @@ async function testPlatform(platform,rawUrl,hosts){
  finally{
   p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();
   report.summary.passed=report.platforms.filter(x=>x.status.startsWith('PASS')).length;
-  report.summary.failed=report.platforms.length-report.summary.passed;
+  report.summary.restricted=report.platforms.filter(x=>x.status==='BLOCKED_RESTRICTION').length;
+  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted;
   report.summary.primaryWorked=report.platforms.filter(x=>x.primary.worked).length;
   report.summary.fallbackRescued=report.platforms.filter(x=>!x.primary.worked&&x.fallback.used&&x.download.success).length;
   writeReport();
