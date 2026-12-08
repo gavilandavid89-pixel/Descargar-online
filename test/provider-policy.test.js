@@ -82,6 +82,19 @@ test('la interfaz muestra atributos técnicos por separado y no calcula una cali
     assert.match(source, /const rateBps = Number\(f\.rateBps \|\| 0\)/);
 });
 
+
+test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(source, /f\.hasAudio === false \? ' · 🔇 Sin audio \(se combina al descargar\)' : ''/);
+    assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
+});
+
+test('la interfaz no marca como sin audio los formatos cuyo estado es desconocido', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(source, /f\.hasAudio === false/);
+    assert.doesNotMatch(source, /!f\.hasAudio|!Boolean\(f\.hasAudio\)/);
+});
+
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const normalizeStart = source.indexOf('function normalizeFormats(');
