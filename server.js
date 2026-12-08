@@ -1522,23 +1522,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 console.warn('[tiktok web fallback failed]', String(fallbackError?.message || fallbackError).slice(0, 400));
             }
         }
-        if (platform === 'instagram') {
-            const external = await getGenDownloadInfo(url, platform, signal).catch(error => {
-                console.warn('[instagram provider fallback failed]', JSON.stringify({
-                    diagnosticId, name: error?.name, code: error?.code,
-                    message: String(error?.message || error).slice(0, 400)
-                }));
-                return null;
-            });
-            if (external) {
-                infoCache.set(url, { time: Date.now(), data: external.data, providerFormats: external.providerFormats });
-                console.warn('[instagram provider fallback]', JSON.stringify({
-                    diagnosticId, provider: 'gendownload', formats: external.data.formats.length,
-                    reason: 'yt-dlp returned no normalized video formats'
-                }));
-                return external.data;
-            }
-        }
         const providerFallback = await tryGenDownloadFallback('yt-dlp returned no normalized video formats');
         if (providerFallback) return providerFallback;
         const cobaltData = await tryCobaltFallback();
