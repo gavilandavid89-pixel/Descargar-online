@@ -626,22 +626,6 @@
 
                 const label = document.createElement('span');
                 label.className = 'font-semibold text-slate-200';
-                const bitrateKbps = Number(f.bitrateKbps || 0);
-                const videoBitrateKbps = Number(f.videoBitrateKbps || 0);
-                const totalBitrateKbps = Number(f.totalBitrateKbps || 0);
-                const estimatedBitrateKbps = Number(f.estimatedBitrateKbps || 0);
-                const formatBitrate = value => value >= 1000
-                    ? `${(value / 1000).toFixed(1)} Mbps`
-                    : `${Math.round(value)} kb/s`;
-                const videoBitrateLabel = videoBitrateKbps > 0 ? ` · vídeo: ${formatBitrate(videoBitrateKbps)}` : '';
-                const totalBitrateLabel = totalBitrateKbps > 0 ? ` · total informado: ${formatBitrate(totalBitrateKbps)}` : '';
-                const bitrateLabel = !videoBitrateKbps && !totalBitrateKbps && bitrateKbps > 0
-                    ? ` · bitrate informado (tipo no confirmado): ${formatBitrate(bitrateKbps)}`
-                    : '';
-                const estimatedBitrateLabel = estimatedBitrateKbps > 0
-                    ? ` · total estimado: ${formatBitrate(estimatedBitrateKbps)}`
-                    : '';
-                const isProviderFormat = String(f.formatId || '').startsWith('gendownload-');
                 const isInstagram = data.platform === 'instagram';
                 const orientationLabel = Number(f.width) > Number(f.height)
                     ? 'horizontal'
@@ -653,24 +637,17 @@
                     : (Number(f.width) > 0 && Number(f.height) > 0
                         ? String(Number(f.width)) + ' × ' + String(Number(f.height)) + ' px (' + orientationLabel + ')'
                         : (Number(f.height) > 0
-                            ? 'altura declarada: ' + Number(f.height) + ' px · ancho no informado · resolución sin verificar'
-                            : 'Resolución no informada'));
-                const bitrateWarning = isInstagram && videoBitrateKbps > 0 && videoBitrateKbps < 500
-                    ? ' · bitrate de vídeo bajo'
-                    : (!isInstagram && bitrateKbps > 0 && bitrateKbps < 500 && Number(f.height || 0) >= 720
-                        ? ' · bitrate bajo'
-                        : '');
-                const providerWarning = isProviderFormat && (!f.width || !bitrateKbps)
-                    ? ' · calidad real no verificada por el proveedor'
-                    : '';
+                            ? 'Formato vertical · ' + Number(f.height) + ' px de alto'
+                            : 'Resolución no disponible'));
+
                 const sizeLabel = formatBytes(f.filesize);
                 const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
                 const extLabel = String(f.ext || 'video').toUpperCase();
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
                 const codecLabel = codecName ? ` · ${codecName}` : '';
                 const audioLabel = f.hasAudio === false ? ' · audio aparte (se combina al descargar)' : '';
-                const qualityBadge = bestQualityFormat && bestQualityFormat.formatId === f.formatId ? ' · ★ mejor candidata (estimación)' : '';
-                label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${videoBitrateLabel}${totalBitrateLabel}${bitrateLabel}${estimatedBitrateLabel}${codecLabel}${audioLabel}${bitrateWarning}${providerWarning}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
+                const qualityBadge = bestQualityFormat && bestQualityFormat.formatId === f.formatId ? ' · ★ recomendada' : '';
+                label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
