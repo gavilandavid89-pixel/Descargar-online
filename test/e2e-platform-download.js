@@ -40,8 +40,8 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  const normalized=ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider==='yt-dlp').at(-1);
  p.primary.rawFormats=Number(primary?.formats||0);p.primary.normalizedFormats=Number(normalized?.formats||0);p.primary.elapsedMs=primary?.elapsedMs??null;
  p.primary.worked=p.primary.rawFormats>0&&p.primary.normalizedFormats>0;
- const fEvents=ev.filter(e=>e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]'));
- p.fallback.attempts=fEvents.map(e=>({marker:e.marker,provider:e.provider||(e.marker.includes('cobalt')?'cobalt':e.marker.includes('extractor failed')?'yt-dlp':'unknown'),status:e.marker.includes('success')?'success':'failed',elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||null}));
+ const fEvents=ev.filter(e=>e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[provider fallback skipped]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]'));
+ p.fallback.attempts=fEvents.map(e=>({marker:e.marker,provider:e.provider||(e.marker.includes('cobalt')?'cobalt':e.marker.includes('extractor failed')?'yt-dlp':'unknown'),status:e.marker.includes('success')?'success':e.marker.includes('skipped')?'skipped':'failed',elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||null}));
  const success=fEvents.filter(e=>e.marker.includes('success')&&e.provider&&e.provider!=='yt-dlp').at(-1);
  const other=(p.formats.items||[]).find(f=>f.provider!=='yt-dlp');
  p.fallback.used=Boolean(success||other);p.fallback.provider=success?.provider||other?.provider||null;
@@ -62,6 +62,7 @@ function writeReport(){
    '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
    '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
    '- Política: principal '+(p.policy?.primary||'N/D')+'; respaldos configurados '+JSON.stringify(p.policy?.fallbacks||[]),
+   '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
    '- yt-dlp: '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0),
    '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
@@ -84,7 +85,7 @@ async function testPlatform(platform,rawUrl,hosts){
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
   console.log('\n=== '+platform+' ===');
-  const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;
+  const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok)throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
   const info=fr.data;if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
