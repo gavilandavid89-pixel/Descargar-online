@@ -1507,6 +1507,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             formats: Array.isArray(output.formats) ? output.formats.length : 0
         }));
     }    const formats = normalizeFormats(output, platform);
+    console.info('[provider normalized]', JSON.stringify({
+        diagnosticId, provider: 'yt-dlp', platform, formats: formats.length
+    }));
     if (!formats.length) {
         if (isAdultVideoPlatform(platform)) {
             console.warn('[adult format normalization empty]', JSON.stringify({
