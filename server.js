@@ -574,6 +574,10 @@ function runBinary(args, options = {}) {
 
 function normalizeFormats(output, platform = '') {
     const all = Array.isArray(output.formats) ? output.formats : [];
+    const hasSeparateAudioTrack = all.some(f =>
+        String(f.vcodec || '') === 'none' &&
+        Boolean(f.acodec) && String(f.acodec) !== 'none'
+    );
     const candidates = all.map(f => {
         const inferredHeight = getFormatHeight({
             ...f,
@@ -602,6 +606,7 @@ function normalizeFormats(output, platform = '') {
         vcodec: String(f._normalizedVcodec || 'unknown'),
         acodec: String(f.acodec || ''),
         hasAudio: f.acodec === 'none' ? false : (f.acodec ? true : null),
+        canCombineAudio: hasSeparateAudioTrack,
         // Mantener separados los datos exactos, aproximados, de vídeo y totales.
         // yt-dlp no garantiza que todos estos campos estén disponibles.
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
