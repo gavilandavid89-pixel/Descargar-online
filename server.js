@@ -1546,6 +1546,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             ext: f.ext,
             filesize: f.filesize,
             hasAudio: f.hasAudio,
+            canCombineAudio: f.canCombineAudio,
             bitrateKbps: f.bitrateKbps,
             ...(platform === 'instagram' ? {
                 videoBitrateKbps: f.videoBitrateKbps,
