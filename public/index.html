@@ -599,11 +599,11 @@
 
             const availableFormats = Array.isArray(data.formats) ? data.formats : [];
             const canEstimateQuality = data.platform === 'youtube' &&
-                availableFormats.filter(f => Number(f.height) > 0 && Number(f.videoBitrateKbps) > 0 && f.vcodec).length >= 2;
+                availableFormats.filter(f => Number(f.height) > 0 && Number(f.rateBps) > 0 && f.vcodec).length >= 2;
             const qualityScore = f => {
                 const height = Number(f.height || 0);
                 const fps = Number(f.fps || 0);
-                const videoBitrate = Number(f.videoBitrateKbps || 0);
+                const videoBitrate = Number(f.rateBps || 0) / 1000;
                 const codec = String(f.vcodec || '').toLowerCase();
                 const hdr = String(f.dynamicRange || '').toLowerCase();
                 const codecBonus = /av01|av1/.test(codec) ? 3 : /vp9|hev1|hvc1|h265/.test(codec) ? 2 : /avc|h264/.test(codec) ? 1 : 0;
@@ -617,7 +617,7 @@
             let bestQualityFormat = null;
             if (canEstimateQuality) {
                 bestQualityFormat = availableFormats
-                    .filter(f => Number(f.height) > 0 && Number(f.videoBitrateKbps) > 0 && f.vcodec)
+                    .filter(f => Number(f.height) > 0 && Number(f.rateBps) > 0 && f.vcodec)
                     .reduce((best, current) => !best || qualityScore(current) > qualityScore(best) ? current : best, null);
             }
             availableFormats.forEach(f => {
@@ -647,7 +647,12 @@
                 const codecLabel = codecName ? ` · ${codecName}` : '';
                 const audioLabel = f.hasAudio === false ? ' · audio aparte (se combina al descargar)' : '';
                 const qualityBadge = bestQualityFormat && bestQualityFormat.formatId === f.formatId ? ' · ★ recomendada' : '';
-                label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
+                const rateBps = Number(f.rateBps || 0);
+                const rateValue = rateBps >= 1000000
+                    ? `${(rateBps / 1000000).toFixed(1)} Mbps`
+                    : rateBps >= 1000 ? `${Math.round(rateBps / 1000)} kbps` : '';
+                const rateLabel = rateValue ? ` · ${f.rateApproximate ? '≈ ' : ''}${rateValue}` : '';
+                label.innerText = `${resolutionLabel}${qualityBadge}${f.fps ? ` · ${f.fps}fps` : ''}${rateLabel}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
