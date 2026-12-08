@@ -625,7 +625,7 @@
                 const extLabel = String(f.ext || 'video').toUpperCase();
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
                 const codecLabel = codecName ? ` · ${codecName}` : '';
-                const audioLabel = f.hasAudio === false ? ' · audio aparte (se combina al descargar)' : '';
+                const audioLabel = f.hasAudio === false ? ' · 🔇 Sin audio (se combina al descargar)' : '';
                 // La tasa se presenta como dato independiente, incluso si el proveedor
                 // no especifica si corresponde al vídeo o al flujo completo.
                 const rateBps = Number(f.rateBps || 0);
