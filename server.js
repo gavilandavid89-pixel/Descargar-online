@@ -1343,6 +1343,22 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     } catch (firstExtractError) {
         const firstDetail = String(firstExtractError?.stderr || firstExtractError?.message || '');
         console.warn('[extractor failed]', JSON.stringify({ diagnosticId, platform, name: firstExtractError?.name, code: firstExtractError?.code, message: String(firstExtractError?.message || firstExtractError).slice(0, 500), detail: firstDetail.slice(0, 1200) }));
+
+        // Instagram can explicitly mark a post as unavailable to certain audiences.
+        // This is an access restriction, not a transient extractor failure: do not
+        // send the URL to third-party fallbacks or spend their full timeout budget.
+        const instagramAudienceRestricted = platform === 'instagram' &&
+            /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail);
+        if (instagramAudienceRestricted) {
+            firstExtractError.code = 'AUDIENCE_RESTRICTED';
+            console.warn('[provider fallback skipped]', JSON.stringify({
+                diagnosticId, provider: 'external', platform,
+                reason: 'audience_restriction',
+                message: 'The source platform explicitly restricted this content.'
+            }));
+            throw firstExtractError;
+        }
+
         const youtubeBotChallenge = platform === 'youtube' &&
             /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
 
@@ -1679,19 +1695,22 @@ function classifyExtractionFailure(platform, detail) {
         };
     }
 
-    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication/.test(text)) {
+    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication|this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text)) {
+        const audienceRestricted = /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text);
         const ageRestricted = /age.?restricted/.test(text);
         const geoRestricted = /geo.?restricted|unavailable in your country|blocked in your country|region.?restricted/.test(text);
         return {
-            code: ageRestricted ? 'AGE_RESTRICTED' : geoRestricted ? 'REGION_RESTRICTED' : 'ACCESS_RESTRICTED',
+            code: audienceRestricted ? 'AUDIENCE_RESTRICTED' : ageRestricted ? 'AGE_RESTRICTED' : geoRestricted ? 'REGION_RESTRICTED' : 'ACCESS_RESTRICTED',
             availability: 'restricted',
-            message: ageRestricted
-                ? 'La plataforma restringe este contenido por edad.'
-                : geoRestricted
-                    ? 'Este contenido está restringido por región o país.'
-                    : platform === 'youtube'
-                        ? 'YouTube exige iniciar sesión o completar una verificación. Esto no demuestra que el vídeo sea privado.'
-                        : 'La plataforma exige iniciar sesión o bloqueó el acceso desde este servidor. No se puede confirmar que el contenido sea privado.'
+            message: audienceRestricted
+                ? 'Instagram indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.'
+                : ageRestricted
+                    ? 'La plataforma restringe este contenido por edad.'
+                    : geoRestricted
+                        ? 'Este contenido está restringido por región o país.'
+                        : platform === 'youtube'
+                            ? 'YouTube exige iniciar sesión o completar una verificación. Esto no demuestra que el vídeo sea privado.'
+                            : 'La plataforma exige iniciar sesión o bloqueó el acceso desde este servidor. No se puede confirmar que el contenido sea privado.'
         };
     }
 
