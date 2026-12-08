@@ -581,21 +581,26 @@ function normalizeFormats(output, platform = '') {
         });
         const height = Number(f.height || inferredHeight || 0);
         const vcodec = String(f.vcodec || '');
+        const width = Number(f.width || getFormatWidth(f) || 0);
+        // Algunos formatos progresivos/directos de X omiten vcodec en los
+        // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
+        // la resolución explícita también identifica una pista de vídeo.
         const hasVideoEvidence = Boolean(vcodec && vcodec !== 'none') ||
+            (height > 0 && width > 0) ||
             (platform === 'xvideos' && height > 0);
-        return { ...f, _normalizedHeight: height, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
+        return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
         f._hasVideoEvidence && f._normalizedHeight > 0
     ).map(f => ({
         formatId: String(f.format_id),
         height: Number(f._normalizedHeight),
-        width: Number(f.width || getFormatWidth(f) || 0),
+        width: Number(f._normalizedWidth || 0),
         fps: Number(f.fps || 0),
         ext: String(f.ext || '').toLowerCase(),
         vcodec: String(f._normalizedVcodec || 'unknown'),
         acodec: String(f.acodec || ''),
-        hasAudio: !!(f.acodec && f.acodec !== 'none'),
+        hasAudio: f.acodec === 'none' ? false : (f.acodec ? true : null),
         // Mantener separados los datos exactos, aproximados, de vídeo y totales.
         // yt-dlp no garantiza que todos estos campos estén disponibles.
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
@@ -2443,13 +2448,17 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     // Una ruta principal y un único respaldo secuencial. No consumir CPU/red
     // lanzando varias extracciones simultáneas para la misma descarga.
     const selectors = [];
-    if (formatId && selected.hasAudio) {
+    if (formatId && selected.hasAudio === true) {
         // Usar el ID exacto: el selector no debe cambiar a otra resolución.
         selectors.push(formatId);
-    } else if (formatId && !selected.hasAudio) {
-        // Video y audio se descargan como pistas separadas; se exige la misma
-        // altura para que una calidad nunca quede mezclada con otra.
+    } else if (formatId && selected.hasAudio === false) {
+        // El proveedor confirmó que esta pista no tiene audio: combinar audio
+        // aparte manteniendo la altura solicitada.
         selectors.push(formatId + '+bestaudio/best[height=' + height + ']');
+    } else if (formatId) {
+        // Si el proveedor no informa si hay audio, no asumir que falta ni
+        // sustituir la pista. Descargar exactamente el formato elegido.
+        selectors.push(formatId);
     } else {
         selectors.push('best[height=' + height + '][vcodec!=none][acodec!=none]');
     }
