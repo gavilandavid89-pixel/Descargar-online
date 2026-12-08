@@ -648,15 +648,13 @@
                     : Number(f.height) > Number(f.width)
                         ? 'vertical'
                         : 'cuadrado';
-                const resolutionLabel = isInstagram
-                    ? (Number(f.width) > 0 && Number(f.height) > 0
-                        ? `${Number(f.width)} × ${Number(f.height)} px (${orientationLabel})`
-                        : 'Resolución no informada')
-                    : (f.directDownload
-                        ? f.quality
-                        : (f.width && f.height
-                            ? `alto ${f.height}px · ancho ${f.width}px (${f.width}×${f.height})`
-                            : (isProviderFormat ? `alto ${f.height || '?'}px · ancho no informado` : f.quality)));
+                const resolutionLabel = f.directDownload
+                    ? f.quality
+                    : (Number(f.width) > 0 && Number(f.height) > 0
+                        ? String(Number(f.width)) + ' × ' + String(Number(f.height)) + ' px (' + orientationLabel + ')'
+                        : (Number(f.height) > 0
+                            ? 'altura declarada: ' + Number(f.height) + ' px · ancho no informado · resolución sin verificar'
+                            : 'Resolución no informada'));
                 const bitrateWarning = isInstagram && videoBitrateKbps > 0 && videoBitrateKbps < 500
                     ? ' · bitrate de vídeo bajo'
                     : (!isInstagram && bitrateKbps > 0 && bitrateKbps < 500 && Number(f.height || 0) >= 720
