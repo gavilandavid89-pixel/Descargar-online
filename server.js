@@ -2391,6 +2391,43 @@ app.post('/api/image/download', downloadLimiter, async (req, res) => {
     }
 });
 
+function toPublicFormat(format, durationSeconds) {
+    const duration = Number(durationSeconds || 0);
+    const size = Number(format.filesize || 0);
+    const exactSize = Number(format.filesizeExact || (format.sizeVerified ? size : 0));
+    let rateBps = 0;
+    let rateApproximate = true;
+
+    // Preferir tamaño de archivo + duración: estima el promedio total del archivo,
+    // incluidos audio y contenedor. Si el tamaño no existe, usar el dato de origen
+    // convertido a bps como último recurso, siempre marcado como aproximado.
+    if (duration > 0 && size > 0) {
+        rateBps = Math.round((size * 8) / duration);
+        rateApproximate = !(exactSize > 0 || format.sizeVerified === true);
+    } else {
+        const sourceKbps = Number(
+            format.estimatedBitrateKbps ||
+            format.totalBitrateKbps ||
+            format.bitrateKbps ||
+            format.videoBitrateKbps ||
+            0
+        );
+        if (sourceKbps > 0) rateBps = Math.round(sourceKbps * 1000);
+    }
+
+    const {
+        bitrateKbps, videoBitrateKbps, totalBitrateKbps, audioBitrateKbps,
+        estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox,
+        ...publicFormat
+    } = format;
+
+    return {
+        ...publicFormat,
+        rateBps: rateBps > 0 ? rateBps : null,
+        rateApproximate: rateBps > 0 ? rateApproximate : null
+    };
+}
+
 app.post('/api/formats', infoLimiter, async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -2412,7 +2449,11 @@ app.post('/api/formats', infoLimiter, async (req, res) => {
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
-        res.json({ ...data, diagnosticId });
+        const publicData = {
+            ...data,
+            formats: data.formats.map(format => toPublicFormat(format, data.duration))
+        };
+        res.json({ ...publicData, diagnosticId });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[formats failed]', JSON.stringify({
@@ -2899,7 +2940,8 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         updateDownloadJob(jobId, { status: 'active', phase: 'enviando al dispositivo', percent: 0, bytesSent: 0, totalBytes: stat.size, message: 'Descargando el archivo en tu dispositivo.' });
 
-        console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: videoFile.videoCodec, audioCodec: videoFile.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
+        const deliveredAverageRateBps = Number(finalProbe.duration) > 0 ? Math.round((stat.size * 8) / Number(finalProbe.duration)) : 0;
+        console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: videoFile.videoCodec, audioCodec: videoFile.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), deliveredAverageRateBps, durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
         let bytesSent = 0;
         const progressStream = new Transform({
             transform(chunk, encoding, callback) {
