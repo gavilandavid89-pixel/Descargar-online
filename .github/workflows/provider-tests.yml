@@ -1,4 +1,4 @@
-name: Provider routing tests
+name: Provider routing and real download checks
 
 on:
   push:
@@ -6,18 +6,112 @@ on:
       - main
       - refactor/platform-provider-isolation
   pull_request:
+  workflow_dispatch:
+    inputs:
+      youtube_url:
+        description: "Public YouTube video URL (short, authorized test clip)"
+        required: false
+        type: string
+      tiktok_url:
+        description: "Public TikTok video URL"
+        required: false
+        type: string
+      instagram_url:
+        description: "Public Instagram reel/post URL"
+        required: false
+        type: string
+      facebook_url:
+        description: "Public Facebook video URL"
+        required: false
+        type: string
+      x_url:
+        description: "Public X video post URL"
+        required: false
+        type: string
+      douyin_url:
+        description: "Public Douyin video URL"
+        required: false
+        type: string
+      reddit_url:
+        description: "Public Reddit video post URL"
+        required: false
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
-  test:
+  unit:
+    name: Static and policy tests
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: npm install --no-audit --no-fund
       - name: Check server syntax
         run: node --check server.js
       - name: Run provider policy tests
         run: npm test
+
+  real-download:
+    name: Real download flow (public test URLs)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
+       inputs.instagram_url != '' || inputs.facebook_url != '' ||
+       inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade yt-dlp
+          npm install --no-audit --no-fund
+      - name: Start our downloader server
+        env:
+          YTDLP_BINARY: yt-dlp
+          MAX_ACTIVE_DOWNLOADS: '1'
+        run: |
+          nohup npm start > /tmp/downloader-server.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/downloader-server.log
+          echo "Downloader server did not become healthy"
+          exit 1
+      - name: Test each supplied platform through /api/formats and /api/download-best
+        env:
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url }}
+          TEST_TIKTOK_URL: ${{ inputs.tiktok_url }}
+          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url }}
+          TEST_FACEBOOK_URL: ${{ inputs.facebook_url }}
+          TEST_X_URL: ${{ inputs.x_url }}
+          TEST_DOUYIN_URL: ${{ inputs.douyin_url }}
+          TEST_REDDIT_URL: ${{ inputs.reddit_url }}
+        run: node test/e2e-platform-download.js
+      - name: Upload server diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-download-diagnostics
+          path: /tmp/downloader-server.log
+          if-no-files-found: ignore
+          retention-days: 7
