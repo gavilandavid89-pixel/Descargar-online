@@ -2396,39 +2396,37 @@ app.post('/api/image/download', downloadLimiter, async (req, res) => {
     }
 });
 
-function toPublicFormat(format, durationSeconds) {
-    const duration = Number(durationSeconds || 0);
-    const size = Number(format.filesize || 0);
-    const exactSize = Number(format.filesizeExact || (format.sizeVerified ? size : 0));
+function toPublicFormat(format) {
+    // Solo publicamos tasas presentes en los metadatos de la pista original.
+    // No derivamos BPS del tamaño del archivo ni de su duración.
+    const videoKbps = Number(format.videoBitrateKbps || 0);
+    const totalKbps = Number(format.totalBitrateKbps || 0);
+    const sourceKbps = Number(format.bitrateKbps || 0);
     let rateBps = 0;
+    let rateScope = null;
     let rateApproximate = true;
-
-    // Preferir tamaño de archivo + duración: estima el promedio total del archivo,
-    // incluidos audio y contenedor. Si el tamaño no existe, usar el dato de origen
-    // convertido a bps como último recurso, siempre marcado como aproximado.
-    if (duration > 0 && size > 0) {
-        rateBps = Math.round((size * 8) / duration);
-        rateApproximate = !(exactSize > 0 || format.sizeVerified === true);
-    } else {
-        const sourceKbps = Number(
-            format.estimatedBitrateKbps ||
-            format.totalBitrateKbps ||
-            format.bitrateKbps ||
-            format.videoBitrateKbps ||
-            0
-        );
-        if (sourceKbps > 0) rateBps = Math.round(sourceKbps * 1000);
+    if (Number.isFinite(videoKbps) && videoKbps > 0) {
+        rateBps = Math.round(videoKbps * 1000);
+        rateScope = 'video';
+        rateApproximate = false;
+    } else if (Number.isFinite(totalKbps) && totalKbps > 0) {
+        rateBps = Math.round(totalKbps * 1000);
+        rateScope = 'total';
+        rateApproximate = false;
+    } else if (Number.isFinite(sourceKbps) && sourceKbps > 0) {
+        rateBps = Math.round(sourceKbps * 1000);
+        rateScope = 'unknown';
+        rateApproximate = true;
     }
-
     const {
         bitrateKbps, videoBitrateKbps, totalBitrateKbps, audioBitrateKbps,
         estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox, sizeVerified,
         ...publicFormat
     } = format;
-
     return {
         ...publicFormat,
         rateBps: rateBps > 0 ? rateBps : null,
+        rateScope,
         rateApproximate: rateBps > 0 ? rateApproximate : null
     };
 }
