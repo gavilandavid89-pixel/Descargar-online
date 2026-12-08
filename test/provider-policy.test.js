@@ -55,6 +55,6 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
 
 test('GenDownload se invoca únicamente desde el respaldo controlado por política', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /if \(!canUseFallback\(platform, 'gendownload'\)\) return null;/);
+    assert.match(source, /if \\(genDownloadAttempted \\|\\| !canUseFallback\\(platform, 'gendownload'\\)\\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
 });
