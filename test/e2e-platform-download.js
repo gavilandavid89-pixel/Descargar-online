@@ -44,8 +44,7 @@ async function postJson(path, payload, timeoutMs) {
 async function assertPrimaryProvider(platform, diagnosticId, formatCount) {
     const fs = require('node:fs');
     const logs = fs.existsSync(LOG_PATH) ? fs.readFileSync(LOG_PATH, 'utf8') : '';
-    const matching = logs.split(/\r?\n/).filter(line => line.includes('[provider response]') && line.includes(diagnosticId));
-    const parseEntries = marker => logs.split(/\\r?\\n/)
+    const parseEntries = marker => logs.split(/\r?\n/)
         .filter(line => line.includes(marker) && line.includes(diagnosticId))
         .map(line => {
             const start = line.indexOf('{');
