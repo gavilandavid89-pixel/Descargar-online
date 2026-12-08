@@ -30,6 +30,24 @@ function eventsFor(lines,id,platform){
 }
 function providerOf(id){id=String(id||'');if(id.startsWith('gendownload-'))return 'gendownload';if(id.startsWith('cobalt-direct'))return 'cobalt';if(id.startsWith('tiktok-direct-'))return 'tiktok-web';return 'yt-dlp'}
 function fmt(f){return {formatId:String(f.formatId||''),provider:providerOf(f.formatId),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),fps:Number(f.fps||0),bitrateKbps:Number(f.bitrateKbps||f.tbr||0),videoBitrateKbps:Number(f.videoBitrateKbps||0),audioBitrateKbps:Number(f.audioBitrateKbps||0),filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
+
+function collectProviderDiagnostics(p, diagnosticId, platform) {
+ const ev=eventsFor(logs(),diagnosticId,platform);
+ const policy=ev.find(e=>e.marker.includes('[platform extraction policy]'));
+ if(policy)p.policy={primary:policy.primary||null,fallbacks:policy.fallbacks||[],metadataProvider:policy.metadataProvider||null};
+ p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null}));
+ const primary=ev.filter(e=>e.marker.includes('[provider response]')&&e.provider==='yt-dlp').at(-1);
+ const normalized=ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider==='yt-dlp').at(-1);
+ p.primary.rawFormats=Number(primary?.formats||0);p.primary.normalizedFormats=Number(normalized?.formats||0);p.primary.elapsedMs=primary?.elapsedMs??null;
+ p.primary.worked=p.primary.rawFormats>0&&p.primary.normalizedFormats>0;
+ const fEvents=ev.filter(e=>e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]'));
+ p.fallback.attempts=fEvents.map(e=>({marker:e.marker,provider:e.provider||(e.marker.includes('cobalt')?'cobalt':e.marker.includes('extractor failed')?'yt-dlp':'unknown'),status:e.marker.includes('success')?'success':'failed',elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||null}));
+ const success=fEvents.filter(e=>e.marker.includes('success')&&e.provider&&e.provider!=='yt-dlp').at(-1);
+ const other=(p.formats.items||[]).find(f=>f.provider!=='yt-dlp');
+ p.fallback.used=Boolean(success||other);p.fallback.provider=success?.provider||other?.provider||null;
+ p.formats.selectedProvider=p.fallback.used?p.fallback.provider:'yt-dlp';
+}
+
 function writeReport(){
  report.generatedAt=new Date().toISOString();
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
@@ -43,6 +61,7 @@ function writeReport(){
    '- URL: '+(p.url||'N/D'),
    '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
    '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
+   '- Política: principal '+(p.policy?.primary||'N/D')+'; respaldos configurados '+JSON.stringify(p.policy?.fallbacks||[]),
    '- yt-dlp: '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0),
    '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
@@ -66,32 +85,23 @@ async function testPlatform(platform,rawUrl,hosts){
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
   console.log('\n=== '+platform+' ===');
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;
+  collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok)throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
   const info=fr.data;if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
   if(!Array.isArray(info.formats)||!info.formats.length)throw new Error('/api/formats no devolvió formatos');
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
-  const ev=eventsFor(logs(),info.diagnosticId,platform);
-  const primary=ev.filter(e=>e.marker.includes('[provider response]')&&e.provider==='yt-dlp').at(-1);
-  const normalized=ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider==='yt-dlp').at(-1);
-  p.primary.rawFormats=Number(primary?.formats||0);p.primary.normalizedFormats=Number(normalized?.formats||0);p.primary.elapsedMs=primary?.elapsedMs??null;
-  p.primary.worked=p.primary.rawFormats>0&&p.primary.normalizedFormats>0;
-  const fEvents=ev.filter(e=>e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]'));
-  p.fallback.attempts=fEvents.map(e=>({marker:e.marker,provider:e.provider||(e.marker.includes('cobalt')?'cobalt':e.marker.includes('extractor failed')?'yt-dlp':'unknown'),status:e.marker.includes('success')?'success':'failed',elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||null}));
-  const success=fEvents.filter(e=>e.marker.includes('success')&&e.provider&&e.provider!=='yt-dlp').at(-1);
-  const other=p.formats.items.find(f=>f.provider!=='yt-dlp');
-  p.fallback.used=Boolean(success||other);p.fallback.provider=success?.provider||other?.provider||null;
-  p.formats.selectedProvider=p.fallback.used?p.fallback.provider:'yt-dlp';
+  collectProviderDiagnostics(p,info.diagnosticId,platform);
   const selected=[...info.formats].filter(f=>Number.isInteger(Number(f.height))&&Number(f.height)>0&&f.formatId).sort((a,b)=>Number(a.height)-Number(b.height))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   const ds=Date.now();
   const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId)}),signal:AbortSignal.timeout(240000),redirect:'follow'});
-  p.download.elapsedMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=providerOf(selected.formatId);
+  p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=providerOf(selected.formatId);
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
   if(!response.ok)throw new Error('/api/download-best HTTP '+response.status+': '+(await response.text()).slice(0,1000));
   const reader=response.body?.getReader();if(!reader)throw new Error('Descarga sin cuerpo');
   let bytes=0;try{while(true){const r=await reader.read();if(r.done)break;bytes+=r.value?.byteLength||0;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El clip supera 50 MB')}}}finally{try{reader.releaseLock()}catch{}}
-  p.download.bytes=bytes;if(bytes<1024)throw new Error('Muy pocos bytes descargados: '+bytes);
+  p.download.bytes=bytes;p.download.elapsedMs=Date.now()-ds;p.download.transferMs=Math.max(0,p.download.elapsedMs-p.download.responseHeadersMs);if(bytes<1024)throw new Error('Muy pocos bytes descargados: '+bytes);
   if(!(p.download.contentType.startsWith('video/')||p.download.contentType.startsWith('application/octet-stream')||p.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+p.download.contentType);
   p.download.success=true;
   const ls=logs();
