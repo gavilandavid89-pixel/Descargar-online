@@ -58,3 +58,25 @@ test('GenDownload se invoca únicamente desde el respaldo controlado por políti
     assert.match(source, /if \(genDownloadAttempted \|\| !canUseFallback\(platform, 'gendownload'\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
 });
+
+test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
+    assert.match(source, /const rateBps = Number\(f\.rateBps \|\| 0\)/);
+});
+
+test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const normalizeStart = source.indexOf('function normalizeFormats(');
+    const normalizeEnd = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', normalizeStart);
+    assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
+    const normalizeBlock = source.slice(normalizeStart, normalizeEnd);
+    assert.match(normalizeBlock, /return candidates\.map\(f =>/);
+    assert.doesNotMatch(normalizeBlock, /group\.sort|selected\.sort|visualBitrate/);
+    const genStart = source.indexOf('async function getGenDownloadInfo(');
+    const genEnd = source.indexOf('\nasync function ', genStart + 10);
+    assert.ok(genStart >= 0 && genEnd > genStart);
+    const genBlock = source.slice(genStart, genEnd);
+    assert.match(genBlock, /\}\)\.filter\(Boolean\);/);
+    assert.doesNotMatch(genBlock, /\}\)\.filter\(Boolean\)\.sort/);
+});
