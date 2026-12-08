@@ -104,7 +104,7 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!Array.isArray(info.formats)||!info.formats.length)throw new Error('/api/formats no devolvió formatos');
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
-  const selected=[...info.formats].filter(f=>Number.isInteger(Number(f.height))&&Number(f.height)>0&&f.formatId).sort((a,b)=>Number(a.height)-Number(b.height))[0];
+  const selected=[...info.formats].filter(f=>Number.isInteger(Number(f.height))&&Number(f.height)>0&&f.formatId).sort((a,b)=>Number(b.height)-Number(a.height)||Number(b.tbr||b.bitrateKbps||0)-Number(a.tbr||a.bitrateKbps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   const ds=Date.now();
@@ -119,6 +119,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const ext=p.download.contentType.includes('webm')?'webm':p.download.contentType.includes('quicktime')?'mov':p.download.contentType.includes('mp4')?'mp4':p.download.contentType.includes('mpeg')?'mpg':'bin';
   const filename=platform+'.'+ext;const filePath=path.join(DOWNLOAD_DIR,filename);fs.writeFileSync(filePath,Buffer.concat(chunks));p.download.file=filename;
   try{const probe=execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate,sample_rate,channels','-of','json',filePath],{encoding:'utf8',timeout:15000});p.download.mediaInfo=JSON.parse(probe)}catch(e){p.download.mediaInfoError=String(e?.message||e)}
+  const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
+  if(videoStream?.height){p.download.qualityMatch={requestedHeight:Number(selected.height),actualHeight:Number(videoStream.height),actualWidth:Number(videoStream.width||0),matches:Number(videoStream.height)===Number(selected.height)};if(!p.download.qualityMatch.matches)throw new Error('La resolución real ('+videoStream.width+'x'+videoStream.height+') no coincide con la calidad elegida ('+selected.width+'x'+selected.height+')')}
   p.download.success=true;
   const ls=logs();
   const dline=ls.filter(l=>(l.includes('[download delivered]')||l.includes('[provider direct delivery]')||l.includes('[mobile direct delivery]')||l.includes('[download failed]'))&&(l.includes('"platform":"'+platform+'"')||l.includes('platform='+platform))).at(-1);
