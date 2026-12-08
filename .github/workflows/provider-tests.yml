@@ -1,0 +1,23 @@
+name: Provider routing tests
+
+on:
+  push:
+    branches:
+      - main
+      - refactor/platform-provider-isolation
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Run provider policy tests
+        run: npm test
