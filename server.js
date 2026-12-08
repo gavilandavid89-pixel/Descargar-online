@@ -9,6 +9,7 @@ const net = require('net');
 const { promisify } = require('util');
 const { pipeline, Readable, Transform } = require('stream');
 const { spawn } = require('child_process');
+const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -1123,9 +1124,21 @@ async function getYouTubeApiInfo(url) {
     endpoint.searchParams.set('id', videoId);
     endpoint.searchParams.set('key', apiKey);
 
-    const response = await fetch(endpoint, { headers: { accept: 'application/json' } });
-    if (!response.ok) throw new Error(`YouTube Data API respondió HTTP ${response.status}`);
-    const payload = await response.json();
+    // La API oficial aporta metadatos, nunca enlaces de descarga. Un timeout
+    // corto evita que su disponibilidad retrase el extractor de formatos.
+    const timeout = createTimeoutSignal(undefined, 8000);
+    let response;
+    let payload;
+    try {
+        response = await fetch(endpoint, {
+            headers: { accept: 'application/json' },
+            signal: timeout.signal
+        });
+        if (!response.ok) throw new Error(`YouTube Data API respondió HTTP ${response.status}`);
+        payload = await response.json();
+    } finally {
+        timeout.cleanup();
+    }
     const item = payload.items && payload.items[0];
     if (!item) throw new Error('La API de YouTube no encontró un vídeo público con ese enlace.');
 
@@ -1193,7 +1206,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     let youtubeApiInfo = null;
     if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
         try {
+            const apiStartedAt = Date.now();
             youtubeApiInfo = await getYouTubeApiInfo(url);
+            console.info('[provider response]', JSON.stringify({
+                diagnosticId, provider: 'youtube-data-api', platform,
+                elapsedMs: Date.now() - apiStartedAt,
+                metadataOnly: true
+            }));
             if (youtubeApiInfo) {
                 console.log('[youtube api metadata primary]', JSON.stringify({
                     diagnosticId, videoId: getYouTubeVideoId(url),
@@ -1206,58 +1225,21 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
     }
 
-    // Para YouTube y los sitios para adultos priorizamos yt-dlp. Los sitios para adultos
-    // se analizan sin cookies y sin recurrir a proveedores genéricos externos.
-    // En las demás plataformas mantenemos GenDownload como primer proveedor.
-    if (platform !== 'youtube' && platform !== 'reddit' && platform !== 'instagram' && !isAdultVideoPlatform(platform)) {
-    try {
-        const external = await getGenDownloadInfo(url, platform, signal);
-        if (external) {
-            const now = Date.now();
-            for (const [key, entry] of infoCache) {
-                if (now - entry.time >= INFO_CACHE_TTL) infoCache.delete(key);
-            }
-            const providerData = external.data;
-            const data = youtubeApiInfo ? {
-                ...providerData,
-                title: youtubeApiInfo.title || providerData.title,
-                thumbnail: youtubeApiInfo.thumbnail || providerData.thumbnail,
-                duration: youtubeApiInfo.duration || providerData.duration,
-                views: youtubeApiInfo.views || providerData.views,
-                likes: youtubeApiInfo.likes || providerData.likes,
-                uploader: youtubeApiInfo.uploader || providerData.uploader,
-                creatorUrl: youtubeApiInfo.creatorUrl || providerData.creatorUrl || '',
-                creatorId: youtubeApiInfo.creatorId || providerData.creatorId || '',
-                infoOnly: false,
-                notice: undefined
-            } : providerData;
-            infoCache.set(url, { time: now, data, providerFormats: external.providerFormats });
-            console.log('[extract provider success]', JSON.stringify({
-                diagnosticId, provider: 'gendownload', platform, formats: data.formats.length,
-                duration: data.duration, hasThumbnail: Boolean(data.thumbnail),
-                metadataProvider: youtubeApiInfo ? 'youtube_api' : 'gendownload',
-                formatQuality: data.formats.slice(0, 12).map(format => ({
-                    height: Number(format.height || 0),
-                    width: Number(format.width || 0) || null,
-                    bitrateKbps: Number(format.bitrateKbps || 0) || null,
-                    estimatedBitrateKbps: Number(format.estimatedBitrateKbps || 0) || null,
-                    filesize: Number(format.filesize || 0) || null
-                }))
-            }));
-            return data;
-        }
-    } catch (error) {
-        console.warn('[gendownload extract fallback]', JSON.stringify({
-            diagnosticId, platform, name: error?.name, code: error?.code, message: String(error?.message || error).slice(0, 500)
-        }));
-    }
-
-    }
+    // Cada plataforma define su extractor principal y sus respaldos permitidos.
+    // Los proveedores externos no pueden adelantarse al extractor especializado.
+    const providerPolicy = getPlatformProviderPolicy(platform);
+    console.info('[platform extraction policy]', JSON.stringify({
+        diagnosticId,
+        platform,
+        primary: providerPolicy.primary,
+        fallbacks: providerPolicy.fallbacks,
+        metadataProvider: providerPolicy.metadataProvider
+    }));
 
     // Cobalt es el último respaldo opcional, después de probar extracción y formatos.
     // Solo se activa con una instancia propia o autorizada en COBALT_API_URL.
     const tryCobaltFallback = async () => {
-        if (isAdultVideoPlatform(platform) || !process.env.COBALT_API_URL) return null;
+        if (isAdultVideoPlatform(platform) || !canUseFallback(platform, 'cobalt') || !process.env.COBALT_API_URL) return null;
         try {
             const external = await getCobaltDirectInfo(url, platform, signal);
             if (!external) return null;
@@ -1273,6 +1255,58 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         } catch (error) {
             console.warn('[cobalt extract fallback]', JSON.stringify({
                 diagnosticId, platform, name: error?.name, code: error?.code, message: String(error?.message || error).slice(0, 500)
+            }));
+            return null;
+        }
+    };
+
+    let genDownloadAttempted = false;
+    const tryGenDownloadFallback = async reason => {
+        if (genDownloadAttempted || !canUseFallback(platform, 'gendownload')) return null;
+        genDownloadAttempted = true;
+        const startedAt = Date.now();
+        try {
+            const external = await getGenDownloadInfo(url, platform, signal);
+            if (!external) return null;
+            const providerData = external.data;
+            const data = youtubeApiInfo ? {
+                ...providerData,
+                title: youtubeApiInfo.title || providerData.title,
+                thumbnail: youtubeApiInfo.thumbnail || providerData.thumbnail,
+                duration: youtubeApiInfo.duration || providerData.duration,
+                views: youtubeApiInfo.views || providerData.views,
+                likes: youtubeApiInfo.likes || providerData.likes,
+                uploader: youtubeApiInfo.uploader || providerData.uploader,
+                creatorUrl: youtubeApiInfo.creatorUrl || providerData.creatorUrl || '',
+                creatorId: youtubeApiInfo.creatorId || providerData.creatorId || '',
+                infoOnly: false,
+                notice: undefined
+            } : providerData;
+            const now = Date.now();
+            infoCache.set(url, {
+                time: now,
+                data,
+                providerFormats: external.providerFormats,
+                providerName: 'gendownload'
+            });
+            console.info('[provider fallback success]', JSON.stringify({
+                diagnosticId,
+                provider: 'gendownload',
+                platform,
+                elapsedMs: Date.now() - startedAt,
+                formats: data.formats.length,
+                reason: String(reason || 'primary extractor unavailable').slice(0, 180)
+            }));
+            return data;
+        } catch (providerError) {
+            console.warn('[provider fallback failed]', JSON.stringify({
+                diagnosticId,
+                provider: 'gendownload',
+                platform,
+                elapsedMs: Date.now() - startedAt,
+                name: providerError?.name,
+                code: providerError?.code,
+                message: String(providerError?.message || providerError).slice(0, 400)
             }));
             return null;
         }
@@ -1298,8 +1332,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     try {
         const initialExtractorTimeout = remainingExtractorTimeout(45000);
         console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
+        const extractorStartedAt = Date.now();
         const result = await runBinary(extractArgs, { timeoutMs: initialExtractorTimeout, signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
         output = JSON.parse(result.stdout);
+        console.info('[provider response]', JSON.stringify({
+            diagnosticId, provider: 'yt-dlp', platform,
+            elapsedMs: Date.now() - extractorStartedAt,
+            formats: Array.isArray(output.formats) ? output.formats.length : 0
+        }));
     } catch (firstExtractError) {
         const firstDetail = String(firstExtractError?.stderr || firstExtractError?.message || '');
         console.warn('[extractor failed]', JSON.stringify({ diagnosticId, platform, name: firstExtractError?.name, code: firstExtractError?.code, message: String(firstExtractError?.message || firstExtractError).slice(0, 500), detail: firstDetail.slice(0, 1200) }));
@@ -1348,40 +1388,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }
         }
 
-        // Si yt-dlp falla en YouTube, GenDownload sigue disponible como respaldo.
-        // Sus enlaces se etiquetan como no verificados y la entrega directa depende del proveedor.
-        if (platform === 'youtube' && !output) {
-            try {
-                const external = await getGenDownloadInfo(url, platform, signal);
-                if (external) {
-                    const providerData = external.data;
-                    const data = youtubeApiInfo ? {
-                        ...providerData,
-                        title: youtubeApiInfo.title || providerData.title,
-                        thumbnail: youtubeApiInfo.thumbnail || providerData.thumbnail,
-                        duration: youtubeApiInfo.duration || providerData.duration,
-                        views: youtubeApiInfo.views || providerData.views,
-                        likes: youtubeApiInfo.likes || providerData.likes,
-                        uploader: youtubeApiInfo.uploader || providerData.uploader,
-                        infoOnly: false,
-                        notice: undefined
-                    } : providerData;
-                    infoCache.set(url, { time: Date.now(), data, providerFormats: external.providerFormats });
-                    console.warn('[youtube unverified provider fallback]', JSON.stringify({
-                        diagnosticId, provider: 'gendownload', formats: data.formats.length,
-                        reason: String(firstExtractError?.code || firstExtractError?.message || 'yt-dlp failed').slice(0, 250),
-                        dimensionsMissing: data.formats.some(format => !format.width),
-                        bitrateMissing: data.formats.some(format => !format.bitrateKbps)
-                    }));
-                    return data;
-                }
-            } catch (providerError) {
-                console.warn('[youtube provider fallback failed]', JSON.stringify({
-                    diagnosticId, name: providerError?.name, code: providerError?.code,
-                    message: String(providerError?.message || providerError).slice(0, 400)
-                }));
-            }
-        }
+        const providerFallback = !output
+            ? await tryGenDownloadFallback(firstExtractError?.message || 'yt-dlp failed')
+            : null;
+        if (providerFallback) return providerFallback;
 
         // Si GenDownload y yt-dlp fallan (por bloqueo o timeout), conservar al menos
         // los metadatos oficiales. Esto es especialmente importante para Shorts, donde
@@ -1428,26 +1438,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }
         }
 
-        // Instagram usa yt-dlp como proveedor principal para preservar las variantes
-        // reales del extractor. GenDownload queda como respaldo si la extracción falla.
-        if (platform === 'instagram' && !output) {
-            const external = await getGenDownloadInfo(url, platform, signal).catch(error => {
-                console.warn('[instagram provider fallback failed]', JSON.stringify({
-                    diagnosticId, name: error?.name, code: error?.code,
-                    message: String(error?.message || error).slice(0, 400)
-                }));
-                return null;
-            });
-            if (external) {
-                infoCache.set(url, { time: Date.now(), data: external.data, providerFormats: external.providerFormats });
-                console.warn('[instagram provider fallback]', JSON.stringify({
-                    diagnosticId, provider: 'gendownload', formats: external.data.formats.length,
-                    reason: String(firstExtractError?.code || firstExtractError?.message || 'yt-dlp failed').slice(0, 250)
-                }));
-                return external.data;
-            }
-        }
-
         // Los desafíos de YouTube no suelen resolverse repitiendo la petición.
         if (youtubeBotChallenge && !output) {
             const cobaltData = await tryCobaltFallback();
@@ -1488,11 +1478,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         console.warn('[youtube api fallback failed]', JSON.stringify({ diagnosticId, message: String(apiError?.message || apiError).slice(0, 500) }));
                     }
                 }
+                const retryProviderFallback = await tryGenDownloadFallback(retryError?.message || 'retry failed');
+                if (retryProviderFallback) return retryProviderFallback;
                 const cobaltData = await tryCobaltFallback();
                 if (cobaltData) return cobaltData;
                 throw retryError || firstExtractError;
             }
         } else if (!output) {
+            const providerFallback = await tryGenDownloadFallback(firstExtractError?.message || 'extractor failed');
+            if (providerFallback) return providerFallback;
             const cobaltData = await tryCobaltFallback();
             if (cobaltData) return cobaltData;
             throw firstExtractError;
@@ -1540,23 +1534,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 console.warn('[tiktok web fallback failed]', String(fallbackError?.message || fallbackError).slice(0, 400));
             }
         }
-        if (platform === 'instagram') {
-            const external = await getGenDownloadInfo(url, platform, signal).catch(error => {
-                console.warn('[instagram provider fallback failed]', JSON.stringify({
-                    diagnosticId, name: error?.name, code: error?.code,
-                    message: String(error?.message || error).slice(0, 400)
-                }));
-                return null;
-            });
-            if (external) {
-                infoCache.set(url, { time: Date.now(), data: external.data, providerFormats: external.providerFormats });
-                console.warn('[instagram provider fallback]', JSON.stringify({
-                    diagnosticId, provider: 'gendownload', formats: external.data.formats.length,
-                    reason: 'yt-dlp returned no normalized video formats'
-                }));
-                return external.data;
-            }
-        }
+        const providerFallback = await tryGenDownloadFallback('yt-dlp returned no normalized video formats');
+        if (providerFallback) return providerFallback;
         const cobaltData = await tryCobaltFallback();
         if (cobaltData) return cobaltData;
         throw new Error('No se encontraron calidades de vídeo disponibles.');
@@ -2742,7 +2721,7 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
             selectedTotalBitrateKbps: Number(selected.totalBitrateKbps || 0),
             selectedFilesize: Number(selected.filesize || 0),
             exactFormat: Boolean(requestedFormat),
-            extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
+            extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
         }));
 
         // Los enlaces de GenDownload se guardan solo en la caché del servidor.

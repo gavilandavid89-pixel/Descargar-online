@@ -1,0 +1,60 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+    PLATFORM_PROVIDER_POLICIES,
+    getPlatformProviderPolicy,
+    canUseFallback
+} = require('../platform-provider-policy');
+
+test('cada plataforma pública tiene un extractor principal explícito', () => {
+    for (const [platform, policy] of Object.entries(PLATFORM_PROVIDER_POLICIES)) {
+        assert.equal(policy.primary, 'yt-dlp', platform);
+        assert.ok(Array.isArray(policy.fallbacks), platform);
+    }
+});
+
+test('TikTok prioriza su extractor dedicado y no llama a GenDownload', () => {
+    const policy = getPlatformProviderPolicy('tiktok');
+    assert.equal(policy.primary, 'yt-dlp');
+    assert.deepEqual(policy.fallbacks, ['tiktok-web']);
+    assert.equal(canUseFallback('tiktok', 'gendownload'), false);
+    assert.equal(canUseFallback('tiktok', 'cobalt'), false);
+});
+
+test('YouTube separa metadatos oficiales de extracción de formatos', () => {
+    const policy = getPlatformProviderPolicy('youtube');
+    assert.equal(policy.metadataProvider, 'youtube-data-api');
+    assert.equal(policy.primary, 'yt-dlp');
+    assert.equal(canUseFallback('youtube', 'gendownload'), true);
+});
+
+test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
+    for (const platform of ['youtube', 'instagram', 'facebook', 'x', 'douyin']) {
+        assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
+    }
+    assert.equal(canUseFallback('reddit', 'gendownload'), false);
+    assert.equal(canUseFallback('generic', 'gendownload'), false);
+    assert.equal(canUseFallback('unknown', 'cobalt'), false);
+});
+
+test('server.js conserva la API de YouTube como fuente de metadatos y no como fuente de formatos', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const getInfoStart = source.indexOf('async function getInfo(');
+    assert.notEqual(getInfoStart, -1);
+    const apiCall = source.indexOf('youtubeApiInfo = await getYouTubeApiInfo(url)', getInfoStart);
+    const extractorCall = source.indexOf('runBinary(extractArgs', getInfoStart);
+    assert.ok(apiCall > getInfoStart, 'la API debe consultarse dentro de getInfo');
+    assert.ok(extractorCall > apiCall, 'la extracción de formatos debe ejecutarse después de la API');
+    assert.match(source, /formats:\s*\[\]/);
+    assert.match(source, /infoOnly:\s*true/);
+});
+
+test('GenDownload se invoca únicamente desde el respaldo controlado por política', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /if \(genDownloadAttempted \|\| !canUseFallback\(platform, 'gendownload'\)\) return null;/);
+    assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
+});
