@@ -603,7 +603,7 @@
             const qualityScore = f => {
                 const height = Number(f.height || 0);
                 const fps = Number(f.fps || 0);
-                const videoBitrate = Number(f.rateBps || 0) / 1000;
+                const videoBitrate = Number(f.rateScope === 'video' ? f.rateBps : 0) / 1000;
                 const codec = String(f.vcodec || '').toLowerCase();
                 const hdr = String(f.dynamicRange || '').toLowerCase();
                 const codecBonus = /av01|av1/.test(codec) ? 3 : /vp9|hev1|hvc1|h265/.test(codec) ? 2 : /avc|h264/.test(codec) ? 1 : 0;
