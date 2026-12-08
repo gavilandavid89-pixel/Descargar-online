@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - refactor/platform-provider-isolation
+      - diagnostics/provider-e2e
   pull_request:
   workflow_dispatch:
     inputs:
@@ -60,10 +61,11 @@ jobs:
   real-download:
     name: Real download flow (public test URLs)
     if: >-
-      github.event_name == 'workflow_dispatch' &&
-      (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
-       inputs.instagram_url != '' || inputs.facebook_url != '' ||
-       inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')
+      (github.event_name == 'workflow_dispatch' &&
+       (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
+        inputs.instagram_url != '' || inputs.facebook_url != '' ||
+        inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
+      github.ref == 'refs/heads/diagnostics/provider-e2e'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -102,18 +104,21 @@ jobs:
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url }}
-          TEST_TIKTOK_URL: ${{ inputs.tiktok_url }}
-          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url }}
-          TEST_FACEBOOK_URL: ${{ inputs.facebook_url }}
-          TEST_X_URL: ${{ inputs.x_url }}
+          TEST_TIKTOK_URL: ${{ inputs.tiktok_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://vt.tiktok.com/ZSsobmdrG/') }}
+          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://www.instagram.com/share/BBZXrOn26B') }}
+          TEST_FACEBOOK_URL: ${{ inputs.facebook_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
+          TEST_X_URL: ${{ inputs.x_url || (github.ref == 'refs/heads/diagnostics/provider-e2e' && 'https://x.com/shimbosakura3/status/2129574262478692621?a=RUDHAYo-JaCPsE5uNs8&s=20') }}
           TEST_DOUYIN_URL: ${{ inputs.douyin_url }}
           TEST_REDDIT_URL: ${{ inputs.reddit_url }}
         run: node test/e2e-platform-download.js
-      - name: Upload server diagnostics
+      - name: Upload complete provider test report and server diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: provider-download-diagnostics
-          path: /tmp/downloader-server.log
+          path: |
+            /tmp/downloader-server.log
+            /tmp/provider-test-report.json
+            /tmp/provider-test-report.md
           if-no-files-found: ignore
           retention-days: 7
