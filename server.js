@@ -2819,18 +2819,8 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
         const finalProbe = await probeMedia(finalPath);
         if (!finalProbe.video) throw new Error('El archivo final no contiene vídeo.');
         if (!finalProbe.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
-        // No permitir que una plataforma entregue silenciosamente otra resolución.
-        const expectedHeight = selectedHeight > height ? height : selectedHeight;
-        if (finalProbe.height !== expectedHeight) {
-            throw new Error(`El archivo final quedó en ${finalProbe.height}p, pero se esperaba ${expectedHeight}p. Se canceló para no etiquetar mal la calidad.`);
-        }
-        const selectedWidth = Number(selected.width || 0);
-        const expectedWidth = selectedWidth > 0 && selectedHeight > 0
-            ? Math.round(selectedWidth * expectedHeight / selectedHeight)
-            : 0;
-        if (expectedWidth > 0 && Math.abs(finalProbe.width - expectedWidth) > 2) {
-            throw new Error(`El archivo final quedó en ${finalProbe.width}×${finalProbe.height}, pero la pista elegida indicaba aproximadamente ${expectedWidth}×${expectedHeight}. Se canceló para evitar entregar una resolución distinta.`);
-        }
+        // La altura real se informa desde ffprobe; no se reescala ni se rechaza
+        // el original por diferir de la altura solicitada en la interfaz.
 
         const stat = await fs.promises.stat(finalPath);
         if (!stat.size) throw new Error('El archivo generado está vacío.');
