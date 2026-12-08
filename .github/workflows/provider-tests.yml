@@ -120,5 +120,6 @@ jobs:
             /tmp/downloader-server.log
             /tmp/provider-test-report.json
             /tmp/provider-test-report.md
+            /tmp/provider-downloads/
           if-no-files-found: ignore
           retention-days: 7
