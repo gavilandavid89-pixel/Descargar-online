@@ -1851,7 +1851,10 @@ app.post('/api/info', infoLimiter, async (req, res) => {
         console.info('[analysis success]', JSON.stringify({
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
-        res.json({ ...data, diagnosticId });
+        const publicData = Array.isArray(data.formats)
+            ? { ...data, formats: data.formats.map(format => toPublicFormat(format, data.duration)) }
+            : data;
+        res.json({ ...publicData, diagnosticId });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[analysis failed]', JSON.stringify({
