@@ -45,18 +45,26 @@ async function assertPrimaryProvider(platform, diagnosticId, formatCount) {
     const fs = require('node:fs');
     const logs = fs.existsSync(LOG_PATH) ? fs.readFileSync(LOG_PATH, 'utf8') : '';
     const matching = logs.split(/\r?\n/).filter(line => line.includes('[provider response]') && line.includes(diagnosticId));
-    const primary = matching.map(line => {
-        const start = line.indexOf('{');
-        try { return JSON.parse(line.slice(start)); } catch { return null; }
-    }).find(entry => entry && entry.platform === platform && entry.provider === 'yt-dlp');
+    const parseEntries = marker => logs.split(/\\r?\\n/)
+        .filter(line => line.includes(marker) && line.includes(diagnosticId))
+        .map(line => {
+            const start = line.indexOf('{');
+            try { return JSON.parse(line.slice(start)); } catch { return null; }
+        })
+        .filter(entry => entry && entry.platform === platform && entry.provider === 'yt-dlp');
+    const primary = parseEntries('[provider response]').at(-1);
+    const normalized = parseEntries('[provider normalized]').at(-1);
 
     if (!primary) {
         throw new Error(platform + ': yt-dlp no registró una respuesta exitosa; el respaldo pudo haber resuelto la extracción.');
     }
     if (!Number(primary.formats || 0)) {
-        throw new Error(platform + ': yt-dlp respondió, pero devolvió cero formatos.');
+        throw new Error(platform + ': yt-dlp respondió, pero devolvió cero formatos en bruto.');
     }
-    console.log('PRIMARY_OK ' + platform + ' provider=yt-dlp rawFormats=' + primary.formats + ' normalizedFormats=' + formatCount);
+    if (!normalized || !Number(normalized.formats || 0)) {
+        throw new Error(platform + ': yt-dlp no produjo formatos normalizados; no cuenta como proveedor principal funcional.');
+    }
+    console.log('PRIMARY_OK ' + platform + ' provider=yt-dlp rawFormats=' + primary.formats + ' normalizedFormats=' + normalized.formats + ' apiFormats=' + formatCount);
 }
 
 async function testPlatform(platform, rawUrl, hosts) {
