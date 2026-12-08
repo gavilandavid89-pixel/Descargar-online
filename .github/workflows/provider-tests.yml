@@ -50,8 +50,10 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - name: Check server syntax
-        run: node --check server.js
+      - name: Check server and integration test syntax
+        run: |
+          node --check server.js
+          node --check test/e2e-platform-download.js
       - name: Run provider policy tests
         run: npm test
 
