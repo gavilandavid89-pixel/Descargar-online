@@ -2606,58 +2606,35 @@ async function probeMedia(filePath) {
 
 // Genera un MP4 reconocible por galerías Android: conserva los streams compatibles
 // y recodifica solo cuando el códec no es apropiado para MP4/galerías comunes.
-async function finalizeMp4(videoPath, audioPath, tempDir, id, targetHeight = null, jobId = '', platform = '') {
-    const finalPath = path.join(tempDir, id + '-final.mp4');
-    const videoProbe = await probeMedia(videoPath);
-    if (!videoProbe.video) throw new Error('El archivo elegido no contiene una pista de vídeo.');
-
-    const audioProbe = audioPath ? await probeMedia(audioPath) : videoProbe;
-    if (audioPath && !audioProbe.audio) throw new Error('El archivo de audio separado no contiene una pista de audio.');
-    if (!audioPath && !videoProbe.audio) throw new Error('No hay una pista de audio para incluir en el MP4.');
-
-    const shouldDownscale = Number.isInteger(Number(targetHeight)) && Number(targetHeight) > 0 && videoProbe.height > Number(targetHeight);
-    // AV1 puede conservarse al remultiplexar a MP4; recodificarlo es caro en CPU.
-    // Solo reescalar obliga a recodificar el vídeo para respetar la resolución solicitada.
-    const videoNeedsTranscode = !['h264', 'av1'].includes(videoProbe.videoCodec) || shouldDownscale;
-    const audioCodec = audioPath ? audioProbe.audioCodec : videoProbe.audioCodec;
-    const audioNeedsTranscode = audioCodec !== 'aac';
-
+async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '') {
+    // Cuando el proveedor entrega vídeo y audio por separado, solo se remultiplexan.
+    // Matroska permite conservar códecs diversos sin forzar H.264/AAC ni reescalar.
+    const finalPath = path.join(tempDir, id + '-original.mkv');
     await new Promise((resolve, reject) => {
-        const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', videoPath];
-        if (audioPath) args.push('-i', audioPath);
-        args.push('-map', '0:v:0');
-        if (audioPath) args.push('-map', '1:a:0');
-        else args.push('-map', '0:a:0');
-        if (shouldDownscale) args.push('-vf', 'scale=-2:' + Number(targetHeight));
-        if (videoNeedsTranscode) args.push('-c:v', 'libx264', '-preset', platform === 'instagram' ? 'veryfast' : 'ultrafast', '-crf', platform === 'instagram' ? '20' : '22');
-        else args.push('-c:v', 'copy');
-        if (audioNeedsTranscode) args.push('-c:a', 'aac', '-b:a', '192k');
-        else args.push('-c:a', 'copy');
-        args.push('-movflags', '+faststart', '-progress', 'pipe:2', '-nostats', finalPath);
+        const args = [
+            '-hide_banner', '-loglevel', 'error', '-y',
+            '-i', videoPath, '-i', audioPath,
+            '-map', '0:v:0', '-map', '1:a:0',
+            '-c', 'copy', '-f', 'matroska',
+            '-progress', 'pipe:2', '-nostats', finalPath
+        ];
         const ffmpeg = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
         let stderr = '';
-        let progressBuffer = '';
         ffmpeg.stderr.on('data', d => {
             const chunk = d.toString();
             stderr += chunk;
-            progressBuffer += chunk;
-            const lines = progressBuffer.split(String.fromCharCode(10));
-            progressBuffer = lines.pop() || '';
-            for (const rawLine of lines) {
-                const line = rawLine.trim();
-                if (!line.startsWith('out_time_ms=') || !jobId || !(videoProbe.duration > 0)) continue;
-                const elapsedSeconds = Number(line.slice(12)) / 1000000;
-                const fraction = Math.max(0, Math.min(1, elapsedSeconds / videoProbe.duration));
-                const percent = Math.max(5, Math.min(94, Math.floor(5 + fraction * 89)));
-                updateDownloadJob(jobId, { status: 'active', phase: 'preparando MP4', percent, message: 'Convirtiendo vídeo: ' + Math.floor(fraction * 100) + '%' });
+            if (jobId && /out_time_ms=/.test(chunk)) {
+                updateDownloadJob(jobId, {
+                    status: 'active', phase: 'uniendo pistas sin recodificar',
+                    message: 'Conservando los streams originales.'
+                });
             }
         });
         ffmpeg.on('error', reject);
-        ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(stderr || 'FFmpeg no pudo preparar el MP4 final.')));
+        ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(stderr || 'No se pudieron unir las pistas sin recodificarlas.')));
     });
     return finalPath;
 }
-
 app.post('/api/download-best', downloadLimiter, async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
@@ -2803,7 +2780,7 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
 
         updateDownloadJob(jobId, { status: 'active', phase: 'descargando desde la plataforma', percent: 0, message: 'La plataforma está enviando el archivo al servidor.' });
         const downloadResult = await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
-        updateDownloadJob(jobId, { status: 'active', phase: 'preparando MP4', percent: 0, message: 'Validando audio, vídeo y compatibilidad con Android.' });
+        updateDownloadJob(jobId, { status: 'active', phase: 'validando archivo original', percent: 0, message: 'Comprobando las pistas sin modificar el contenido.' });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
         const mediaExtensions = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.m4a', '.mp3', '.aac', '.opus', '.ogg', '.ts']);
@@ -2824,33 +2801,18 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
 
         let finalPath;
-        let agentDecision = 'normalizar_mp4';
-        const expectedHeightForFastPath = selectedHeight > height ? height : selectedHeight;
-        const isAlreadyCompatibleMp4 = videoFile.audio &&
-            path.extname(videoFile.path).toLowerCase() === '.mp4' &&
-            ['h264', 'av1'].includes(videoFile.videoCodec) &&
-            videoFile.audioCodec === 'aac' &&
-            videoFile.height === expectedHeightForFastPath;
-
-        // Evitar recodificar MP4 con H.264 o AV1 y audio AAC si la resolución ya coincide.
-        // Recodificar vídeos largos/4K consume mucha CPU y no mejora el detalle original.
-        // AV1 en MP4 es compatible con dispositivos modernos; equipos antiguos podrían no reproducirlo.
-        if (platform === 'instagram' && videoFile.audio) {
-            // Instagram: conservar exactamente el archivo recibido cuando ya trae
-            // audio, sin importar si es MP4/H.264, WebM/VP9 u otro contenedor válido.
+        let agentDecision = 'archivo_original_passthrough_sin_conversion';
+        if (videoFile.audio) {
+            // El archivo ya contiene ambas pistas: se entrega byte por byte,
+            // sin cambiar códec, contenedor, resolución ni bitrate.
             finalPath = videoFile.path;
-            agentDecision = 'instagram_original_passthrough_sin_conversion';
-        } else if (isAlreadyCompatibleMp4) {
-            finalPath = videoFile.path;
-            agentDecision = videoFile.videoCodec === 'av1'
-                ? 'entrega_directa_mp4_av1_sin_recodificar'
-                : 'entrega_directa_mp4_h264_sin_recodificar';
-        } else if (!videoFile.audio) {
+        } else {
             const audioFile = inspected.find(f => f.audio && !f.video);
             if (!audioFile) throw new Error('Se detectó vídeo, pero no se encontró una pista de audio para combinar.');
-            finalPath = await finalizeMp4(videoFile.path, audioFile.path, tempDir, id, height, jobId, platform);
-        } else {
-            finalPath = await finalizeMp4(videoFile.path, null, tempDir, id, height, jobId, platform);
+            // Solo cambia el contenedor a Matroska para alojar ambas pistas;
+            // -c copy evita cualquier recodificación de audio o vídeo.
+            finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId);
+            agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
@@ -2878,12 +2840,10 @@ app.post('/api/download-best', downloadLimiter, async (req, res) => {
             mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
             webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t'
         };
-        res.setHeader('Content-Type', platform === 'instagram'
-            ? (mimeByExtension[finalExtension] || 'application/octet-stream')
-            : 'video/mp4');
+        res.setHeader('Content-Type', mimeByExtension[finalExtension] || 'application/octet-stream');
         res.setHeader(
             'Content-Disposition',
-            contentDisposition(info.title, finalProbe.height, platform === 'instagram' ? finalExtension : 'mp4')
+            contentDisposition(info.title, finalProbe.height, finalExtension)
         );
         res.setHeader('X-Requested-Height', String(height));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
