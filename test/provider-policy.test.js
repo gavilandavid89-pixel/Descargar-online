@@ -95,6 +95,26 @@ test('la interfaz no marca como sin audio los formatos cuyo estado es desconocid
     assert.doesNotMatch(source, /!f\.hasAudio|!Boolean\(f\.hasAudio\)/);
 });
 
+
+test('los proveedores alternativos no inventan que una calidad tiene audio', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const tiktokStart = source.indexOf('async function getTikTokWebInfo(');
+    const tiktokEnd = source.indexOf('async function downloadTikTokDirect(', tiktokStart);
+    const tiktokBlock = source.slice(tiktokStart, tiktokEnd);
+    assert.match(tiktokBlock, /hasAudio: typeof video\.hasAudio === 'boolean' \? video\.hasAudio : null/);
+    const genStart = source.indexOf('async function getGenDownloadInfo(');
+    const genEnd = source.indexOf('async function ', genStart + 10);
+    const genBlock = source.slice(genStart, genEnd);
+    assert.match(genBlock, /format\?\.hasAudio === false/);
+    assert.match(genBlock, /format\?\.hasAudio === true \? true : null/);
+    const cobaltStart = source.indexOf("extractionProvider: 'cobalt'");
+    const cobaltBlock = source.slice(Math.max(0, cobaltStart - 700), cobaltStart);
+    assert.match(cobaltBlock, /hasAudio: typeof payload\.hasAudio === 'boolean' \? payload\.hasAudio : null/);
+    assert.doesNotMatch(tiktokBlock, /hasAudio: true/);
+    assert.doesNotMatch(genBlock, /hasAudio: true/);
+    assert.doesNotMatch(cobaltBlock, /hasAudio: true/);
+});
+
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const normalizeStart = source.indexOf('function normalizeFormats(');
