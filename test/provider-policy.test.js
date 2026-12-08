@@ -115,6 +115,16 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
     assert.doesNotMatch(cobaltBlock, /hasAudio: true/);
 });
 
+
+test('solo muestra el símbolo de silencio cuando no hay audio integrado ni pista separada', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
+    assert.match(server, /canCombineAudio: f\.canCombineAudio/);
+    assert.match(ui, /f\.hasAudio === false && f\.canCombineAudio === false \? ' · 🔇' : ''/);
+    assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
+});
+
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const normalizeStart = source.indexOf('function normalizeFormats(');
