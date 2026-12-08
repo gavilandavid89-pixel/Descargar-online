@@ -585,9 +585,10 @@ function normalizeFormats(output, platform = '') {
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
-        const hasVideoEvidence = Boolean(vcodec && vcodec !== 'none') ||
-            (height > 0 && width > 0) ||
-            (platform === 'xvideos' && height > 0);
+        const hasVideoEvidence = vcodec === 'none'
+            ? false
+            : (Boolean(vcodec) || (height > 0 && width > 0) ||
+                (platform === 'xvideos' && height > 0));
         return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
