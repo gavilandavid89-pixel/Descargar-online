@@ -653,13 +653,18 @@ function normalizeFormats(output, platform = '') {
         selected.push(...keep);
     }
 
+    // Ordenar por píxeles reales (ancho × alto), no solo por altura.
+    // Las pistas sin ancho quedan detrás de las que declaran dimensiones completas.
+    const visualBitrate = f => Number(f.videoBitrateKbps || f.bitrateKbps || 0);
+    const pixelArea = f => Number(f.width || 0) * Number(f.height || 0);
     return selected.sort((a, b) =>
-        b.height - a.height || b.width - a.width ||
-        (platform === 'instagram'
-            ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
-            : b.bitrateKbps - a.bitrateKbps)
+        Number(Boolean(b.width && b.height)) - Number(Boolean(a.width && a.height)) ||
+        pixelArea(b) - pixelArea(a) ||
+        b.height - a.height ||
+        visualBitrate(b) - visualBitrate(a)
     ).map(f => ({
-        quality: String(f.height) + 'p',
+        quality: f.width && f.height ? String(f.width) + '×' + String(f.height) : 'Resolución no verificada',
+        resolutionVerified: Boolean(f.width && f.height),
         height: f.height,
         width: f.width || null,
         fps: f.fps || null,
