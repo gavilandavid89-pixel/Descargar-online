@@ -964,8 +964,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             }
         }
         const estimatesById = new Map(providerFormats.map(format => [format.formatId, format.estimatedBitrateKbps]));
+        const verifiedSizesById = new Map(providerFormats.map(format => [format.formatId, Number(format.probedFilesize || 0) > 0]));
         for (const format of formats) {
             format.estimatedBitrateKbps = Number(estimatesById.get(format.formatId) || 0);
+            format.sizeVerified = Boolean(verifiedSizesById.get(format.formatId));
         }
         console.info('[provider format metadata]', JSON.stringify({
             platform,
@@ -2420,7 +2422,7 @@ function toPublicFormat(format, durationSeconds) {
 
     const {
         bitrateKbps, videoBitrateKbps, totalBitrateKbps, audioBitrateKbps,
-        estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox,
+        estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox, sizeVerified,
         ...publicFormat
     } = format;
 
