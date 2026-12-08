@@ -2614,7 +2614,8 @@ async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId 
         const args = [
             '-hide_banner', '-loglevel', 'error', '-y',
             '-i', videoPath, '-i', audioPath,
-            '-map', '0:v:0', '-map', '1:a:0',
+            '-map', '0', '-map', '1',
+            '-map_metadata', '0', '-map_chapters', '0',
             '-c', 'copy', '-f', 'matroska',
             '-progress', 'pipe:2', '-nostats', finalPath
         ];
