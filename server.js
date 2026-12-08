@@ -397,7 +397,7 @@ async function getTikTokWebInfo(url, parentSignal) {
             fps: item.fps || null,
             ext: 'mp4',
             filesize: null,
-            hasAudio: true,
+            hasAudio: typeof video.hasAudio === 'boolean' ? video.hasAudio : null,
             bitrateKbps: Number(item.bitrate || 0) / 1000,
             formatId: 'tiktok-direct-' + String(item.width || 0) + 'x' + item.height
         }));
@@ -847,7 +847,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
                 fps,
                 ext,
                 filesize: filesize || undefined,
-                hasAudio: true,
+                hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
+                    ? false
+                    : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
                 formatId
@@ -1009,7 +1011,7 @@ async function getCobaltDirectInfo(url, platform, signal = undefined) {
                     fps: null,
                     ext,
                     filesize: null,
-                    hasAudio: true,
+                    hasAudio: typeof payload.hasAudio === 'boolean' ? payload.hasAudio : null,
                     bitrateKbps: 0,
                     formatId,
                     directDownload: true
@@ -1799,7 +1801,7 @@ app.post('/api/info', infoLimiter, async (req, res) => {
                     filesize: format.filesize || null,
                     videoCodec: format.vcodec || null,
                     audioCodec: format.acodec || null,
-                    hasAudio: Boolean(format.hasAudio),
+                    hasAudio: format.hasAudio === true ? true : (format.hasAudio === false ? false : null),
                     ext: format.ext
                 }))
             }));
