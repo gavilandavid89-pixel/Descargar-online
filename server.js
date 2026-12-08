@@ -611,58 +611,10 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false
     }));
 
-    // No colapsar todas las pistas de una misma resolución en una sola.
-    // YouTube puede publicar varios códecs/bitrates para el mismo tamaño, incluido
-    // un stream de bitrate alto sin audio. Conservamos las mejores variantes y
-    // garantizamos que también sobreviva una opción con audio integrado cuando exista.
-    const groups = new Map();
-    for (const format of candidates) {
-        const key = String(format.width || 0) + 'x' + String(format.height);
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(format);
-    }
-
-    const selected = [];
-    for (const group of groups.values()) {
-        const score = item => {
-            if (platform === 'instagram') {
-                // En Instagram, priorizar bitrate de vídeo real (vbr), no el bitrate
-                // total (tbr) ni bonificaciones de contenedor/audio que no mejoran imagen.
-                return Number(item.videoBitrateKbps || item.bitrateKbps || 0) * 1000 +
-                    Math.min(Number(item.totalBitrateKbps || 0), 100000) * 0.001;
-            }
-            return (item.bitrateKbps * 1000) +
-                (item.hasAudio ? 250000 : 0) +
-                (item.ext === 'mp4' ? 25000 : 0) +
-                (item.vcodec.startsWith('avc') ? 5000 : 0) +
-                (item.fps || 0) * 10 +
-                Math.min(Number(item.filesize || 0) / 100000000, 100);
-        };
-        group.sort((a, b) => score(b) - score(a));
-        const keep = [];
-        const add = item => {
-            if (item && !keep.some(existing => existing.formatId === item.formatId) && keep.length < 4) keep.push(item);
-        };
-        add(group[0]); // Máximo bitrate anunciado para esta resolución.
-        add(group.find(item => item.hasAudio)); // Descarga sencilla con audio integrado.
-        add(group.find(item => item.ext === 'mp4')); // Compatibilidad común con móviles.
-        // Una variante de códec distinto puede ofrecer mejor calidad visual a bitrate similar.
-        add(group.find(item => !keep.some(existing => existing.vcodec === item.vcodec) &&
-            item.bitrateKbps >= Math.max(1, Number(keep[0]?.bitrateKbps || 0) * 0.65)));
-        for (const item of group) add(item);
-        selected.push(...keep);
-    }
-
-    // Ordenar por píxeles reales (ancho × alto), no solo por altura.
-    // Las pistas sin ancho quedan detrás de las que declaran dimensiones completas.
-    const visualBitrate = f => Number(f.videoBitrateKbps || f.bitrateKbps || 0);
-    const pixelArea = f => Number(f.width || 0) * Number(f.height || 0);
-    return selected.sort((a, b) =>
-        Number(Boolean(b.width && b.height)) - Number(Boolean(a.width && a.height)) ||
-        pixelArea(b) - pixelArea(a) ||
-        b.height - a.height ||
-        visualBitrate(b) - visualBitrate(a)
-    ).map(f => ({
+    // Conservamos el orden y todas las variantes válidas que entrega yt-dlp.
+    // No puntuamos, reordenamos ni descartamos formatos por bitrate, resolución,
+    // códec, FPS, contenedor o tamaño: son atributos independientes.
+    return candidates.map(f => ({
         quality: f.width && f.height ? String(f.width) + '×' + String(f.height) : 'Resolución no verificada',
         resolutionVerified: Boolean(f.width && f.height),
         height: f.height,
