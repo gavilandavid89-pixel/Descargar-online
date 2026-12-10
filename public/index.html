@@ -600,23 +600,9 @@
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
             const availableFormats = Array.isArray(data.formats) ? data.formats : [];
-            const seenFormatVariants = new Set();
-            availableFormats.forEach(f => {
-                // Distintos format_id pueden apuntar a la misma variante visible.
-                // Ocultamos solo duplicados técnicos exactos; tamaño, bitrate,
-                // FPS, códec, audio y rango dinámico mantienen variantes legítimas.
-                const variantKey = JSON.stringify([
-                    Number(f.width || 0), Number(f.height || 0),
-                    String(f.vcodec || ''), String(f.acodec || ''),
-                    String(f.ext || '').toLowerCase(), Number(f.fps || 0),
-                    Number(f.bitrateKbps || 0), Number(f.videoBitrateKbps || 0),
-                    Number(f.totalBitrateKbps || 0), Number(f.audioBitrateKbps || 0),
-                    Number(f.filesize || 0), Number(f.filesizeExact || 0),
-                    Number(f.filesizeApprox || 0), f.hasAudio,
-                    Boolean(f.canCombineAudio), String(f.dynamicRange || '')
-                ]);
-                if (seenFormatVariants.has(variantKey)) return;
-                seenFormatVariants.add(variantKey);
+            // Mostrar todas las opciones recibidas, incluso cuando sus atributos
+            // coincidan: cada formatId puede representar una variante descargable.
+            availableFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
                 btn.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
@@ -658,6 +644,8 @@
                 if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
+                const optionId = String(f.formatId || 'sin identificador');
+                details.push('Opción ' + (index + 1) + ' · ID ' + optionId);
                 label.innerText = details.join(' · ') || 'Formato disponible';
 
                 const actionBtn = document.createElement('button');
