@@ -1,5 +1,4 @@
 const express = require('express');
-const rateLimit = require('express-rate-limit');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -22,12 +21,11 @@ const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
 const tiktokDirectCache = new Map();
 
-// Cola limitada para que las conversiones FFmpeg no saturen el servidor.
+// Concurrencia controlada: todas las solicitudes se encolan; no se rechazan por cantidad.
 const configuredMaxActiveDownloads = Number.parseInt(process.env.MAX_ACTIVE_DOWNLOADS || '2', 10);
 const MAX_ACTIVE_DOWNLOADS = Number.isFinite(configuredMaxActiveDownloads)
     ? Math.max(1, Math.min(4, configuredMaxActiveDownloads))
     : 2;
-const MAX_QUEUED_DOWNLOADS = 4;
 let activeDownloadCount = 0;
 const downloadWaiters = [];
 const downloadJobs = new Map();
@@ -46,11 +44,6 @@ function acquireDownloadSlot() {
     if (activeDownloadCount < MAX_ACTIVE_DOWNLOADS) {
         activeDownloadCount++;
         return Promise.resolve({ waitMs: 0, release: releaseDownloadSlot });
-    }
-    if (downloadWaiters.length >= MAX_QUEUED_DOWNLOADS) {
-        const error = new Error('El servidor está ocupado. Espera unos segundos y vuelve a intentarlo.');
-        error.statusCode = 503;
-        return Promise.reject(error);
     }
     const queuedAt = Date.now();
     return new Promise(resolve => downloadWaiters.push(() => {
@@ -78,21 +71,6 @@ app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.set('trust proxy', 1);
-
-const infoLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: 30,
-    skipFailedRequests: true,
-    message: { error: 'Demasiadas consultas correctas desde esta IP. Inténtalo más tarde.' }
-});
-
-const imageDownloadLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000,
-    max: 5,
-    // El límite horario se conserva únicamente para descargas directas de imágenes.
-    skipFailedRequests: true,
-    message: { error: 'Has alcanzado el límite de descargas de imágenes por hora.' }
-});
 
 function normalizeUrl(value) {
     return typeof value === 'string' ? value.trim() : '';
@@ -1723,7 +1701,7 @@ function classifyExtractionFailure(platform, detail) {
     return null;
 }
 
-app.post('/api/info', infoLimiter, async (req, res) => {
+app.post('/api/info', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
 
@@ -2147,7 +2125,7 @@ async function getFlatCreatorPage(url, platform, cursor, limit) {
     };
 }
 
-app.post('/api/creator/feed', infoLimiter, async (req, res) => {
+app.post('/api/creator/feed', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const sort = ['recent', 'oldest', 'popular'].includes(String(req.body?.sort || '')) ? String(req.body.sort) : 'recent';
     const limit = Math.max(1, Math.min(24, Math.floor(Number(req.body?.limit) || 24)));
@@ -2245,7 +2223,7 @@ app.post('/api/creator/feed', infoLimiter, async (req, res) => {
 });
 
 
-app.post('/api/gallery', infoLimiter, async (req, res) => {
+app.post('/api/gallery', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL de la galería es requerida.' });
     let parsed;
@@ -2314,7 +2292,7 @@ app.post('/api/gallery', infoLimiter, async (req, res) => {
     }
 });
 
-app.post('/api/image/download', imageDownloadLimiter, async (req, res) => {
+app.post('/api/image/download', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL de la imagen es requerida.' });
     const controller = new AbortController();
@@ -2393,7 +2371,7 @@ function toPublicFormat(format) {
     };
 }
 
-app.post('/api/formats', infoLimiter, async (req, res) => {
+app.post('/api/formats', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
     try { await assertPublicHttpUrl(url); }
