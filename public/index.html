@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Descargador Betaversal de Videos, Imágenes y GIFs</title>
+    <title>MediaGrab Pro | Descargador Betaversal</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
@@ -88,6 +88,21 @@
         }
 
 
+        /* Ajustes de la portada MediaGrab Pro */
+        body > main .metallic-title { text-shadow:none !important; }
+        body > main > div:not(#resultContainer) { box-shadow:none !important; }
+        body > main #resultContainer { box-shadow:0 12px 34px rgba(0,0,0,.24) !important; border-color:rgba(214,182,106,.48) !important; }
+        body > main button {
+            border:1px solid #050505 !important;
+            box-shadow:none !important;
+            outline:1px solid rgba(0,0,0,.45);
+            outline-offset:0;
+        }
+        body > main button:not(#viewCreatorButton):hover { box-shadow:0 3px 12px rgba(0,0,0,.28) !important; }
+        body > main input { border-color:rgba(214,182,106,.55) !important; box-shadow:none !important; }
+        body > main #downloadProgress { border-color:rgba(255,255,255,.12) !important; box-shadow:none !important; }
+        body > main #thumbImg { box-shadow:none !important; }
+        body > main #formatsList > div { border-color:rgba(214,182,106,.28) !important; box-shadow:none !important; }
         </style>
 
 </head>
@@ -119,12 +134,11 @@
             <h2 class="text-3xl sm:text-5xl font-extrabold mb-4 bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
                 Descargador Betaversal de Videos, Imágenes y GIFs
             </h2>
-            <p class="text-slate-400 text-sm sm:text-base">Descargador betaversal de videos, imágenes y GIFs. Compatible con varias plataformas públicas; seguimos ampliando la lista, así que algunos enlaces todavía pueden no funcionar.</p>
+            <p class="text-slate-400 text-sm sm:text-base">Videos, imágenes y GIFs de plataformas públicas compatibles.</p>
         </div>
 
         <!-- Formularo de Inserción de URL -->
         <div class="bg-slate-800 p-3 sm:p-4 rounded-2xl border border-slate-700 shadow-2xl mb-8">
-            <p id="urlHelp" class="text-xs text-slate-400 mb-3">Pega el enlace público del video, imagen o GIF que quieras analizar.</p>
             <form id="fetchForm" onsubmit="analizarVideo(event)" class="flex flex-col sm:flex-row gap-3">
                 <div class="relative flex-grow">
                     <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
@@ -139,24 +153,12 @@
         </div>
 
         <!-- Alerta de Carga -->
-        <div id="loading" class="hidden text-center py-12">
-            <div class="inline-block animate-spin rounded-full h-10 w-10 border-4 border-indigo-500 border-t-transparent"></div>
-            <p class="mt-4 text-slate-400 font-medium">Extrayendo información y formatos disponibles...</p>
+        <div id="loading" class="hidden text-center py-8" role="status" aria-label="Analizando contenido">
+            <i class="fa-solid fa-circle-notch fa-spin text-3xl text-amber-200" aria-hidden="true"></i>
         </div>
 
         <!-- Alerta de Error -->
         <div id="errorMessage" class="hidden bg-red-500/10 border border-red-500/30 text-red-400 p-4 rounded-xl text-center mb-8"></div>
-
-        <div id="downloadProgress" class="hidden bg-slate-800 border border-indigo-500/30 p-4 rounded-xl mb-8" role="status" aria-live="polite">
-            <div class="flex items-center justify-between gap-3 mb-2">
-                <span id="downloadStatusText" class="text-sm font-semibold text-slate-200">Preparando descarga...</span>
-                <span id="downloadPercent" class="text-sm font-mono text-indigo-300">0%</span>
-            </div>
-            <div class="h-2 rounded-full bg-slate-900 overflow-hidden">
-                <div id="downloadProgressBar" class="h-full rounded-full bg-indigo-500 transition-all duration-300" style="width:0%"></div>
-            </div>
-            <p id="downloadStatusHint" class="text-xs text-slate-400 mt-2">Esperando al servidor...</p>
-        </div>
 
         <!-- Contenedor de Resultados -->
         <div id="resultContainer" class="hidden bg-slate-800 rounded-2xl border border-slate-700 p-6 shadow-2xl">
@@ -164,7 +166,11 @@
                 
                 <!-- Miniatura -->
                 <div class="w-full md:w-5/12 flex-shrink-0">
-                    <img id="thumbImg" src="" alt="Thumbnail" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
+                    <img id="thumbImg" src="" alt="Miniatura del contenido" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
+                    <div id="downloadProgress" class="hidden mt-3 rounded-xl border border-white/10 bg-transparent px-3 py-3" role="status" aria-live="polite">
+                        <p id="downloadStatusText" class="text-sm font-semibold text-slate-100">Preparando video</p>
+                        <p id="downloadStatusHint" class="mt-1 text-xs text-slate-400">La descarga comenzará cuando el archivo esté listo.</p>
+                    </div>
                 </div>
 
                 <!-- Info y Metadatos -->
@@ -276,58 +282,18 @@
         </nav>
     </section>
 
-    <!-- Uso responsable y formas de descarga -->
-    <section id="responsibleSection" class="max-w-4xl mx-auto px-4 pb-8 w-full">
-        <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-5 sm:p-6">
-            <h3 class="text-lg font-bold text-white mb-3">
-                <i class="fa-solid fa-shield-halved text-indigo-400 mr-2"></i>Formas de descargar y uso responsable
-            </h3>
-            <div class="grid sm:grid-cols-3 gap-4 text-sm text-slate-300">
-                <div class="bg-slate-900/70 rounded-xl p-4">
-                    <i class="fa-solid fa-earth-americas text-indigo-300 mb-2"></i>
-                    <h4 class="font-semibold text-white mb-1">Contenido público</h4>
-                    <p class="text-slate-400">Usa enlaces públicos a los que tengas acceso. El contenido privado, restringido o que requiere iniciar sesión puede no estar disponible.</p>
-                </div>
-                <div class="bg-slate-900/70 rounded-xl p-4">
-                    <i class="fa-regular fa-creative-commons text-indigo-300 mb-2"></i>
-                    <h4 class="font-semibold text-white mb-1">Licencias y permisos</h4>
-                    <p class="text-slate-400">Comprueba la licencia del contenido y respeta los derechos del creador. Creative Commons no significa que todas las reutilizaciones estén permitidas sin condiciones.</p>
-                </div>
-                <div class="bg-slate-900/70 rounded-xl p-4">
-                    <i class="fa-solid fa-flag text-indigo-300 mb-2"></i>
-                    <h4 class="font-semibold text-white mb-1">Reportar contenido</h4>
-                    <p class="text-slate-400">Si un enlace vulnera tus derechos o las reglas de una plataforma, denúncialo en el servicio donde está publicado y facilita la URL original.</p>
-                </div>
-            </div>
-            <p class="mt-4 text-xs text-slate-500">Descarga únicamente contenido que tengas derecho a guardar. MediaGrab no verifica la titularidad ni concede permisos sobre el material de terceros.</p>
-        </div>
-    </section>
-
     <!-- Footer -->
     <footer class="bg-slate-800/40 border-t border-slate-800 py-6 text-center text-xs text-slate-500">
-        <p>&copy; 2026 MediaGrab Pro - Todos los derechos reservados.</p>
+        <nav class="mx-auto mb-4 flex max-w-4xl flex-wrap justify-center gap-x-4 gap-y-2 px-4" aria-label="Información del servicio">
+            <a href="/privacidad.html" class="hover:text-amber-200 transition">Privacidad</a>
+            <a href="/terminos.html" class="hover:text-amber-200 transition">Términos</a>
+            <a href="/uso-aceptable.html" class="hover:text-amber-200 transition">Uso aceptable</a>
+            <a href="/derechos-de-autor.html" class="hover:text-amber-200 transition">Derechos de autor</a>
+            <a href="/acerca.html" class="hover:text-amber-200 transition">Acerca de</a>
+            <a href="/contacto.html" class="hover:text-amber-200 transition">Contacto</a>
+        </nav>
+        <p>&copy; 2026 MediaGrab Pro. Todos los derechos reservados.</p>
     </footer>
-
-    <!-- Espacio publicitario: barra desplegable bajo el vídeo -->
-    <section id="adSlot" class="hidden mt-5">
-        <button id="adToggle" type="button"
-                class="w-full bg-slate-800/90 border border-slate-700 rounded-xl px-4 py-3 flex items-center justify-between text-left hover:border-slate-600 transition"
-                aria-expanded="false">
-            <span class="flex items-center gap-2 text-xs text-slate-400">
-                <i class="fa-solid fa-rectangle-ad text-slate-500"></i>
-                <span>Publicidad</span>
-            </span>
-            <i id="adChevron" class="fa-solid fa-chevron-down text-slate-500 transition-transform"></i>
-        </button>
-
-        <div id="adPanel" class="hidden mt-2 bg-slate-900/90 border border-slate-700 rounded-xl overflow-hidden">
-            <div id="adContainer" class="min-h-[90px] px-4 py-5 flex items-center justify-center">
-                <!-- Aquí se podrá insertar posteriormente el proveedor de anuncios.
-                     No se carga ningún proveedor por defecto. -->
-                <span class="text-xs text-slate-600">Espacio publicitario</span>
-            </div>
-        </div>
-    </section>
 
     <div id="creatorVideoModal" class="creator-video-modal hidden" aria-hidden="true">
         <div id="creatorVideoModalBackdrop" class="creator-video-modal__backdrop"></div>
@@ -345,7 +311,6 @@
         let currentUrl = '';
         let downloadStatusTimer = null;
 
-        const urlHelp = document.getElementById('urlHelp');
         const videoUrlInput = document.getElementById('videoUrl');
 
         function formatDuration(value) {
@@ -704,39 +669,28 @@
                 }
             }
 
-            document.getElementById('adSlot').classList.remove('hidden');
-
             // No mostramos comentarios ni datos internos/restringidos del origen.
             const commentsSection = document.getElementById('commentsSection');
             if (commentsSection) commentsSection.classList.add('hidden');
 
             document.getElementById('resultContainer').classList.remove('hidden');
+            const creatorModal = document.getElementById('creatorVideoModal');
+            if (!creatorModal || creatorModal.classList.contains('hidden')) {
+                requestAnimationFrame(() => document.getElementById('resultContainer').scrollIntoView({ behavior: 'smooth', block: 'center' }));
+            }
         }
-
-        const adToggle = document.getElementById('adToggle');
-        const adPanel = document.getElementById('adPanel');
-        const adChevron = document.getElementById('adChevron');
-
-        adToggle.addEventListener('click', () => {
-            const open = !adPanel.classList.contains('hidden');
-            adPanel.classList.toggle('hidden', open);
-            adToggle.setAttribute('aria-expanded', String(!open));
-            adChevron.classList.toggle('rotate-180', !open);
-        });
 
         function mostrarProgresoDescarga(data) {
             const container = document.getElementById('downloadProgress');
-            const phase = data.phase || 'Procesando descarga';
-            const percent = Math.max(0, Math.min(100, Number(data.percent || 0)));
-            document.getElementById('downloadStatusText').textContent = phase.charAt(0).toUpperCase() + phase.slice(1);
-            document.getElementById('downloadPercent').textContent = percent + '%';
-            document.getElementById('downloadProgressBar').style.width = percent + '%';
-            const sentBytes = Number(data.bytesSent || 0);
-            const totalBytes = Number(data.totalBytes || 0);
-            const sizeHint = totalBytes > 0
-                ? 'Tamaño total: ' + formatBytes(totalBytes) + (sentBytes > 0 ? ' · descargado: ' + formatBytes(sentBytes) : '')
-                : '';
-            document.getElementById('downloadStatusHint').textContent = [data.message || 'El servidor está procesando el vídeo.', sizeHint].filter(Boolean).join(' · ');
+            const status = document.getElementById('downloadStatusText');
+            const hint = document.getElementById('downloadStatusHint');
+            if (data.status === 'error' || data.status === 'cancelled') {
+                status.textContent = 'No se pudo preparar el video';
+                hint.textContent = data.message || 'Vuelve a analizar el enlace e inténtalo de nuevo.';
+            } else {
+                status.textContent = 'Preparando video';
+                hint.textContent = 'La descarga comenzará cuando el archivo esté listo.';
+            }
             container.classList.remove('hidden');
         }
 
@@ -805,6 +759,9 @@
                 form.appendChild(input);
             }
 
+            document.getElementById('downloadStatusText').textContent = 'Preparando video';
+            document.getElementById('downloadStatusHint').textContent = 'La descarga comenzará cuando el archivo esté listo.';
+            document.getElementById('downloadProgress').classList.remove('hidden');
             document.body.appendChild(form);
             form.submit();
             form.remove();
