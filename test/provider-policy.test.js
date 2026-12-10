@@ -121,7 +121,7 @@ test('solo muestra el símbolo de silencio cuando no hay audio integrado ni pist
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
     assert.match(server, /canCombineAudio: f\.canCombineAudio/);
-    assert.match(ui, /f\.hasAudio === false && f\.canCombineAudio === false \? ' · 🔇' : ''/);
+    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push/);
     assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
 });
 
@@ -172,7 +172,7 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const details = \[\]/);
     assert.match(ui, /if \(width > 0 && height > 0\)/);
-    assert.match(ui, /if \(bitrateKbps > 0\) details\.push/);
+    assert.match(ui, /if \(rateLabel\) details\.push/);
     assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
