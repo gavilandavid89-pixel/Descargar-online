@@ -37,6 +37,14 @@ on:
         description: "Public Reddit video post URL"
         required: false
         type: string
+      gendownload_timeout_ms:
+        description: "GenDownload YouTube primary timeout in milliseconds"
+        required: false
+        type: choice
+        default: "20000"
+        options:
+          - "20000"
+          - "30000"
 
 permissions:
   contents: read
@@ -89,6 +97,7 @@ jobs:
         env:
           YTDLP_BINARY: yt-dlp
           MAX_ACTIVE_DOWNLOADS: '1'
+          GENDOWNLOAD_YOUTUBE_TIMEOUT_MS: ${{ inputs.gendownload_timeout_ms || '20000' }}
         run: |
           nohup npm start > /tmp/downloader-server.log 2>&1 &
           for attempt in $(seq 1 40); do
