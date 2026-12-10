@@ -92,10 +92,15 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Install FFmpeg
+        uses: FedericoCarboni/setup-ffmpeg@v3
+      - name: Verify FFmpeg installation
+        run: |
+          command -v ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - name: Install runtime dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
           python -m pip install --upgrade yt-dlp
           npm install --no-audit --no-fund
       - name: Start our downloader server
