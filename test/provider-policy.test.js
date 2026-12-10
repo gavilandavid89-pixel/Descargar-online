@@ -196,6 +196,18 @@ test('normalizar formatos no inventa resolución, códec ni extensión cuando fa
     assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
 });
 
+test('la lista de formatos clasifica todos los proveedores sin referencias globales inexistentes', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('availableFormats.forEach(f => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    assert.ok(start >= 0 && end > start, 'debe existir el renderizador de formatos');
+    const renderer = ui.slice(start, end);
+    assert.match(renderer, /const isProviderFormat = isGenDownloadFormat \|\| Boolean\(f\.directDownload\)/);
+    assert.match(renderer, /formatId\.startsWith\('cobalt-direct'\)/);
+    assert.match(renderer, /formatId\.startsWith\('tiktok-direct-'\)/);
+    assert.match(renderer, /!isProviderFormat/);
+});
+
 test('GenDownload muestra la etiqueta de calidad sin presentarla como alto en píxeles', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const isGenDownloadFormat = String\(f\.formatId \|\| ''\)\.startsWith\('gendownload-'\)/);
