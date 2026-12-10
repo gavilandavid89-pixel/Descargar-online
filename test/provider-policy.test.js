@@ -12,7 +12,7 @@ const {
 
 test('cada plataforma pública tiene un extractor principal explícito', () => {
     for (const [platform, policy] of Object.entries(PLATFORM_PROVIDER_POLICIES)) {
-        assert.equal(policy.primary, 'yt-dlp', platform);
+        assert.ok(['yt-dlp', 'gendownload'].includes(policy.primary), platform);
         assert.ok(Array.isArray(policy.fallbacks), platform);
     }
 });
@@ -28,8 +28,9 @@ test('TikTok prioriza su extractor dedicado y no llama a GenDownload', () => {
 test('YouTube separa metadatos oficiales de extracción de formatos', () => {
     const policy = getPlatformProviderPolicy('youtube');
     assert.equal(policy.metadataProvider, 'youtube-data-api');
-    assert.equal(policy.primary, 'yt-dlp');
-    assert.equal(canUseFallback('youtube', 'gendownload'), true);
+    assert.equal(policy.primary, 'gendownload');
+    assert.deepEqual(policy.fallbacks, ['yt-dlp', 'cobalt']);
+    assert.equal(canUseFallback('youtube', 'gendownload'), false);
 });
 
 test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
@@ -53,10 +54,12 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
-test('GenDownload se invoca únicamente desde el respaldo controlado por política', () => {
+test('GenDownload se invoca únicamente según la política de proveedor principal o respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /if \(genDownloadAttempted \|\| !canUseFallback\(platform, 'gendownload'\)\) return null;/);
+    assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
+    assert.match(source, /if \(providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'\)/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '8000'/);
 });
 
 test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
