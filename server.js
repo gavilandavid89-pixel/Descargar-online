@@ -1254,6 +1254,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             console.warn('[provider attempt failed]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
+                role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
                 platform,
                 elapsedMs: Date.now() - startedAt,
                 name: providerError?.name,
