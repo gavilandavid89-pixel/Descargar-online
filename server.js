@@ -1266,6 +1266,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     let output;
     // Un presupuesto total de 10 s para todos los intentos de yt-dlp en YouTube.
     // El límite no afecta a GenDownload, a la API oficial ni a otras plataformas.
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '8000', 10);
+    const youtubeGenDownloadTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
+        ? Math.max(4000, Math.min(12000, configuredYoutubeTimeout))
+        : 8000;
     const youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 10000 : null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
@@ -1286,7 +1290,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube');
         if (primaryProviderData) return primaryProviderData;
         console.info('[provider primary exhausted]', JSON.stringify({
-            diagnosticId, provider: 'gendownload', platform, timeoutMs: youtubeTimeoutMs,
+            diagnosticId, provider: 'gendownload', platform, timeoutMs: youtubeGenDownloadTimeoutMs,
             nextProvider: 'yt-dlp'
         }));
     }
