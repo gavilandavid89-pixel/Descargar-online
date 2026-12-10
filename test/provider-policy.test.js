@@ -214,8 +214,8 @@ test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualiza
 
 test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor solo dé un nivel de calidad', () => {
     const source = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(source, /verifiedByFfprobe:\\s*true/);
-    assert.match(source, /qualityTier: String\(selected\.quality \|\| ''\)/);
+    assert.match(source, /verifiedByFfprobe:\s*true/);
+    assert.match(source, /qualityTier:\s*String\(selected\.quality \|\| ''\)/);
     assert.match(source, /FFprobe verificó/);
     assert.match(source, /no pudo verificar las dimensiones reales/);
 });
