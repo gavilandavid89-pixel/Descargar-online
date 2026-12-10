@@ -784,7 +784,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
     const controller = new AbortController();
     const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '8000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(12000, configuredYoutubeTimeout))
+        ? Math.max(4000, Math.min(30000, configuredYoutubeTimeout))
         : 8000;
     const timeoutMs = platform === 'youtube' ? youtubeTimeoutMs : 20000;
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
@@ -1270,7 +1270,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // El límite no afecta a GenDownload, a la API oficial ni a otras plataformas.
     const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '8000', 10);
     const youtubeGenDownloadTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(12000, configuredYoutubeTimeout))
+        ? Math.max(4000, Math.min(30000, configuredYoutubeTimeout))
         : 8000;
     let youtubeExtractorDeadline = null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
