@@ -1308,9 +1308,16 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const youtubeBotChallenge = platform === 'youtube' &&
             /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
 
+        // Si yt-dlp detecta un desafío anti-bot, probar primero el proveedor
+        // alternativo independiente. Así no dependemos de que otro cliente de
+        // player de yt-dlp consiga superar el mismo bloqueo.
+        if (youtubeBotChallenge && !output) {
+            const challengeFallback = await tryGenDownloadFallback('YouTube bloqueó yt-dlp con un desafío anti-bot');
+            if (challengeFallback) return challengeFallback;
+        }
+
         // Segundo intento de YouTube con clientes alternativos de player.
-        // Si funciona, obtenemos metadatos reales por formato en vez de recurrir
-        // a las calidades genéricas de GenDownload.
+        // Se conserva como respaldo si GenDownload no ofrece formatos utilizables.
         if (youtubeBotChallenge && !output) {
             try {
                 const alternateArgs = [
