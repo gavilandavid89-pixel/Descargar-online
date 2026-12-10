@@ -49,10 +49,19 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  const normalized=primaryName==='yt-dlp'
   ? ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider===primaryName).at(-1)
   : primary;
- p.primary.rawFormats=Number(primary?.formats||0);
- p.primary.normalizedFormats=Number(normalized?.formats||0);
+ const observedPrimaryFormats=(p.formats.items||[]).filter(item=>item.provider===primaryName);
+ const hasServerPrimaryEvidence=Boolean(primary||normalized);
+ p.primary.rawFormats=Number(primary?.formats??observedPrimaryFormats.length);
+ p.primary.normalizedFormats=Number(normalized?.formats??observedPrimaryFormats.length);
  p.primary.elapsedMs=primary?.elapsedMs??null;
- p.primary.worked=p.primary.rawFormats>0&&p.primary.normalizedFormats>0;
+ // Hosted E2E tests cannot read Render's local log file. When those logs are
+ // unavailable, identify the extractor from the format IDs returned by the API.
+ // This confirms which provider supplied usable formats without inventing a
+ // provider-specific duration or pretending remote logs were collected.
+ p.primary.evidence=hasServerPrimaryEvidence?'server_logs':'api_formats';
+ p.primary.worked=hasServerPrimaryEvidence
+  ? p.primary.rawFormats>0&&p.primary.normalizedFormats>0
+  : observedPrimaryFormats.length>0;
  const fEvents=ev.filter(e=>
   (e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[provider fallback skipped]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]')) &&
   (e.provider||'yt-dlp')!==primaryName
