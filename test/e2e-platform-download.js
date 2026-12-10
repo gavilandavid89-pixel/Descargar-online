@@ -40,16 +40,29 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  const policy=ev.find(e=>e.marker.includes('[platform extraction policy]'));
  if(policy)p.policy={primary:policy.primary||null,fallbacks:policy.fallbacks||[],metadataProvider:policy.metadataProvider||null};
  p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null}));
- const primary=ev.filter(e=>e.marker.includes('[provider response]')&&e.provider==='yt-dlp').at(-1);
- const normalized=ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider==='yt-dlp').at(-1);
- p.primary.rawFormats=Number(primary?.formats||0);p.primary.normalizedFormats=Number(normalized?.formats||0);p.primary.elapsedMs=primary?.elapsedMs??null;
+ const primaryName=String(policy?.primary||'yt-dlp');
+ p.primary.provider=primaryName;
+ const primary=ev.filter(e=>e.provider===primaryName&&(
+  e.marker.includes('[provider response]') ||
+  (e.marker.includes('[provider attempt success]')&&e.role==='primary')
+ )).at(-1);
+ const normalized=primaryName==='yt-dlp'
+  ? ev.filter(e=>e.marker.includes('[provider normalized]')&&e.provider===primaryName).at(-1)
+  : primary;
+ p.primary.rawFormats=Number(primary?.formats||0);
+ p.primary.normalizedFormats=Number(normalized?.formats||0);
+ p.primary.elapsedMs=primary?.elapsedMs??null;
  p.primary.worked=p.primary.rawFormats>0&&p.primary.normalizedFormats>0;
- const fEvents=ev.filter(e=>e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[provider fallback skipped]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]'));
+ const fEvents=ev.filter(e=>
+  (e.marker.includes('[provider fallback success]')||e.marker.includes('[provider fallback failed]')||e.marker.includes('[provider fallback skipped]')||e.marker.includes('[extract provider success]')||e.marker.includes('[cobalt extract fallback]')||e.marker.includes('[extractor failed]')) &&
+  (e.provider||'yt-dlp')!==primaryName
+ );
  p.fallback.attempts=fEvents.map(e=>({marker:e.marker,provider:e.provider||(e.marker.includes('cobalt')?'cobalt':e.marker.includes('extractor failed')?'yt-dlp':'unknown'),status:e.marker.includes('success')?'success':e.marker.includes('skipped')?'skipped':'failed',elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||null}));
- const success=fEvents.filter(e=>e.marker.includes('success')&&e.provider&&e.provider!=='yt-dlp').at(-1);
- const other=(p.formats.items||[]).find(f=>f.provider!=='yt-dlp');
- p.fallback.used=Boolean(success||other);p.fallback.provider=success?.provider||other?.provider||null;
- p.formats.selectedProvider=p.fallback.used?p.fallback.provider:'yt-dlp';
+ const selected=(p.formats.items||[]).find(f=>f.provider===primaryName);
+ const fallbackSelected=(p.formats.items||[]).find(f=>f.provider!==primaryName);
+ p.fallback.used=Boolean(!selected&&fallbackSelected);
+ p.fallback.provider=p.fallback.used?fallbackSelected.provider:null;
+ p.formats.selectedProvider=selected?primaryName:(fallbackSelected?.provider||null);
 }
 
 function writeReport(){
@@ -85,7 +98,7 @@ async function post(path,payload,timeout){
  const elapsedMs=Date.now()-start;const data=await response.json().catch(()=>({}));return {response,data,elapsedMs};
 }
 async function testPlatform(platform,rawUrl,hosts){
- const started=Date.now();const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:'yt-dlp',worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},download:{success:false,bytes:0}};
+ const started=Date.now();const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},download:{success:false,bytes:0}};
  report.platforms.push(p);
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
