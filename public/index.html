@@ -92,7 +92,7 @@
         body > main .metallic-title { text-shadow:none !important; }
         body > main > div:not(#resultContainer) { box-shadow:none !important; }
         body > main #resultContainer { box-shadow:0 12px 34px rgba(0,0,0,.24) !important; border-color:rgba(214,182,106,.48) !important; }
-        body > main button:not(#viewCreatorButton) {
+        body > main button {
             border:1px solid #050505 !important;
             box-shadow:none !important;
             outline:1px solid rgba(0,0,0,.45);
@@ -139,7 +139,6 @@
 
         <!-- Formularo de Inserción de URL -->
         <div class="bg-slate-800 p-3 sm:p-4 rounded-2xl border border-slate-700 shadow-2xl mb-8">
-            
             <form id="fetchForm" onsubmit="analizarVideo(event)" class="flex flex-col sm:flex-row gap-3">
                 <div class="relative flex-grow">
                     <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
@@ -312,7 +311,6 @@
         let currentUrl = '';
         let downloadStatusTimer = null;
 
-        const urlHelp = document.getElementById('urlHelp');
         const videoUrlInput = document.getElementById('videoUrl');
 
         function formatDuration(value) {
