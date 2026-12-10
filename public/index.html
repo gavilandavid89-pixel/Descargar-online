@@ -736,9 +736,6 @@
             input.name = 'url';
             input.value = url;
             form.appendChild(input);
-            document.getElementById('downloadStatusText').textContent = 'Preparando video';
-            document.getElementById('downloadStatusHint').textContent = 'La descarga comenzará cuando el archivo esté listo.';
-            document.getElementById('downloadProgress').classList.remove('hidden');
             document.body.appendChild(form);
             form.submit();
             form.remove();
@@ -764,6 +761,9 @@
                 form.appendChild(input);
             }
 
+            document.getElementById('downloadStatusText').textContent = 'Preparando video';
+            document.getElementById('downloadStatusHint').textContent = 'La descarga comenzará cuando el archivo esté listo.';
+            document.getElementById('downloadProgress').classList.remove('hidden');
             document.body.appendChild(form);
             form.submit();
             form.remove();
