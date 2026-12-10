@@ -33,7 +33,7 @@ function eventsFor(lines,id,platform){
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
 function providerOf(id){id=String(id||'');if(id.startsWith('gendownload-'))return 'gendownload';if(id.startsWith('cobalt-direct'))return 'cobalt';if(id.startsWith('tiktok-direct-'))return 'tiktok-web';return 'yt-dlp'}
-function fmt(f){return {formatId:String(f.formatId||''),provider:providerOf(f.formatId),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),fps:Number(f.fps||0),rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
+function fmt(f){return {formatId:String(f.formatId||''),provider:providerOf(f.formatId),quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),fps:Number(f.fps||0),rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
  const ev=eventsFor(logs(),diagnosticId,platform);
@@ -85,10 +85,11 @@ function writeReport(){
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
+  if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
   if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
-  out.push('','### Formatos devueltos','','| Proveedor | ID | Resolución | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---:|---:|---:|---:|---|---|');
-  for(const f of p.formats?.items||[])out.push('| '+f.provider+' | '+f.formatId+' | '+f.width+'×'+f.height+' | '+f.fps+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');
+  out.push('','### Formatos devueltos','','| Proveedor | ID | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
+  for(const f of p.formats?.items||[]){const dimensionLabel=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':' (dimensiones no declaradas)'):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');out.push('| '+f.provider+' | '+f.formatId+' | '+dimensionLabel+' | '+f.fps+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
   out.push('');
  }
  fs.writeFileSync(MD_PATH,out.join('\n'));
@@ -138,22 +139,24 @@ async function testPlatform(platform,rawUrl,hosts){
   const filename=platform+'.'+ext;const filePath=path.join(DOWNLOAD_DIR,filename);fs.writeFileSync(filePath,Buffer.concat(chunks));p.download.file=filename;
   try{const probe=execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate,sample_rate,channels','-of','json',filePath],{encoding:'utf8',timeout:15000});p.download.mediaInfo=JSON.parse(probe)}catch(e){p.download.mediaInfoError=String(e?.message||e)}
   const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
-  if(videoStream?.height){
-   const hasSelectedDimensions=Number(selected.width)>0&&Number(selected.height)>0;
-   p.download.qualityMatch={
-    requestedWidth:Number(selected.width||0),requestedHeight:Number(selected.height),
-    actualWidth:Number(videoStream.width||0),actualHeight:Number(videoStream.height),
-    verified:hasSelectedDimensions,
-    matches:hasSelectedDimensions
-      ? Number(videoStream.width)===Number(selected.width)&&Number(videoStream.height)===Number(selected.height)
-      : null,
-    note:hasSelectedDimensions
-      ? 'Comparación exacta de ancho y alto'
-      : 'El proveedor no informó el ancho; no se puede validar la resolución anunciada'
-   };
-   if(hasSelectedDimensions&&!p.download.qualityMatch.matches)
-    throw new Error('La resolución real ('+videoStream.width+'x'+videoStream.height+') no coincide con la calidad elegida ('+selected.width+'x'+selected.height+')');
-  }
+  const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
+  if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
+  const hasSelectedDimensions=Number(selected.width)>0&&Number(selected.height)>0;
+  const providerDimensionsMatch=hasSelectedDimensions
+    ? actualWidth===Number(selected.width)&&actualHeight===Number(selected.height)
+    : null;
+  p.download.qualityMatch={
+   qualityTier:String(selected.quality||''),
+   providerReportedWidth:Number(selected.width||0),providerReportedHeight:Number(selected.height||0),
+   providerDimensionsComplete:hasSelectedDimensions,
+   actualWidth,actualHeight,verifiedByFfprobe:true,
+   providerDimensionsMatch,
+   note:hasSelectedDimensions
+    ? 'FFprobe verificó las dimensiones reales y se compararon con las dimensiones completas del proveedor'
+    : 'El proveedor informó '+String(selected.quality||selected.height+'p')+' como nivel de calidad, no dimensiones completas; FFprobe verificó '+actualWidth+'×'+actualHeight+' px reales'
+  };
+  if(hasSelectedDimensions&&!providerDimensionsMatch)
+   throw new Error('La resolución real ('+actualWidth+'x'+actualHeight+') no coincide con las dimensiones informadas ('+selected.width+'x'+selected.height+')');
   p.download.success=true;
   const ls=logs();
   const dline=ls.filter(l=>(l.includes('[download delivered]')||l.includes('[provider direct delivery]')||l.includes('[mobile direct delivery]')||l.includes('[download failed]'))&&(l.includes('"platform":"'+platform+'"')||l.includes('platform='+platform))).at(-1);

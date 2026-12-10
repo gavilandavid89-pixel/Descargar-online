@@ -195,3 +195,27 @@ test('normalizar formatos no inventa resolución, códec ni extensión cuando fa
     assert.match(source, /ext: f\.ext \|\| ''/);
     assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
 });
+
+test('GenDownload muestra la etiqueta de calidad sin presentarla como alto en píxeles', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /const isGenDownloadFormat = String\(f\.formatId \|\| ''\)\.startsWith\('gendownload-'\)/);
+    assert.match(ui, /\(f\.directDownload \|\| isGenDownloadFormat\).*f\.quality/);
+});
+
+test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
+    assert.match(workflow, /pull_request:\s*\n\s*branches:\s*\n\s*- main/);
+    assert.match(workflow, /github\.event_name == 'pull_request'/);
+    assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+    for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
+        assert.match(workflow, new RegExp('TEST_' + platform + '_URL:'));
+    }
+});
+
+test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor solo dé un nivel de calidad', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(source, /verifiedByFfprobe:\s*true/);
+    assert.match(source, /qualityTier:\s*String\(selected\.quality\s*\|\|\s*''\)/);
+    assert.match(source, /FFprobe verificó/);
+    assert.match(source, /no pudo verificar las dimensiones reales/);
+});
