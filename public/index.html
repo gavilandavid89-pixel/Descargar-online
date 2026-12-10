@@ -611,7 +611,11 @@
                 const width = Number(f.width || 0);
                 const height = Number(f.height || 0);
                 const orientationLabel = width > height ? 'horizontal' : height > width ? 'vertical' : 'cuadrado';
-                if (f.directDownload && typeof f.quality === 'string' && f.quality.trim()) {
+                const isGenDownloadFormat = String(f.formatId || '').startsWith('gendownload-');
+                // GenDownload puede entregar una etiqueta de calidad (p. ej. 1080p)
+                // sin dimensiones de píxel fiables. Mostrar la etiqueta, no inventar
+                // que ese número es el alto real del vídeo.
+                if ((f.directDownload || isGenDownloadFormat) && typeof f.quality === 'string' && f.quality.trim()) {
                     details.push(f.quality.trim());
                 } else if (width > 0 && height > 0) {
                     details.push(`${width} × ${height} px (${orientationLabel})`);
