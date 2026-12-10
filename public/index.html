@@ -607,34 +607,34 @@
                 const label = document.createElement('span');
                 label.className = 'font-semibold text-slate-200';
                 const isInstagram = data.platform === 'instagram';
-                const orientationLabel = Number(f.width) > Number(f.height)
-                    ? 'horizontal'
-                    : Number(f.height) > Number(f.width)
-                        ? 'vertical'
-                        : 'cuadrado';
-                const resolutionLabel = f.directDownload
-                    ? f.quality
-                    : (Number(f.width) > 0 && Number(f.height) > 0
-                        ? String(Number(f.width)) + ' × ' + String(Number(f.height)) + ' px (' + orientationLabel + ')'
-                        : (Number(f.height) > 0
-                            ? 'Formato vertical · ' + Number(f.height) + ' px de alto'
-                            : ''));
+                const details = [];
+                const width = Number(f.width || 0);
+                const height = Number(f.height || 0);
+                const orientationLabel = width > height ? 'horizontal' : height > width ? 'vertical' : 'cuadrado';
+                if (f.directDownload && typeof f.quality === 'string' && f.quality.trim()) {
+                    details.push(f.quality.trim());
+                } else if (width > 0 && height > 0) {
+                    details.push(`${width} × ${height} px (${orientationLabel})`);
+                } else if (height > 0) {
+                    details.push(`${height} px de alto`);
+                }
 
                 const sizeLabel = formatBytes(f.filesize);
                 const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
-                const extLabel = String(f.ext || 'video').toUpperCase();
+                const ext = String(f.ext || '').trim();
+                const extLabel = ext && ext.toLowerCase() !== 'unknown' ? ext.toUpperCase() : '';
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
-                const codecLabel = codecName ? ` · ${codecName}` : '';
-                const audioLabel = f.hasAudio === false && f.canCombineAudio === false ? ' · 🔇' : '';
-                // La tasa se presenta como dato independiente, incluso si el proveedor
-                // no especifica si corresponde al vídeo o al flujo completo.
-                const rateBps = Number(f.rateBps || 0);
-                const rateValue = rateBps >= 1000000
-                    ? `${(rateBps / 1000000).toFixed(1)} Mbps`
-                    : rateBps >= 1000 ? `${Math.round(rateBps / 1000)} kbps` : '';
-                const rateLabel = rateValue ? ` · ${rateValue}` : '';
-                
-                label.innerText = `${resolutionLabel}${f.fps ? ` · ${f.fps}fps` : ''}${rateLabel}${codecLabel}${audioLabel}${sizeLabel ? ` · ${sizePrefix}${sizeLabel}` : ''} (${extLabel})`;
+                if (codecName && codecName !== 'UNKNOWN') details.push(codecName);
+                if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
+                const bitrateKbps = Number(f.bitrateKbps || 0);
+                const rateLabel = bitrateKbps > 0
+                    ? (bitrateKbps >= 1000 ? `${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${Math.round(bitrateKbps)} kbps`)
+                    : '';
+                if (rateLabel) details.push(rateLabel);
+                if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
+                if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
+                if (extLabel) details.push(extLabel);
+                label.innerText = details.join(' · ') || 'Formato disponible';
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
