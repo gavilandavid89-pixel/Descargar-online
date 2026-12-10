@@ -231,3 +231,16 @@ test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor
     assert.match(source, /FFprobe verificó/);
     assert.match(source, /no pudo verificar las dimensiones reales/);
 });
+
+test('la interfaz oculta solo variantes técnicas duplicadas y conserva las diferencias reales', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('const seenFormatVariants = new Set();');
+    const end = ui.indexOf('const btn = document.createElement', start);
+    assert.ok(start >= 0 && end > start, 'debe deduplicar antes de renderizar cada formato');
+    const key = ui.slice(start, end);
+    for (const field of ['f.width', 'f.height', 'f.vcodec', 'f.fps', 'f.bitrateKbps', 'f.filesize', 'f.hasAudio', 'f.dynamicRange']) {
+        assert.ok(key.includes(field), 'la clave debe distinguir ' + field);
+    }
+    assert.match(key, /if \(seenFormatVariants\.has\(variantKey\)\) return;/);
+    assert.doesNotMatch(key, /f\.formatId/, 'format_id no debe impedir colapsar duplicados visuales');
+});
