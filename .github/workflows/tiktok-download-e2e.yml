@@ -1,0 +1,52 @@
+name: TikTok download E2E
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/tiktok-download-workflow
+    paths:
+      - .github/workflows/tiktok-download-e2e.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiktok-download-e2e
+  cancel-in-progress: false
+
+jobs:
+  tiktok-download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
+      TEST_TIKTOK_URL: https://vt.tiktok.com/ZSG1kJyxA/
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Run TikTok end-to-end test
+        run: node test/e2e-platform-download.js
+
+      - name: Upload download and diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiktok-download-e2e-report
+          path: |
+            /tmp/provider-test-report.json
+            /tmp/provider-test-report.md
+            /tmp/provider-downloads/*
+          if-no-files-found: warn
+          retention-days: 7
