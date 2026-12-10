@@ -1240,9 +1240,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 providerFormats: external.providerFormats,
                 providerName: 'gendownload'
             });
-            console.info('[provider fallback success]', JSON.stringify({
+            console.info('[provider attempt success]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
+                role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
                 platform,
                 elapsedMs: Date.now() - startedAt,
                 formats: data.formats.length,
@@ -1250,7 +1251,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }));
             return data;
         } catch (providerError) {
-            console.warn('[provider fallback failed]', JSON.stringify({
+            console.warn('[provider attempt failed]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
                 platform,
