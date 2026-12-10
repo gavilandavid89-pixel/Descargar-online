@@ -166,3 +166,21 @@ test('la respuesta conserva el MIME y la extensión del archivo final', () => {
     assert.match(source, /mimeByExtension\[finalExtension\] \|\| 'application\/octet-stream'/);
     assert.match(source, /contentDisposition\(info\.title, finalProbe\.height, finalExtension\)/);
 });
+
+
+test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /const details = \[\]/);
+    assert.match(ui, /if \(width > 0 && height > 0\)/);
+    assert.match(ui, /if \(bitrateKbps > 0\) details\.push/);
+    assert.match(ui, /if \(extLabel\) details\.push/);
+    assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
+    assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
+});
+
+test('normalizar formatos no inventa resolución, códec ni extensión cuando faltan', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /quality: f\.width && f\.height \? String\(f\.width\) \+ '×' \+ String\(f\.height\) : ''/);
+    assert.match(source, /ext: f\.ext \|\| ''/);
+    assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
+});
