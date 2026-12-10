@@ -7,6 +7,7 @@ on:
       - test/tiktok-download-workflow
     paths:
       - .github/workflows/tiktok-download-e2e.yml
+      - test/e2e-platform-download.js
 
 permissions:
   contents: read
