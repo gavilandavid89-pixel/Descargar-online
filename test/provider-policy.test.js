@@ -95,7 +95,7 @@ test('el indicador de sin audio se aplica de forma común a todas las plataforma
     assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push\('🔇'\)/);
     assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadFallback('YouTube bloqueó yt-dlp con un desafío anti-bot')");
+    const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')");
     const alternatePlayer = serverSource.indexOf("youtube:player_client=ios,web_safari");
     assert.ok(challenge >= 0 && alternatePlayer > challenge, 'GenDownload debe probarse antes del segundo intento de yt-dlp cuando YouTube bloquea la extracción');
 });
