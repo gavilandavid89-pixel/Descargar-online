@@ -604,12 +604,12 @@ function normalizeFormats(output, platform = '') {
     // No puntuamos, reordenamos ni descartamos formatos por bitrate, resolución,
     // códec, FPS, contenedor o tamaño: son atributos independientes.
     return candidates.map(f => ({
-        quality: f.width && f.height ? String(f.width) + '×' + String(f.height) : 'Resolución no verificada',
+        quality: f.width && f.height ? String(f.width) + '×' + String(f.height) : '',
         resolutionVerified: Boolean(f.width && f.height),
         height: f.height,
         width: f.width || null,
         fps: f.fps || null,
-        ext: f.ext || 'unknown',
+        ext: f.ext || '',
         filesize: f.filesize,
         hasAudio: f.hasAudio,
         bitrateKbps: Number(f.bitrateKbps || 0),
@@ -622,7 +622,7 @@ function normalizeFormats(output, platform = '') {
         formatNote: f.formatNote || '',
         formatQuality: Number(f.formatQuality || 0),
         sizeVerified: false,
-        vcodec: f.vcodec,
+        vcodec: f.vcodec && f.vcodec !== 'unknown' ? f.vcodec : '',
         acodec: f.acodec || null,
         formatId: f.formatId
     }));
