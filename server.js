@@ -782,8 +782,13 @@ async function probeProviderFileSize(value, parentSignal = undefined, preferRang
 
 async function getGenDownloadInfo(url, platform, signal = undefined) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), platform === 'youtube' ? 20000 : 20000);
-    const abortFromCaller = () => controller.abort();
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '8000', 10);
+    const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
+        ? Math.max(4000, Math.min(12000, configuredYoutubeTimeout))
+        : 8000;
+    const timeoutMs = platform === 'youtube' ? youtubeTimeoutMs : 20000;
+    const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
+    const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
         if (signal.aborted) controller.abort();
         else signal.addEventListener('abort', abortFromCaller, { once: true });
@@ -1207,8 +1212,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let genDownloadAttempted = false;
-    const tryGenDownloadFallback = async reason => {
-        if (genDownloadAttempted || !canUseFallback(platform, 'gendownload')) return null;
+    const tryGenDownloadProvider = async reason => {
+        if (genDownloadAttempted || (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
@@ -1275,6 +1280,17 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         '--',
         url
     ];
+    // YouTube: GenDownload es el proveedor principal con un límite corto.
+    // Si tarda o no entrega formatos válidos, yt-dlp continúa como respaldo.
+    if (providerPolicy.primary === 'gendownload') {
+        const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube');
+        if (primaryProviderData) return primaryProviderData;
+        console.info('[provider primary exhausted]', JSON.stringify({
+            diagnosticId, provider: 'gendownload', platform, timeoutMs: youtubeTimeoutMs,
+            nextProvider: 'yt-dlp'
+        }));
+    }
+
     try {
         const initialExtractorTimeout = remainingExtractorTimeout(45000);
         console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
@@ -1312,7 +1328,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         // alternativo independiente. Así no dependemos de que otro cliente de
         // player de yt-dlp consiga superar el mismo bloqueo.
         if (youtubeBotChallenge && !output) {
-            const challengeFallback = await tryGenDownloadFallback('YouTube bloqueó yt-dlp con un desafío anti-bot');
+            const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot');
             if (challengeFallback) return challengeFallback;
         }
 
@@ -1358,7 +1374,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
 
         const providerFallback = !output
-            ? await tryGenDownloadFallback(firstExtractError?.message || 'yt-dlp failed')
+            ? await tryGenDownloadProvider(firstExtractError?.message || 'yt-dlp failed')
             : null;
         if (providerFallback) return providerFallback;
 
@@ -1447,14 +1463,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         console.warn('[youtube api fallback failed]', JSON.stringify({ diagnosticId, message: String(apiError?.message || apiError).slice(0, 500) }));
                     }
                 }
-                const retryProviderFallback = await tryGenDownloadFallback(retryError?.message || 'retry failed');
+                const retryProviderFallback = await tryGenDownloadProvider(retryError?.message || 'retry failed');
                 if (retryProviderFallback) return retryProviderFallback;
                 const cobaltData = await tryCobaltFallback();
                 if (cobaltData) return cobaltData;
                 throw retryError || firstExtractError;
             }
         } else if (!output) {
-            const providerFallback = await tryGenDownloadFallback(firstExtractError?.message || 'extractor failed');
+            const providerFallback = await tryGenDownloadProvider(firstExtractError?.message || 'extractor failed');
             if (providerFallback) return providerFallback;
             const cobaltData = await tryCobaltFallback();
             if (cobaltData) return cobaltData;
@@ -1506,7 +1522,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 console.warn('[tiktok web fallback failed]', String(fallbackError?.message || fallbackError).slice(0, 400));
             }
         }
-        const providerFallback = await tryGenDownloadFallback('yt-dlp returned no normalized video formats');
+        const providerFallback = await tryGenDownloadProvider('yt-dlp returned no normalized video formats');
         if (providerFallback) return providerFallback;
         const cobaltData = await tryCobaltFallback();
         if (cobaltData) return cobaltData;
