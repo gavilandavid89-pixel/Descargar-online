@@ -34,9 +34,11 @@ test('YouTube separa metadatos oficiales de extracción de formatos', () => {
 });
 
 test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
-    for (const platform of ['youtube', 'instagram', 'facebook', 'x', 'douyin']) {
+    for (const platform of ['instagram', 'facebook', 'x', 'douyin']) {
         assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
     }
+    assert.equal(canUseFallback('youtube', 'gendownload'), false, 'YouTube usa GenDownload como proveedor principal');
+    assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
     assert.equal(canUseFallback('reddit', 'gendownload'), false);
     assert.equal(canUseFallback('generic', 'gendownload'), false);
     assert.equal(canUseFallback('unknown', 'cobalt'), false);
