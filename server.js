@@ -1271,7 +1271,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const youtubeGenDownloadTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
         ? Math.max(4000, Math.min(12000, configuredYoutubeTimeout))
         : 8000;
-    const youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 10000 : null;
+    let youtubeExtractorDeadline = null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
         : fallbackMs;
@@ -1295,6 +1295,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             nextProvider: 'yt-dlp'
         }));
     }
+    // El presupuesto de yt-dlp empieza después de GenDownload, no se consume
+    // mientras esperamos al proveedor principal.
+    if (platform === 'youtube') youtubeExtractorDeadline = Date.now() + 10000;
 
     try {
         const initialExtractorTimeout = remainingExtractorTimeout(45000);
