@@ -8,14 +8,14 @@ const browserGlobals = {
     MutationObserver: 'readonly', IntersectionObserver: 'readonly', ResizeObserver: 'readonly',
     CustomEvent: 'readonly', Event: 'readonly', DOMParser: 'readonly', XMLSerializer: 'readonly',
     requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly',
-    fetch: 'readonly', AbortController: 'readonly', AbortSignal: 'readonly',
+    fetch: 'readonly', URL: 'readonly', URLSearchParams: 'readonly', AbortController: 'readonly', AbortSignal: 'readonly',
     setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
     console: 'readonly', performance: 'readonly', crypto: 'readonly', globalThis: 'readonly'
 };
 const nodeGlobals = {
     require: 'readonly', module: 'readonly', exports: 'readonly',
     __dirname: 'readonly', __filename: 'readonly', process: 'readonly',
-    Buffer: 'readonly', console: 'readonly', fetch: 'readonly',
+    Buffer: 'readonly', console: 'readonly', fetch: 'readonly', URL: 'readonly', URLSearchParams: 'readonly',
     AbortController: 'readonly', AbortSignal: 'readonly',
     setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
     TextEncoder: 'readonly', TextDecoder: 'readonly', ReadableStream: 'readonly',
