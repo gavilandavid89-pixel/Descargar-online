@@ -252,13 +252,18 @@ test('GenDownload de YouTube dispone de hasta 60 segundos por defecto', () => {
     assert.match(source, /Math\.max\(4000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
 });
 
-test('el acceso a transcripción es independiente de la tarjeta de resultados y precede al título de la guía', () => {
+test('las acciones de audio y transcripción quedan alineadas dentro de la tarjeta de resultados', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const resultEnd = ui.indexOf('<!-- Guía de uso: separada del descargador');
-    const button = ui.indexOf('id="openTranscriptionButton"');
+    const resultStart = ui.indexOf('<div id="resultContainer"');
+    const actionRow = ui.indexOf('<div id="mediaActionRow"');
+    const audioButton = ui.indexOf('id="downloadAudioButton"');
+    const transcriptionButton = ui.indexOf('id="openTranscriptionButton"');
     const guide = ui.indexOf('<section id="howToUse"');
-    const guideTitle = ui.indexOf('Cómo usar MediaGrab Pro', guide);
-    assert.ok(resultEnd >= 0 && button > resultEnd, 'el botón debe estar fuera de la tarjeta de resultados');
-    assert.ok(button < guideTitle && button > guide, 'el botón debe aparecer encima del título de la guía');
-    assert.doesNotMatch(ui.slice(guide, guideTitle), /classList\.toggle\('hidden', isImage\)/, 'la transcripción debe estar disponible sin analizar un enlace');
+    assert.ok(resultStart >= 0 && actionRow > resultStart && actionRow < guide, 'la fila de acciones debe estar dentro de la tarjeta de resultados');
+    assert.ok(audioButton > actionRow && audioButton < guide, 'el botón MP3 debe estar dentro de la fila');
+    assert.ok(transcriptionButton > actionRow && transcriptionButton < guide, 'el botón de transcripción debe estar dentro de la fila');
+    assert.match(ui, /audioButton\.dataset\.mode = availableAudioFormats\.length > 1 \? 'menu' : 'direct'/, 'una sola pista debe descargarse directamente y varias deben abrir el menú');
+    assert.match(ui, /audioButton\.dataset\.formatId = availableAudioFormats\.length === 1/, 'la pista única debe quedar vinculada al botón');
+    assert.match(ui, /audioActionWrap\.hidden = isImage \|\| availableAudioFormats\.length === 0/, 'el botón MP3 solo aparece si el proveedor devuelve audio');
+    assert.match(ui, /Trabajando en ello/, 'la transcripción sigue mostrando su estado de desarrollo');
 });
