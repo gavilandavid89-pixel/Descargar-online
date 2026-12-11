@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {createTranscriptionManager,MAX_FILE_BYTES,MAX_DURATION_SECONDS}=require('../transcription/manager');
+const {Readable}=require('node:stream');
+const {createTranscriptionManager,runProcess,MAX_FILE_BYTES,MAX_DURATION_SECONDS}=require('../transcription/manager');
 const {isAllowedRemoteAudioUrl}=require('../transcription/router');
 test('la transcripción aplica límites propios de archivo y duración',()=>{assert.ok(MAX_FILE_BYTES>0);assert.ok(MAX_DURATION_SECONDS>=3600);});
 test('las tareas reciben un identificador opaco y no exponen rutas internas',async()=>{
@@ -17,7 +18,7 @@ test('las tareas aceptan una URL de audio remota sin exponerla en el estado púb
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'transcription-remote-test-'));
  const manager=createTranscriptionManager({root,ffmpeg:'binary-that-does-not-exist',ffprobe:'binary-that-does-not-exist',whisper:'binary-that-does-not-exist',model:'missing-model'});
  const signedUrl='https://dl.gendownload.com/api/stream?t=temporary-token&i=12345';
- const job=await manager.enqueue({url:signedUrl,originalname:'audio.m4a',size:4096});
+ const job=await manager.enqueue({openStream:async()=>({stream:Readable.from([Buffer.from('audio')]),sourceHost:'dl.gendownload.com'}),originalname:'audio.m4a',size:4096});
  assert.match(job.id,/^[a-f0-9]{32}$/);assert.equal(job.filename,'audio.m4a');assert.ok(['queued','processing'].includes(job.status));
  assert.equal(JSON.stringify(job).includes(signedUrl),false);assert.equal(Object.hasOwn(job,'inputUrl'),false);
  await new Promise(resolve=>setTimeout(resolve,100));fs.rmSync(root,{recursive:true,force:true});
@@ -27,4 +28,9 @@ test('solo permite URLs remotas firmadas del endpoint de audio de GenDownload',(
  assert.equal(isAllowedRemoteAudioUrl('https://dl.gendownload.com/api/stream?t=abc&i=123'),true);
  assert.equal(isAllowedRemoteAudioUrl('https://gendownload.com/api/stream?t=abc&i=123'),true);
  for(const url of ['http://dl.gendownload.com/api/stream?t=abc&i=123','https://evil.example/api/stream?t=abc&i=123','https://dl.gendownload.com/other?t=abc&i=123','https://user:pass@dl.gendownload.com/api/stream?t=abc&i=123','https://dl.gendownload.com/api/stream?t=abc&i=nope']) assert.equal(isAllowedRemoteAudioUrl(url),false,url);
+});
+
+test('runProcess alimenta FFmpeg por stdin sin guardar una copia previa del stream',async()=>{
+ const result=await runProcess(process.execPath,['-e','process.stdin.pipe(process.stdout)'],()=>{},5000,()=>{},Readable.from([Buffer.from('audio-'),Buffer.from('stream')]));
+ assert.equal(result.stdout,'audio-stream');
 });
