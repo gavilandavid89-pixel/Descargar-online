@@ -1,0 +1,73 @@
+name: Test upstream TikTok transcript project
+
+on:
+  push:
+    branches:
+      - test/tiktok-transcript-upstream
+    paths:
+      - .github/workflows/test-tiktok-transcript-upstream.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tiktok-transcript-upstream
+  cancel-in-progress: false
+
+jobs:
+  run-upstream-project:
+    name: Install and run smnmxn/tiktok-transcript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check out the upstream repository
+        run: |
+          git clone --depth 1 https://github.com/smnmxn/tiktok-transcript.git upstream
+          git -C upstream log -1 --format='%H %s'
+
+      - name: Install the upstream CLI and dependencies
+        working-directory: upstream
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+
+      - name: Run against the public @tiktok profile
+        run: |
+          mkdir -p test-results
+          tiktok-transcript tiktok --format json --output test-results/tiktok-latest.json
+
+      - name: Validate the real response
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("test-results/tiktok-latest.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          assert isinstance(data, dict), "Expected one video JSON object"
+          assert data.get("video_id"), "No video_id returned"
+          assert data.get("video_url", "").startswith("https://www.tiktok.com/"), "No canonical video URL"
+          assert data.get("author", {}).get("unique_id"), "No author metadata"
+          transcript = data.get("transcript")
+          if transcript:
+              print(f"PASS: profile discovery, video metadata and transcript ({len(transcript)} characters)")
+          else:
+              print("PARTIAL PASS: profile discovery and video metadata work; latest video has no native captions")
+          print("Returned video ID:", data["video_id"])
+          print("Transcript language:", data.get("transcript_lang"))
+          PY
+
+      - name: Upload test response
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiktok-transcript-upstream-result
+          path: test-results/
+          if-no-files-found: warn
+          retention-days: 7
