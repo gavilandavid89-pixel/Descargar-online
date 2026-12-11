@@ -1,11 +1,10 @@
 FROM debian:bookworm-slim AS whisper-builder
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git cmake build-essential pkg-config && rm -rf /var/lib/apt/lists/*
-WORKDIR /opt
-RUN git init \
+WORKDIR /opt/whisper.cpp
+RUN git init . \
  && git remote add origin https://github.com/ggml-org/whisper.cpp.git \
  && git fetch --depth 1 origin 1cffd26ecde93c58913779ba22f66c90afc60ebd \
  && git checkout --detach FETCH_HEAD
-WORKDIR /opt/whisper.cpp
 # Render puede compilar en una CPU distinta de la que ejecutará el contenedor.
 # Compilar con el conjunto base x86-64 evita SIGILL por instrucciones AVX/FMA
 # disponibles en el builder pero ausentes en la instancia de ejecución.
