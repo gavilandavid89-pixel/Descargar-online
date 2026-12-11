@@ -11,7 +11,7 @@ function isTikTokVideoUrl(value) {
         const host = url.hostname.toLowerCase().replace(/^www\\./, '');
         return url.protocol === 'https:' &&
             (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
-            /\\/@[A-Za-z0-9._-]+\\/video\\/\\d+/i.test(url.pathname);
+            /\/@[A-Za-z0-9._-]+\/video\/\d+/i.test(url.pathname);
     } catch {
         return false;
     }
