@@ -2786,6 +2786,38 @@ async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId 
     return finalPath;
 }
 
+async function openGenDownloadAudioStream(url, signal) {
+    let current = url;
+    for (let redirects = 0; redirects <= 4; redirects++) {
+        await assertPublicHttpsUrl(current);
+        const response = await fetch(current, {
+            redirect: 'manual', signal,
+            headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' }
+        });
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+            const location = response.headers.get('location');
+            await response.body?.cancel().catch(() => {});
+            if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
+            current = new URL(location, current).toString();
+            continue;
+        }
+        if (!response.ok || !response.body) throw new Error('El proveedor no pudo entregar la pista de audio.');
+        const maxBytes = 250 * 1024 * 1024;
+        if (Number(response.headers.get('content-length') || 0) > maxBytes) {
+            await response.body.cancel().catch(() => {});
+            throw new Error('El audio supera el límite de tamaño permitido.');
+        }
+        let received = 0;
+        const limiter = new Transform({ transform(chunk, encoding, callback) {
+            received += chunk.length;
+            callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
+        }});
+        const stream = Readable.fromWeb(response.body).pipe(limiter);
+        return { stream, sourceHost: new URL(current).hostname };
+    }
+    throw new Error('No se pudo resolver el enlace de audio del proveedor.');
+}
+
 async function downloadGenDownloadAudio(url, destination, signal) {
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
@@ -2866,11 +2898,16 @@ async function resolveAudioSourceForTranscription(formatToken) {
             if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 throw new Error('El enlace temporal de audio caducó o no pudo validarse.');
             }
-            // No descargamos el audio a un archivo intermedio: FFprobe y FFmpeg
-            // leerán esta URL firmada directamente durante la transcripción.
+            // La pista se transmite a FFmpeg mediante un stream validado salto a salto.
+            // Así evitamos tanto el archivo intermedio como redirecciones HTTP sin validar.
             await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
             console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
-            return { url: providerFormat.url, filename: 'audio.' + ext, size: Number(selected.filesize || 0) || 0 };
+            return {
+                url: providerFormat.url,
+                openStream: () => openGenDownloadAudioStream(providerFormat.url),
+                filename: 'audio.' + ext,
+                size: Number(selected.filesize || 0) || 0
+            };
         } else {
             const base = buildBaseArgs(platform);
             const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
