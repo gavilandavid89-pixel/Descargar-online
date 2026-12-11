@@ -42,6 +42,18 @@ function createTranscriptionRouter(options={}){
   const job=manager.get(req.params.id);if(!job)return res.status(404).json({error:'No se encontró esta transcripción.'});
   res.setHeader('Cache-Control','no-store');return res.json(job);
  });
+ router.get('/jobs/:id/ticks',async(req,res)=>{
+  if(!/^[a-f0-9]{32}$/.test(String(req.params.id||'')))return res.status(400).json({error:'Solicitud no válida.'});
+  try{
+   const history=await manager.getTicks(req.params.id);
+   if(!history)return res.status(404).json({error:'No se encontró esta transcripción.'});
+   res.setHeader('Cache-Control','no-store');
+   return res.json(history);
+  }catch(error){
+   console.error('[transcription-ticks]',req.params.id,error);
+   return res.status(500).json({error:'No se pudo consultar el historial de actividad.'});
+  }
+ });
  router.get('/jobs/:id/download',(req,res)=>{
   if(!/^[a-f0-9]{32}$/.test(String(req.params.id||'')))return res.status(400).json({error:'Solicitud no válida.'});
   const file=manager.getDownload(req.params.id);if(!file)return res.status(409).json({error:'La transcripción todavía no está disponible.'});
