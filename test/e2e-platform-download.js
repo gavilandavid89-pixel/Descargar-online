@@ -18,7 +18,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackRescued:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -80,7 +80,8 @@ function writeReport(){
  const out=['# Informe E2E de proveedores','', 'Generado: '+report.generatedAt,
  'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; fallos técnicos: '+report.summary.failed,
  'yt-dlp principal funcional: '+report.summary.primaryWorked+'/'+report.summary.total,
- 'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,'',
+ 'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,
+ 'Pruebas MP3 disponibles: '+report.summary.audioPassed+'/'+report.summary.audioAvailable,'',
  'Los enlaces se muestran sin parámetros de consulta. Tiempos en milisegundos.',''];
  for(const p of report.platforms){
   out.push('## '+p.platform+' — '+p.status,'',
@@ -93,6 +94,7 @@ function writeReport(){
    '- Evidencia del proveedor: '+(p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='api_formats'?'formatos devueltos por la API':'N/D'),
    '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
+   '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME'),
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
@@ -109,7 +111,7 @@ async function post(path,payload,timeout){
  const elapsedMs=Date.now()-start;const data=await response.json().catch(()=>({}));return {response,data,elapsedMs};
 }
 async function testPlatform(platform,rawUrl,hosts){
- const started=Date.now();const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},download:{success:false,bytes:0}};
+ const started=Date.now();const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
  report.platforms.push(p);
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
@@ -133,6 +135,30 @@ async function testPlatform(platform,rawUrl,hosts){
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
+  const audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
+  p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
+  if(audioFormats.length){
+   report.summary.audioAvailable++;
+   const audioSelected=audioFormats[0];const as=Date.now();
+   const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(240000),redirect:'follow'});
+   p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();
+   if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
+   if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
+   const audioReader=audioResponse.body?.getReader();if(!audioReader)throw new Error('Descarga MP3 sin cuerpo');
+   let audioBytes=0;const audioChunks=[];
+   try{while(true){const r=await audioReader.read();if(r.done)break;const chunk=Buffer.from(r.value||[]);audioBytes+=chunk.length;if(audioBytes>MAX_BYTES){await audioReader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}audioChunks.push(chunk)}}finally{try{audioReader.releaseLock()}catch{}}
+   if(audioBytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+audioBytes+' bytes');
+   const audioPath=path.join(DOWNLOAD_DIR,platform+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(audioChunks));
+   const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
+   const audioStream=audioProbe.streams?.find(s=>s.codec_type==='audio');
+   if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
+   p.audio.success=true;p.audio.bytes=audioBytes;p.audio.elapsedMs=Date.now()-as;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
+   report.summary.audioPassed++;
+   console.log('AUDIO_OK '+platform+' provider='+providerOf(audioSelected.formatId)+' ms='+p.audio.elapsedMs+' bytes='+audioBytes);
+  } else {
+   p.audio.status='not_available';
+   console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
+  }
   const selected=[...info.formats].filter(f=>Number.isInteger(Number(f.height))&&Number(f.height)>0&&f.formatId).sort((a,b)=>Number(b.height)-Number(a.height)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
