@@ -2837,7 +2837,7 @@ app.post('/api/download-audio', async (req, res) => {
         const filename = safeFilename((info.title || 'audio') + '.mp3');
         const ascii = filename.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^\\x20-\\x7E]/g,'_').replace(/["\\\\]/g,'_').replace(/[\\r\\n]/g,'_');
         res.setHeader('Content-Type','audio/mpeg');
-        res.setHeader('Content-Disposition',"attachment; filename=\\""+ascii+"\\"; filename*=UTF-8''"+encodeURIComponent(filename));
+        res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
         updateDownloadJob(jobId,{status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
         await pipelineAsync(fs.createReadStream(outputPath),res);
