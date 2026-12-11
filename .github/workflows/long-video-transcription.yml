@@ -1,4 +1,4 @@
-name: Long YouTube transcription and activity ticks
+name: GenDownload audio URL transcription and activity ticks
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       youtube_url:
-        description: "Public YouTube URL to download and transcribe"
+        description: "Public YouTube URL to resolve and transcribe"
         required: false
         type: string
         default: "https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5"
@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   long-video:
-    name: Download, transcribe and verify real activity ticks
+    name: Resolve GenDownload audio URL and transcribe without video download
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -31,8 +31,6 @@ jobs:
         run: docker build --progress=plain -t mediagrab-long-video-test .
 
       - name: Start application with production-like resource limits
-        env:
-          TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
           mkdir -p /tmp/long-video-test
           docker run -d --name long-video-test \
@@ -52,51 +50,34 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
-      - name: Extract formats and download the supplied YouTube video
+      - name: Resolve audio URL without downloading the video or audio first
         env:
           TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
-          curl --fail --silent --show-error --max-time 180 \
+          curl --fail --silent --show-error --max-time 240 \
             -H 'content-type: application/json' \
             -d "$(jq -n --arg url "$TEST_URL" '{url:$url}')" \
             http://127.0.0.1:3000/api/formats \
             -o /tmp/long-video-test/formats.json
-          FORMAT_SELECTION="$(jq -er '
-            [.formats[] | select((.height // 0 | tonumber) > 0 and ((.formatId // "") | type == "string"))]
-            | map(select((.height | tonumber) <= 480))
-            | if length == 0 then error("No hay formatos de hasta 480p") else sort_by(.height) | reverse | .[0] | [.height, .formatId] | @tsv end
+          FORMAT_ID="$(jq -er '
+            [.audioFormats[]? | select((.formatId // "") | type == "string" and length > 0)]
+            | if length == 0 then error("GenDownload no devolvió pistas de audio") else .[0].formatId end
           ' /tmp/long-video-test/formats.json)"
-          HEIGHT="$(printf '%s' "$FORMAT_SELECTION" | cut -f1)"
-          FORMAT_ID="$(printf '%s' "$FORMAT_SELECTION" | cut -f2-)"
-          test -n "$HEIGHT" && test -n "$FORMAT_ID"
-          echo "Selected video tier: ${HEIGHT}p"
-          jq -n --arg url "$TEST_URL" --argjson height "$HEIGHT" --arg formatId "$FORMAT_ID" \
-            '{url:$url,height:$height,formatId:$formatId}' \
-            > /tmp/long-video-test/download-request.json
-          curl --fail --location --silent --show-error --max-time 2400 \
-            -H 'content-type: application/json' \
-            --data-binary @/tmp/long-video-test/download-request.json \
-            http://127.0.0.1:3000/api/download-best \
-            -o /tmp/long-video-test/source-video.bin
-          test -s /tmp/long-video-test/source-video.bin
-          SIZE="$(stat -c '%s' /tmp/long-video-test/source-video.bin)"
-          test "$SIZE" -le 262144000
-          ffprobe -v error -show_entries 'format=duration,size,format_name:stream=codec_type,codec_name,width,height' \
-            -of json /tmp/long-video-test/source-video.bin \
-            > /tmp/long-video-test/source-probe.json
-          DURATION="$(jq -r '.format.duration // 0' /tmp/long-video-test/source-probe.json)"
-          awk -v duration="$DURATION" 'BEGIN { exit !(duration > 0 && duration <= 7200) }'
-          echo "Downloaded and validated source video: ${SIZE} bytes, ${DURATION} seconds"
+          test -n "$FORMAT_ID"
+          echo "A valid opaque audio selection token was received; no media file was downloaded."
+          jq -n --arg formatId "$FORMAT_ID" '{formatId:$formatId}' \
+            > /tmp/long-video-test/transcription-request.json
 
-      - name: Submit video to transcription and observe live ticks
+      - name: Start transcription from the provider audio URL
         run: |
-          curl --fail --silent --show-error --max-time 1800 \
-            -F 'file=@/tmp/long-video-test/source-video.bin;type=video/mp4;filename=long-video-test.mp4' \
-            http://127.0.0.1:3000/api/transcription/jobs \
+          curl --fail --silent --show-error --max-time 240 \
+            -H 'content-type: application/json' \
+            --data-binary @/tmp/long-video-test/transcription-request.json \
+            http://127.0.0.1:3000/api/transcription/jobs/from-source \
             -o /tmp/long-video-test/job-created.json
           JOB_ID="$(jq -r '.id // empty' /tmp/long-video-test/job-created.json)"
           test -n "$JOB_ID"
-          echo "Transcription job accepted"
+          echo "Transcription job accepted without an intermediate MP4/audio download."
           echo "$JOB_ID" > /tmp/long-video-test/job-id.txt
 
           PREVIOUS_WHISPER_CPU=0
@@ -148,13 +129,16 @@ jobs:
             (.ticks | length) > 0 and
             ([.ticks[].sequence] == ([.ticks[].sequence] | sort)) and
             (([.ticks[].sequence] | unique | length) == (.ticks | length)) and
+            any(.ticks[]; .type == "remote_audio_stream_selected") and
+            any(.ticks[]; .type == "process_started" and .process == "ffprobe") and
+            any(.ticks[]; .type == "process_started" and .process == "ffmpeg") and
             any(.ticks[]; .type == "whisper_inference_started") and
             any(.ticks[]; .type == "process_started" and .process == "whisper") and
             any(.ticks[]; .type == "process_finished" and .process == "whisper") and
             any(.ticks[]; .type == "job_completed") and
             ([(.ticks[] | select(.type == "process_cpu_activity" and .process == "whisper"))] | length) >= 2
           ' /tmp/long-video-test/ticks-final.json
-          echo "PASS: source download, FFprobe, FFmpeg, Whisper, TXT delivery and sustained Whisper CPU activity ticks"
+          echo "PASS: remote GenDownload audio stream, FFprobe, FFmpeg, Whisper, TXT delivery and real CPU activity ticks"
           rm -f /tmp/long-video-test/transcript.txt
 
       - name: Capture diagnostics without publishing transcript contents
