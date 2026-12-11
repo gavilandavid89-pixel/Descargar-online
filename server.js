@@ -2790,10 +2790,17 @@ async function openGenDownloadAudioStream(url, signal) {
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
         await assertPublicHttpsUrl(current);
-        const response = await fetch(current, {
-            redirect: 'manual', signal,
-            headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' }
-        });
+        const connectController = new AbortController();
+        const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 45000);
+        let response;
+        try {
+            response = await fetch(current, {
+                redirect: 'manual', signal: signal || connectController.signal,
+                headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' }
+            });
+        } finally {
+            clearTimeout(connectTimer);
+        }
         if ([301, 302, 303, 307, 308].includes(response.status)) {
             const location = response.headers.get('location');
             await response.body?.cancel().catch(() => {});
@@ -2801,7 +2808,10 @@ async function openGenDownloadAudioStream(url, signal) {
             current = new URL(location, current).toString();
             continue;
         }
-        if (!response.ok || !response.body) throw new Error('El proveedor no pudo entregar la pista de audio.');
+        if (!response.ok || !response.body) {
+            await response.body?.cancel().catch(() => {});
+            throw new Error('El proveedor no pudo entregar la pista de audio.');
+        }
         const maxBytes = 250 * 1024 * 1024;
         if (Number(response.headers.get('content-length') || 0) > maxBytes) {
             await response.body.cancel().catch(() => {});
