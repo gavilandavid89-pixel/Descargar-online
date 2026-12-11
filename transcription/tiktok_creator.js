@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 function isTikTokVideoUrl(value) {
     try {
         const url = new URL(String(value || ''));
-        const host = url.hostname.toLowerCase().replace(/^www\\./, '');
+        const host = url.hostname.toLowerCase().replace(/^www\./, '');
         return url.protocol === 'https:' &&
             (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
             /\/@[A-Za-z0-9._-]+\/video\/\d+/i.test(url.pathname);
