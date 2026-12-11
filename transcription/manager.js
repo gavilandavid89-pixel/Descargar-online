@@ -127,7 +127,7 @@ function createTranscriptionManager(options={}){
    patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada',currentProcess:null});
    record(job,'job_completed');
   }catch(error){
-   record(job,'job_failed',{phase:job.phase,error:error.message});
+   record(job,'job_failed',{phase:job.phase,errorType:error.name||'Error',errorCode:error.code||null});
    console.error('[transcription]',job.id,'phase='+job.phase,error);
    patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.',currentProcess:null});
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
