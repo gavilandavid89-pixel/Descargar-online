@@ -61,7 +61,7 @@ test('GenDownload se invoca únicamente según la política de proveedor princip
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
     assert.match(source, /if \(providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'\)/);
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '8000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
     assert.ok(source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube')") < source.indexOf('youtubeExtractorDeadline = Date.now() + 10000'), 'el presupuesto de yt-dlp debe empezar después del intento de GenDownload');
 });
