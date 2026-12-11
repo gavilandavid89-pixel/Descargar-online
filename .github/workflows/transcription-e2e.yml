@@ -57,6 +57,15 @@ jobs:
             https://www.tiktok.com/@tiktok/video/7717801318034787615 /results/tiktok-native.json
           jq -e '.transcript | type == "string" and length > 0' /tmp/transcription-e2e/tiktok-native.json
           jq -r '"TikTok native captions: " + (.transcript | length | tostring) + " characters; language=" + (.transcript_lang // "unknown")' /tmp/transcription-e2e/tiktok-native.json
+      - name: Verify TikTok creator profile metadata in the production image
+        run: |
+          mkdir -p /tmp/transcription-e2e
+          docker run --rm -v /tmp/transcription-e2e:/results mediagrab-transcription-e2e \
+            /opt/tiktok-transcript-venv/bin/python /app/transcription/tiktok_native.py \
+            --metadata https://www.tiktok.com/@tiktok/video/7717801318034787615 /results/tiktok-creator.json
+          jq -e '.author.unique_id == "tiktok" and (.author_stats.followers // 0) > 0 and (.stats.plays // 0) > 0' /tmp/transcription-e2e/tiktok-creator.json
+          jq -r '"TikTok creator metadata: @" + .author.unique_id + "; followers=" + (.author_stats.followers|tostring) + "; likes=" + (.author_stats.likes|tostring) + "; videos=" + (.author_stats.videos|tostring)' /tmp/transcription-e2e/tiktok-creator.json
+
       - name: Start application container
         run: |
           docker run -d --name transcription-e2e --memory=512m --memory-swap=512m --cpus=1 -p 3000:3000 \
