@@ -1,0 +1,66 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { createTickRecorder, monitorChildProcess } = require('../transcription/ticks');
+
+test('los ticks se guardan en JSONL con secuencia y diferencias temporales', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-ticks-'));
+    try {
+        const job = { id: 'job-test', createdAt: Date.now() - 25 };
+        const recorder = createTickRecorder(root, job);
+        recorder.record('job_started');
+        await new Promise(resolve => setTimeout(resolve, 8));
+        recorder.record('process_cpu_activity', { process: 'ffmpeg', cpuTicksDelta: 2 });
+        await recorder.flush();
+
+        const history = await recorder.readAll();
+        assert.equal(history.length, 2);
+        assert.equal(history[0].sequence, 1);
+        assert.equal(history[1].sequence, 2);
+        assert.equal(history[1].type, 'process_cpu_activity');
+        assert.equal(history[1].process, 'ffmpeg');
+        assert.ok(history[1].deltaMs >= 1);
+        assert.ok(history[1].elapsedMs >= history[1].deltaMs);
+        assert.equal(job.tickCount, 2);
+        assert.ok(job.lastActivityAt);
+    } finally {
+        await fs.rm(root, { recursive: true, force: true });
+    }
+});
+
+test('el monitor detecta consumo real de CPU del proceso, no solo que siga vivo', async () => {
+    const child = spawn(process.execPath, [
+        '-e',
+        'const until = Date.now() + 450; while (Date.now() < until) { Math.sqrt(Math.random()); }'
+    ], { stdio: 'ignore' });
+    const events = [];
+    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 20);
+    try {
+        await new Promise((resolve, reject) => {
+            child.once('error', reject);
+            child.once('close', resolve);
+        });
+        await new Promise(resolve => setTimeout(resolve, 30));
+    } finally {
+        stop();
+    }
+    assert.ok(events.some(event => event.type === 'process_cpu_activity' && event.details.cpuTicksDelta > 0),
+        'debe registrar el incremento real de CPU del proceso');
+});
+
+test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper', async () => {
+    const manager = await fs.readFile(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
+    const router = await fs.readFile(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
+    assert.match(manager, /probeDuration\(job\.inputPath,processActivity\(job,'ffprobe'\)\)/);
+    assert.match(manager, /processActivity\(job,'ffmpeg'\)/);
+    assert.match(manager, /processActivity\(job,'whisper'\)/);
+    assert.match(manager, /engine_progress/);
+    assert.match(manager, /process_cpu_activity/);
+    assert.match(router, /router\.get\('\/jobs\/:id\/ticks'/);
+    assert.match(router, /manager\.getTicks\(req\.params\.id\)/);
+});
