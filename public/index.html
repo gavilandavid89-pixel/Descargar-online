@@ -780,7 +780,7 @@
             audioMenu.replaceChildren();
             audioMenu.classList.add('hidden');
             audioButton.setAttribute('aria-expanded', 'false');
-            audioActionWrap.classList.toggle('hidden', isImage || availableAudioFormats.length === 0);
+            audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
