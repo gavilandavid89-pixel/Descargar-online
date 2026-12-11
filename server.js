@@ -639,10 +639,12 @@ function normalizeAudioFormats(output) {
     return all.filter(f => f?.format_id != null && String(f.format_id).length > 0 &&
         String(f.vcodec || '') === 'none' && Boolean(f.acodec) && String(f.acodec) !== 'none'
     ).map(f => ({
-        quality: String(f.format_note || f.format || '').slice(0, 100),
         ext: String(f.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8),
         audioCodec: String(f.acodec || '').slice(0, 40),
         bitrateKbps: Number(f.abr || f.tbr || 0) > 0 ? Number(f.abr || f.tbr) : null,
+        sampleRateHz: Number(f.asr || f.sample_rate || 0) > 0 ? Number(f.asr || f.sample_rate) : null,
+        bitDepth: Number(f.bits_per_sample || f.bit_depth || 0) > 0 ? Number(f.bits_per_sample || f.bit_depth) : null,
+        channels: Number(f.audio_channels || f.channels || 0) > 0 ? Number(f.audio_channels || f.channels) : null,
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
         formatId: String(f.format_id)
