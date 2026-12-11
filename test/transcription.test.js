@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createTranscriptionManager,MAX_FILE_BYTES,MAX_DURATION_SECONDS}=require('../transcription/manager');
+const {isAllowedRemoteAudioUrl}=require('../transcription/router');
 test('la transcripción aplica límites propios de archivo y duración',()=>{assert.ok(MAX_FILE_BYTES>0);assert.ok(MAX_DURATION_SECONDS>=3600);});
 test('las tareas reciben un identificador opaco y no exponen rutas internas',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'transcription-test-')),uploads=fs.mkdtempSync(path.join(os.tmpdir(),'transcription-upload-')),input=path.join(uploads,'input.upload');
@@ -20,4 +21,10 @@ test('las tareas aceptan una URL de audio remota sin exponerla en el estado púb
  assert.match(job.id,/^[a-f0-9]{32}$/);assert.equal(job.filename,'audio.m4a');assert.equal(job.status,'queued');
  assert.equal(JSON.stringify(job).includes(signedUrl),false);assert.equal(Object.hasOwn(job,'inputUrl'),false);
  await new Promise(resolve=>setTimeout(resolve,100));fs.rmSync(root,{recursive:true,force:true});
+});
+
+test('solo permite URLs remotas firmadas del endpoint de audio de GenDownload',()=>{
+ assert.equal(isAllowedRemoteAudioUrl('https://dl.gendownload.com/api/stream?t=abc&i=123'),true);
+ assert.equal(isAllowedRemoteAudioUrl('https://gendownload.com/api/stream?t=abc&i=123'),true);
+ for(const url of ['http://dl.gendownload.com/api/stream?t=abc&i=123','https://evil.example/api/stream?t=abc&i=123','https://dl.gendownload.com/other?t=abc&i=123','https://user:pass@dl.gendownload.com/api/stream?t=abc&i=123','https://dl.gendownload.com/api/stream?t=abc&i=nope']) assert.equal(isAllowedRemoteAudioUrl(url),false,url);
 });
