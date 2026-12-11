@@ -86,7 +86,7 @@ test('el manager entrega subtítulos directamente sin cargar Whisper ni converti
             'const args = process.argv.slice(2);',
             "const output = args[args.indexOf('--output') + 1];",
             "const target = output.replace('%(language)s', 'es').replace('%(ext)s', 'vtt');",
-            "fs.writeFileSync(target, 'WEBVTT\\\\n\\\\n00:00:01.000 --> 00:00:02.000\\\\nTexto recuperado desde subtítulos');"
+            "fs.writeFileSync(target, 'WEBVTT\\n\\n00:00:01.000 --> 00:00:02.000\\nTexto recuperado desde subtítulos');"
         ].join('\n');
         await fs.writeFile(fakeYtDlp, fakeScript);
         await fs.chmod(fakeYtDlp, 0o755);
