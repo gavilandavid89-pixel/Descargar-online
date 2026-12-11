@@ -276,14 +276,14 @@ test('los botones de audio y transcripción comparten la tarjeta del resultado',
 test('las opciones de audio se deduplican con una huella técnica que ignora solo formatId', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function audioFormatFingerprint(');
-    const end = source.indexOf('\\nfunction deduplicateAudioFormats(', start);
+    const end = source.indexOf('function deduplicateAudioFormats(', start);
     const block = source.slice(start, end);
     assert.ok(start >= 0 && end > start);
-    assert.match(block, /filter\\(key =>\\s*key !== 'formatId'\\)/);
-    assert.match(block, /Object\\.keys\\(value\\)/);
+    assert.ok(block.includes(".filter(key =>") && block.includes("key !== 'formatId'"));
+    assert.ok(block.includes('Object.keys(value)'));
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /function deduplicateAudioChoices\\(formats\\)/);
-    assert.match(ui, /Object\\.keys\\(value\\)\\.filter\\(key => key !== 'formatId'\\)/);
+    assert.ok(ui.includes('function deduplicateAudioChoices(formats)'));
+    assert.ok(ui.includes("Object.keys(value).filter(key => key !== 'formatId')"));
 });
 test('los menús de audio y transcripción solo muestran atributos técnicos existentes', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
