@@ -8,9 +8,6 @@ function createTranscriptionRouter(options={}){
  const router=express.Router(),uploadRoot=options.uploadRoot||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
  const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de nuevas transcripciones. Inténtalo más tarde.'}});
  fs.mkdirSync(uploadRoot,{recursive:true});const manager=options.manager||createTranscriptionManager(options);
- function isAllowedRemoteAudioUrl(value){
-  try{const parsed=new URL(value);const host=parsed.hostname.toLowerCase().replace(/\\.$/,'');return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&['gendownload.com','dl.gendownload.com'].includes(host)&&parsed.pathname==='/api/stream'&&Boolean(parsed.searchParams.get('t'))&&/^\\d+$/.test(parsed.searchParams.get('i')||'');}catch{return false;}
- }
  const extensions=new Set(['.mp4','.m4v','.mov','.webm','.mkv','.avi','.mpeg','.mpg','.mp3','.m4a','.aac','.wav','.ogg','.opus','.flac','.wma']);
  const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,uploadRoot),filename:(_r,_f,cb)=>cb(null,crypto.randomBytes(16).toString('hex')+'.upload')}),limits:{fileSize:MAX_FILE_BYTES,files:1},fileFilter:(_r,file,cb)=>{
   const mime=String(file.mimetype||'').toLowerCase(),ext=path.extname(file.originalname||'').toLowerCase();
