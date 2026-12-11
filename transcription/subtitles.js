@@ -84,13 +84,63 @@ async function tryExtractSubtitles(options = {}) {
                 language: match ? match[1] : null,
                 kind: /-orig\./i.test(name) ? 'automatic' : 'provided',
                 bytes: stat.size,
-                filename: name
+                filename: name,
+                provider: 'yt-dlp'
             };
         } catch {
             // Ignore partial or unreadable tracks and try the next one.
         }
     }
+    // TikTok native captions are the secondary source when yt-dlp has no track.
+    if (parsed.hostname === 'tiktok.com' || parsed.hostname.endsWith('.tiktok.com')) {
+        return tryExtractTikTokNativeSubtitles({
+            ...options,
+            sourceUrl,
+            outputDirectory,
+            onActivity: options.onTikTokActivity || options.onActivity,
+            timeoutMs: options.tiktokTimeoutMs
+        });
+    }
     return null;
 }
 
-module.exports = { parseSubtitleText, tryExtractSubtitles };
+async function tryExtractTikTokNativeSubtitles(options = {}) {
+    const sourceUrl = String(options.sourceUrl || '');
+    let parsed;
+    try { parsed = new URL(sourceUrl); } catch { return null; }
+    const host = parsed.hostname.toLowerCase();
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password ||
+        !(host === 'tiktok.com' || host.endsWith('.tiktok.com'))) return null;
+    const videoPath = /\/@[^/]+\/video\/\d+/.test(parsed.pathname) || parsed.pathname.startsWith('/t/');
+    if (!videoPath) return null;
+
+    const outputDirectory = options.outputDirectory;
+    if (!outputDirectory || typeof options.runProcess !== 'function') return null;
+    const python = options.pythonBinary || process.env.TIKTOK_TRANSCRIPT_PYTHON || '/opt/tiktok-transcript-venv/bin/python';
+    const script = options.scriptPath || path.join(__dirname, 'tiktok_native.py');
+    const outputPath = path.join(outputDirectory, 'tiktok-native-result.json');
+    const timeoutMs = Math.max(5000, Math.min(60000, Number(options.timeoutMs) || 30000));
+    try {
+        await options.runProcess(python, [script, sourceUrl, outputPath], () => {}, timeoutMs, options.onActivity || (() => {}));
+        const stat = await fs.stat(outputPath);
+        if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_SUBTITLE_FILE_BYTES) return null;
+        const result = JSON.parse(await fs.readFile(outputPath, 'utf8'));
+        const text = String(result.transcript || '').trim();
+        if (!text || Buffer.byteLength(text, 'utf8') > MAX_SUBTITLE_FILE_BYTES) return null;
+        return {
+            text,
+            language: typeof result.transcript_lang === 'string' ? result.transcript_lang : null,
+            kind: 'native',
+            bytes: Buffer.byteLength(text, 'utf8'),
+            filename: 'tiktok-native-result.json',
+            provider: 'tiktok-native'
+        };
+    } catch {
+        // Blocks, schema changes, timeouts and missing tracks fall through to Whisper.
+        return null;
+    } finally {
+        await fs.unlink(outputPath).catch(() => {});
+    }
+}
+
+module.exports = { parseSubtitleText, tryExtractSubtitles, tryExtractTikTokNativeSubtitles };
