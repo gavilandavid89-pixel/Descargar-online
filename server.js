@@ -2791,12 +2791,12 @@ async function openGenDownloadAudioStream(url, signal) {
     for (let redirects = 0; redirects <= 4; redirects++) {
         await assertPublicHttpsUrl(current);
         const connectController = new AbortController();
-        const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 45000);
+        const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 120000);
         let response;
         try {
             response = await fetch(current, {
                 redirect: 'manual', signal: signal || connectController.signal,
-                headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' }
+                headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*', Range: 'bytes=0-' }
             });
         } finally {
             clearTimeout(connectTimer);
