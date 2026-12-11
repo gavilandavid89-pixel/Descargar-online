@@ -81,8 +81,7 @@ jobs:
           test -s /tmp/long-video-test/source-video.bin
           SIZE="$(stat -c '%s' /tmp/long-video-test/source-video.bin)"
           test "$SIZE" -le 262144000
-          ffprobe -v error -show_entries format=duration,size,format_name \
-            -show_entries stream=codec_type,codec_name,width,height \
+          ffprobe -v error -show_entries 'format=duration,size,format_name:stream=codec_type,codec_name,width,height' \
             -of json /tmp/long-video-test/source-video.bin \
             > /tmp/long-video-test/source-probe.json
           DURATION="$(jq -r '.format.duration // 0' /tmp/long-video-test/source-probe.json)"
