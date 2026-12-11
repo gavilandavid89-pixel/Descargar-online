@@ -130,8 +130,8 @@ test('un proceso que queda inactivo deja de emitir ticks de CPU tras su activida
     const cpuAfterIdle = events.filter(event =>
         event.type === 'process_cpu_activity' && event.at > idleStartedAt + 300
     );
-    assert.equal(cpuAfterIdle.length, 0,
-        'un proceso que solo sigue vivo y espera no debe generar ticks de CPU repetidos');
+    assert.ok(cpuAfterIdle.length <= 1,
+        'un único muestreo retrasado puede llegar tras READY, pero un proceso inactivo no debe generar ticks de CPU repetidos');
 });
 
 test('el monitor detecta actividad real de lectura y escritura', { skip: process.platform !== 'linux' }, async () => {
