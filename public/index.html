@@ -144,43 +144,6 @@
         </div>
     </header>
 
-    <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 pb-12 pt-3">
-        <div class="text-center mb-6">
-            <p class="text-xs uppercase tracking-[.22em] text-amber-300/80 mb-2">Guía rápida</p>
-            <h2 class="text-2xl sm:text-3xl font-bold text-slate-100">Cómo usar MediaGrab Pro</h2>
-            <p class="text-sm sm:text-base text-slate-400 mt-2">Sigue estos pasos para copiar el enlace y preparar tu descarga.</p>
-        </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <article class="rounded-2xl border border-slate-700 bg-slate-900/60 p-4">
-                <div class="flex items-center gap-3 mb-3">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black font-bold">1</span>
-                    <h3 class="font-semibold text-slate-100">Abre las opciones del video</h3>
-                </div>
-                <img src="/tutorial/share-video.jpg" alt="Video en TikTok con el icono para compartir señalado por la interfaz" loading="lazy" class="w-full max-h-72 object-contain rounded-xl bg-black/40">
-                <p class="text-sm text-slate-400 mt-3">En la publicación que quieres guardar, toca el botón <strong class="text-slate-200">Compartir</strong>.</p>
-            </article>
-            <article class="rounded-2xl border border-slate-700 bg-slate-900/60 p-4">
-                <div class="flex items-center gap-3 mb-3">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black font-bold">2</span>
-                    <h3 class="font-semibold text-slate-100">Copia el enlace</h3>
-                </div>
-                <img src="/tutorial/copy-link.jpg" alt="Menú para compartir con la opción Copiar enlace" loading="lazy" class="w-full max-h-72 object-contain rounded-xl bg-black/40">
-                <p class="text-sm text-slate-400 mt-3">En el menú de compartir, selecciona <strong class="text-slate-200">Copiar enlace</strong>.</p>
-            </article>
-            <article class="rounded-2xl border border-slate-700 bg-slate-900/60 p-4 md:col-span-2">
-                <div class="flex items-center gap-3 mb-2">
-                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black font-bold">3</span>
-                    <h3 class="font-semibold text-slate-100">Pega el enlace y analiza</h3>
-                </div>
-                <div class="flex flex-col sm:flex-row items-center gap-3 rounded-xl border border-slate-700 bg-black/20 p-4">
-                    <div class="flex items-center gap-3 w-full rounded-lg border border-slate-600 bg-[#111317] px-4 py-3 text-slate-400"><i class="fa-solid fa-link"></i><span>Pega el enlace aquí...</span></div>
-                    <div class="shrink-0 rounded-lg border-2 border-black bg-gradient-to-br from-[#d6b66a] to-[#9b7b35] px-6 py-3 font-semibold text-black">Analizar <i class="fa-solid fa-arrow-right ml-1"></i></div>
-                </div>
-                <p class="text-sm text-slate-400 mt-3">Vuelve a MediaGrab Pro, pega el enlace en el campo principal y pulsa <strong class="text-slate-200">Analizar</strong>. Cuando aparezcan las opciones disponibles, elige la que quieras descargar.</p>
-            </article>
-        </div>
-    </section>
-
     <!-- Main Container -->
     <main class="max-w-4xl mx-auto px-4 py-10 w-full flex-grow">
         
@@ -286,6 +249,45 @@
         </div>
 
     </main>
+
+    <!-- Guía de uso: separada del descargador e integrada al flujo de la página -->
+    <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 mt-20 sm:mt-24 pb-16">
+        <div class="text-center mb-10 sm:mb-12">
+            
+            <h2 class="text-2xl sm:text-3xl font-bold text-slate-100">Cómo usar MediaGrab Pro</h2>
+            <p class="text-sm sm:text-base text-slate-400 mt-2">Sigue estos pasos para copiar el enlace y preparar tu descarga.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-12 sm:gap-y-14">
+            <article class="min-w-0">
+                <div class="flex items-center gap-3 mb-4">
+                    <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-white font-semibold">1</span>
+                    <h3 class="font-semibold text-slate-100">Abre las opciones del video</h3>
+                </div>
+                <img src="/tutorial/share-video.jpg" alt="Video en TikTok con el icono para compartir señalado por la interfaz" loading="lazy" class="w-full max-h-80 object-contain">
+                <p class="text-sm text-slate-400 mt-3">En la publicación que quieres guardar, toca el botón <strong class="text-slate-200">Compartir</strong>.</p>
+            </article>
+            <article class="rounded-2xl border border-slate-700 bg-slate-900/60 p-4">
+                <div class="flex items-center gap-3 mb-3">
+                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black font-bold">2</span>
+                    <h3 class="font-semibold text-slate-100">Copia el enlace</h3>
+                </div>
+                <img src="/tutorial/copy-link.jpg" alt="Menú para compartir con la opción Copiar enlace" loading="lazy" class="w-full max-h-72 object-contain rounded-xl bg-black/40">
+                <p class="text-sm text-slate-400 mt-3">En el menú de compartir, selecciona <strong class="text-slate-200">Copiar enlace</strong>.</p>
+            </article>
+            <article class="min-w-0 md:col-span-2">
+                <div class="flex items-center gap-3 mb-4">
+                    <span class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-300 text-black font-bold">3</span>
+                    <h3 class="font-semibold text-slate-100">Pega el enlace y analiza</h3>
+                </div>
+                <div class="flex flex-col sm:flex-row items-center gap-3 py-2">
+                    <div class="flex items-center gap-3 w-full rounded-lg bg-slate-800/70 px-4 py-3 text-slate-400"><i class="fa-solid fa-link"></i><span>Pega el enlace aquí...</span></div>
+                    <div class="shrink-0 rounded-lg bg-amber-300 px-6 py-3 font-semibold text-slate-950">Analizar <i class="fa-solid fa-arrow-right ml-1"></i></div>
+                </div>
+                <p class="text-sm text-slate-400 mt-3">Vuelve a MediaGrab Pro, pega el enlace en el campo principal y pulsa <strong class="text-slate-200">Analizar</strong>. Cuando aparezcan las opciones disponibles, elige la que quieras descargar.</p>
+            </article>
+        </div>
+    </section>
+
 
 
     <!-- Perfil del creador: contenido directo, sin paneles decorativos -->
