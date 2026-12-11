@@ -1,8 +1,9 @@
 'use strict';
-const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer');
+const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer'),rateLimit=require('express-rate-limit');
 const {createTranscriptionManager,MAX_FILE_BYTES}=require('./manager');
 function createTranscriptionRouter(options={}){
- const router=express.Router(),uploadRoot=options.uploadRoot||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
+ const router=express.Router(),uploadRoot=options.uploadRoot||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
+ const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de nuevas transcripciones. Inténtalo más tarde.'}});
  fs.mkdirSync(uploadRoot,{recursive:true});const manager=options.manager||createTranscriptionManager(options);
  const extensions=new Set(['.mp4','.m4v','.mov','.webm','.mkv','.avi','.mpeg','.mpg','.mp3','.m4a','.aac','.wav','.ogg','.opus','.flac','.wma']);
  const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,uploadRoot),filename:(_r,_f,cb)=>cb(null,crypto.randomBytes(16).toString('hex')+'.upload')}),limits:{fileSize:MAX_FILE_BYTES,files:1},fileFilter:(_r,file,cb)=>{
@@ -10,7 +11,7 @@ function createTranscriptionRouter(options={}){
   if(mime.startsWith('video/')||mime.startsWith('audio/')||extensions.has(ext))return cb(null,true);
   cb(new Error('Selecciona un archivo de vídeo o audio compatible.'));
  }});
- router.post('/jobs',(req,res,next)=>upload.single('file')(req,res,error=>{
+ router.post('/jobs',uploadLimiter,(req,res,next)=>upload.single('file')(req,res,error=>{
   if(error){const tooLarge=error.code==='LIMIT_FILE_SIZE';return res.status(tooLarge?413:400).json({error:tooLarge?'El archivo supera el tamaño máximo permitido.':'No se pudo recibir el archivo.'});}next();
  }),async(req,res)=>{
   if(!req.file)return res.status(400).json({error:'Selecciona un archivo para transcribir.'});
