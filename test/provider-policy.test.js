@@ -266,6 +266,10 @@ test('los botones de audio y transcripción comparten la tarjeta del resultado',
     assert.ok(transcriptionButton < guide, 'el botón de transcripción no debe quedar en la guía');
     assert.match(ui, /audioButton\.dataset\.mode = availableAudioFormats\.length > 1 \? 'menu' : 'direct'/);
     assert.match(ui, /transcriptionActionWrap'\)\.hidden = isImage/);
+    assert.ok(ui.indexOf('id="mediaActionRow"') > ui.indexOf('id="formatsList"'));
+    assert.ok(ui.indexOf('id="mediaActionRow"') < ui.indexOf('id="commentsSection"'));
+    assert.match(ui, /id="downloadProgressBar"/);
+    assert.match(ui, /id="downloadProgressPercent"/);
     assert.doesNotMatch(ui, /Trabajando en ello/);
 });
 
