@@ -49,6 +49,14 @@ jobs:
       - name: Build the same Docker image used by Render
         run: docker build --progress=plain -t mediagrab-transcription-e2e .
 
+      - name: Test the integrated TikTok native-caption extractor against a public video
+        run: |
+          mkdir -p /tmp/transcription-e2e
+          docker run --rm -v /tmp/transcription-e2e:/results mediagrab-transcription-e2e \
+            /opt/tiktok-transcript-venv/bin/python /app/transcription/tiktok_native.py \
+            https://www.tiktok.com/@tiktok/video/7717801318034787615 /results/tiktok-native.json
+          jq -e '.transcript | type == "string" and length > 0' /tmp/transcription-e2e/tiktok-native.json
+          jq -r '"TikTok native captions: " + (.transcript | length | tostring) + " characters; language=" + (.transcript_lang // "unknown")' /tmp/transcription-e2e/tiktok-native.json
       - name: Start application container
         run: |
           docker run -d --name transcription-e2e --memory=512m --memory-swap=512m --cpus=1 -p 3000:3000 \
