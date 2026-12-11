@@ -88,7 +88,7 @@ function createTranscriptionManager(options={}){
    const hintedDuration=Number(job.sourceDurationSeconds||0);
    if(hintedDuration>MAX_DURATION_SECONDS)throw new Error('El audio supera la duración máxima permitida.');
    if(job.remoteStreamFactory)record(job,'remote_audio_stream_resolving_started');
-   const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory():null;
+   const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory(details=>record(job,'remote_audio_stream_retry',details)):null;
    const inputSource=job.inputPath;
    if(remoteSource)record(job,'remote_audio_stream_selected',{sourceHost:remoteSource.sourceHost||null});
    let duration=remoteSource?hintedDuration:0;
