@@ -17,6 +17,8 @@ const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
 const INFO_CACHE_TTL = 2 * 60 * 1000;
 const infoCache = new Map();
+// Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
+const publicFormatTokens = new Map();
 const CREATOR_FEED_CACHE_TTL = 60 * 1000;
 const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
@@ -1832,7 +1834,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url)) }
             : data;
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2375,7 +2377,7 @@ app.post('/api/image/download', async (req, res) => {
     }
 });
 
-function toPublicFormat(format) {
+function toPublicFormat(format, _duration, sourceUrl) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2398,12 +2400,28 @@ function toPublicFormat(format) {
         rateApproximate = true;
     }
     const {
+        formatId: internalFormatId,
         bitrateKbps, videoBitrateKbps, totalBitrateKbps, audioBitrateKbps,
         estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox, sizeVerified,
+        provider, providerName, providerId, providerIndex, extractionProvider,
         ...publicFormat
     } = format;
+    const now = Date.now();
+    for (const [token, entry] of publicFormatTokens) {
+        if (entry.expiresAt <= now) publicFormatTokens.delete(token);
+    }
+    const internalId = String(internalFormatId || '');
+    const publicToken = internalId && sourceUrl
+        ? crypto.randomBytes(18).toString('hex')
+        : '';
+    if (publicToken) publicFormatTokens.set(publicToken, {
+        sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL
+    });
+    const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
         ...publicFormat,
+        ...(publicToken ? { formatId: publicToken } : {}),
+        ...(isProviderDirect ? { directDownload: true } : {}),
         rateBps: rateBps > 0 ? rateBps : null,
         rateScope,
         rateApproximate: rateBps > 0 ? rateApproximate : null
@@ -2434,7 +2452,7 @@ app.post('/api/formats', async (req, res) => {
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            formats: data.formats.map(format => toPublicFormat(format, data.duration))
+            formats: data.formats.map(format => toPublicFormat(format, data.duration, url))
         };
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2675,7 +2693,15 @@ async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId 
 app.post('/api/download-best', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
-    const requestedFormatId = String(req.body?.formatId || '');
+    const requestedPublicFormatId = String(req.body?.formatId || '');
+    let requestedFormatId = '';
+    if (requestedPublicFormatId) {
+        const tokenEntry = publicFormatTokens.get(requestedPublicFormatId);
+        if (!tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
+            return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
+        }
+        requestedFormatId = tokenEntry.formatId;
+    }
 
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
