@@ -94,3 +94,24 @@ test('el recorder informa si no puede persistir los ticks', async () => {
         await fs.rm(root, { recursive: true, force: true });
     }
 });
+
+
+test('un proceso vivo pero inactivo no genera ticks de CPU', async () => {
+    const child = spawn(process.execPath, [
+        '-e',
+        'setTimeout(() => {}, 450);'
+    ], { stdio: 'ignore' });
+    const events = [];
+    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 100);
+    try {
+        await new Promise((resolve, reject) => {
+            child.once('error', reject);
+            child.once('close', resolve);
+        });
+        await new Promise(resolve => setTimeout(resolve, 30));
+    } finally {
+        stop();
+    }
+    assert.equal(events.some(event => event.type === 'process_cpu_activity'), false,
+        'un proceso que solo espera no debe parecer activo por seguir vivo');
+});
