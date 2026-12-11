@@ -59,12 +59,11 @@ async function tryExtractSubtitles(options = {}) {
             options.onActivity || (() => {})
         );
     } catch {
-        // Caption lookup is an optimization, never a reason to fail transcription.
-        return null;
+        // Keep going: TikTok has a second native-caption route below.
     }
 
-    let names;
-    try { names = await fs.readdir(outputDirectory); } catch { return null; }
+    let names = [];
+    try { names = await fs.readdir(outputDirectory); } catch { /* Try TikTok native captions below. */ }
     const candidates = names
         .filter(name => /^captions\..+\.(?:vtt|srt)$/i.test(name))
         .slice(0, MAX_SUBTITLE_FILES);
