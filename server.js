@@ -2823,6 +2823,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                     headers: {
                         'User-Agent': 'MediaGrabPro/1.0',
                         Accept: '*/*',
+                        'Accept-Encoding': 'identity',
                         Range: 'bytes=' + offset + '-'
                     }
                 });
