@@ -1,18 +1,39 @@
 'use strict';
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto');
 const {spawn}=require('child_process');
+const {createTickRecorder,monitorChildProcess}=require('./ticks');
 const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(250*1024*1024),10);
 const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
 const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
-function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000){
+
+function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivity=()=>{}){
  return new Promise((resolve,reject)=>{
-  const child=spawn(binary,args,{stdio:['ignore','ignore','pipe']});let stderr='',settled=false;
+  const child=spawn(binary,args,{stdio:['ignore','pipe','pipe']});let stderr='',stdout='',settled=false;
+  const stopMonitor=monitorChildProcess(child,onActivity);
+  onActivity('process_started',{process:path.basename(binary),pid:child.pid});
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeoutMs);timer.unref?.();
-  child.stderr.on('data',chunk=>{const value=chunk.toString();stderr=(stderr+value).slice(-12000);onOutput(value);});
-  child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);reject(error);});
-  child.once('close',(code,signal)=>{if(settled)return;settled=true;clearTimeout(timer);code===0?resolve({stderr}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));});
+  child.stdout.on('data',chunk=>{
+   const value=chunk.toString();stdout=(stdout+value).slice(-12000);
+   onActivity('process_output_activity',{process:path.basename(binary),stream:'stdout',bytes:chunk.length});
+  });
+  child.stderr.on('data',chunk=>{
+   const value=chunk.toString();stderr=(stderr+value).slice(-12000);
+   onActivity('process_output_activity',{process:path.basename(binary),stream:'stderr',bytes:chunk.length});
+   onOutput(value);
+  });
+  child.once('error',error=>{
+   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();
+   onActivity('process_error',{process:path.basename(binary),error:error.message});
+   reject(error);
+  });
+  child.once('close',(code,signal)=>{
+   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();
+   onActivity('process_finished',{process:path.basename(binary),exitCode:code,signal:signal||null});
+   code===0?resolve({stderr,stdout}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));
+  });
  });
 }
+
 function createTranscriptionManager(options={}){
  const root=options.root||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcriptions');
  const ffmpeg=options.ffmpeg||process.env.FFMPEG_BINARY||'ffmpeg';
@@ -24,50 +45,98 @@ function createTranscriptionManager(options={}){
  function patch(job,values){Object.assign(job,values,{updatedAt:Date.now()});}
  function cleanupExpired(){
   const now=Date.now();
-  for(const [id,job] of jobs){if(now-job.updatedAt<=TTL||job.status==='queued'||job.status==='processing')continue;jobs.delete(id);fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});}
+  for(const [id,job] of jobs){
+   if(now-job.updatedAt<=TTL||job.status==='queued'||job.status==='processing')continue;
+   jobs.delete(id);
+   fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
+   if(job.tickRecorder)fs.promises.rm(job.tickRecorder.filePath,{force:true}).catch(()=>{});
+  }
  }
- function publicJob(job){return {id:job.id,status:job.status,phase:job.phase,progress:job.progress,message:job.message,filename:job.filename,createdAt:job.createdAt,updatedAt:job.updatedAt,canDownload:job.status==='completed'&&fs.existsSync(job.transcriptPath)};}
- async function probeDuration(file){
-  let output='';
-  await new Promise((resolve,reject)=>{
-   const child=spawn(ffprobe,['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',file],{stdio:['ignore','pipe','pipe']});
-   let errors='';child.stdout.on('data',chunk=>output+=chunk.toString());child.stderr.on('data',chunk=>errors=(errors+chunk.toString()).slice(-2000));
-   child.once('error',reject);child.once('close',code=>code===0?resolve():reject(new Error('ffprobe: '+errors)));
-  });
-  const duration=Number(output.trim());
+ function publicJob(job){
+  return {id:job.id,status:job.status,phase:job.phase,progress:job.progress,message:job.message,filename:job.filename,createdAt:job.createdAt,updatedAt:job.updatedAt,canDownload:job.status==='completed'&&fs.existsSync(job.transcriptPath),tickPersistenceError:!!job.tickPersistenceError,tickCount:job.tickCount||0,lastTickAt:job.lastTickAt||null,lastActivityAt:job.lastActivityAt||null,lastActivityType:job.lastActivityType||null,currentProcess:job.currentProcess||null};
+ }
+ function record(job,type,details){return job.tickRecorder.record(type,details);}
+ function processActivity(job,processName){
+  return (type,details={})=>{
+   record(job,type,{...details,process:details.process||processName});
+   if(type==='process_started')patch(job,{currentProcess:processName});
+   if(type==='process_finished'||type==='process_error')patch(job,{currentProcess:null});
+  };
+ }
+ async function probeDuration(file,onActivity){
+  const result=await runProcess(ffprobe,['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',file],()=>{},12*60*60*1000,onActivity);
+  const duration=Number(result.stdout.trim());
   if(!Number.isFinite(duration)||duration<=0)throw new Error('El archivo no contiene una pista multimedia válida.');
   if(duration>MAX_DURATION_SECONDS)throw new Error('El archivo supera la duración máxima permitida.');
   return duration;
  }
  async function processJob(job){
   try{
+   record(job,'job_processing');
    patch(job,{status:'processing',phase:'validating',progress:1,message:'Validando el archivo multimedia'});
+   record(job,'model_validation_started');
    const modelStat=await fs.promises.stat(model);
    if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
-   const duration=await probeDuration(job.inputPath),audio=path.join(job.directory,'audio.wav');
+   record(job,'model_validation_completed',{modelBytes:modelStat.size});
+   record(job,'media_probe_started',{process:'ffprobe'});
+   const duration=await probeDuration(job.inputPath,processActivity(job,'ffprobe'));
+   record(job,'media_probe_completed',{durationSeconds:duration});
+   const audio=path.join(job.directory,'audio.wav');
    patch(job,{phase:'extracting-audio',progress:2,message:'Preparando el audio'});
+   record(job,'audio_conversion_started',{process:'ffmpeg',target:'wav-mono-16000'});
+   let lastAudioSeconds=-1;
    await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',job.inputPath,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
     const m=/out_time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
-    if(m){const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});}
-   });
+    if(m){
+     const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);
+     patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});
+     if(seconds>lastAudioSeconds){
+      lastAudioSeconds=seconds;
+      record(job,'engine_progress',{process:'ffmpeg',mediaTimeSeconds:seconds,durationSeconds:duration,mediaPercent:Math.min(100,Math.round(seconds/duration*100))});
+     }
+    }
+   },12*60*60*1000,processActivity(job,'ffmpeg'));
+   const audioStat=await fs.promises.stat(audio);
+   record(job,'audio_conversion_completed',{audioBytes:audioStat.size});
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
+   record(job,'whisper_inference_started',{process:'whisper',threads});
+   let lastWhisperPercent=-1;
    // Render ejecuta en CPU: desactivar GPU y flash-attention evita seleccionar
    // backends que no existen en el contenedor y hace explícito el modo compatible.
    await runProcess(whisper,['-m',model,'-f',audio,'-l','auto','-ng','-nfa','-otxt','-of',outputBase,'-pp','-t',String(threads)],output=>{
     const matches=[...output.matchAll(/(\d{1,3})%/g)];
-    if(matches.length){const percent=Number(matches[matches.length-1][1]);patch(job,{progress:Math.max(15,Math.min(94,15+Math.floor(percent*0.79)))});}
-   });
+    if(matches.length){
+     const percent=Number(matches[matches.length-1][1]);
+     patch(job,{progress:Math.max(15,Math.min(94,15+Math.floor(percent*0.79)))});
+     if(percent!==lastWhisperPercent){
+      lastWhisperPercent=percent;
+      record(job,'engine_progress',{process:'whisper',enginePercent:percent,displayProgress:job.progress});
+     }
+    }
+   },12*60*60*1000,processActivity(job,'whisper'));
+   record(job,'whisper_inference_completed');
    patch(job,{phase:'checking-transcript',progress:96,message:'Verificando el texto generado'});
+   record(job,'transcript_validation_started');
    const transcript=outputBase+'.txt',stat=await fs.promises.stat(transcript);
    if(!stat.size)throw new Error('El motor no generó una transcripción con contenido.');
+   record(job,'transcript_validation_completed',{transcriptBytes:stat.size});
    patch(job,{phase:'generating-download',progress:98,message:'Preparando el archivo de texto',transcriptPath:transcript});
-   await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});await fs.promises.rm(audio,{force:true}).catch(()=>{});
-   patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada'});
+   await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
+   await fs.promises.rm(audio,{force:true}).catch(()=>{});
+   patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada',currentProcess:null});
+   record(job,'job_completed');
   }catch(error){
+   record(job,'job_failed',{phase:job.phase,errorType:error.name||'Error',errorCode:error.code||null});
    console.error('[transcription]',job.id,'phase='+job.phase,error);
-   patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.'});
+   patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.',currentProcess:null});
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
+  }finally{
+   try{await job.tickRecorder.flush();}
+   catch(error){
+    patch(job,{tickPersistenceError:true});
+    console.error('[transcription-ticks]',job.id,'persistence failed:',error.message);
+   }
   }
  }
  async function drain(){
@@ -79,12 +148,21 @@ function createTranscriptionManager(options={}){
   if(!file||!file.path||file.size>MAX_FILE_BYTES)throw new Error('Archivo no válido o demasiado grande.');
   if(queue.length+active>=MAX_PENDING)throw new Error('La cola de transcripciones está ocupada.');
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=path.join(directory,'input.upload');
-  await fs.promises.mkdir(directory,{recursive:true});await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,transcriptPath:'',filename:path.basename(file.originalname||'archivo').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now};
-  jobs.set(id,job);queue.push(job);drain().catch(e=>console.error('[transcription-queue]',e));return publicJob(job);
+  await fs.promises.mkdir(directory,{recursive:true});
+  await fs.promises.rename(file.path,inputPath);
+  const now=Date.now(),job={id,directory,inputPath,transcriptPath:'',filename:path.basename(file.originalname||'archivo').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  job.tickRecorder=createTickRecorder(root,job);
+  jobs.set(id,job);queue.push(job);
+  record(job,'job_queued',{queuePosition:queue.length});
+  drain().catch(e=>console.error('[transcription-queue]',e));
+  return publicJob(job);
  }
  function get(id){cleanupExpired();const job=jobs.get(id);return job?publicJob(job):null;}
+ async function getTicks(id){
+  cleanupExpired();const job=jobs.get(id);if(!job)return null;
+  return {jobId:id,ticks:await job.tickRecorder.readAll()};
+ }
  function getDownload(id){cleanupExpired();const job=jobs.get(id);if(!job||job.status!=='completed'||!job.transcriptPath||!fs.existsSync(job.transcriptPath))return null;return {path:job.transcriptPath,filename:path.basename(job.filename,path.extname(job.filename))+'.txt'};}
- return {enqueue,get,getDownload};
+ return {enqueue,get,getTicks,getDownload};
 }
 module.exports={createTranscriptionManager,runProcess,MAX_FILE_BYTES,MAX_DURATION_SECONDS};
