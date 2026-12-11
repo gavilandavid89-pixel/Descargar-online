@@ -338,21 +338,30 @@ test('la normalización de pistas de audio conserva únicamente metadatos técni
 });
 
 
-test('el progreso de audio sigue la misma regla que vídeo: preparación en 0% y transferencia basada en bytes reales', () => {
+test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al iniciar la descarga', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const audioStart = server.indexOf("app.post('/api/download-audio'");
     const audioEnd = server.indexOf("\napp.post('/api/download-best'", audioStart);
-    assert.ok(audioStart >= 0 && audioEnd > audioStart);
-    const audio = server.slice(audioStart, audioEnd);
-    assert.match(audio, /phase: 'analizando audio', percent: 0/);
-    assert.match(audio, /phase: 'convirtiendo a MP3', percent: 0/);
-    assert.match(audio, /phase:'enviando MP3',percent:0,bytesSent:0,totalBytes:stat.size/);
-    assert.match(audio, /Math\.min\(99, Math\.floor\(bytesSent \* 100 \/ stat\.size\)\)/);
-    assert.match(audio, /await pipelineAsync\(fs\.createReadStream\(outputPath\),audioProgressStream,res\)/);
-    assert.match(audio, /phase:'completado',percent:100,bytesSent:stat\.size,totalBytes:stat\.size/);
-    assert.doesNotMatch(audio, /percent:\s*(5|55|95)\b|95 \+ Math\.floor/);
     const videoStart = server.indexOf("app.post('/api/download-best'");
     const videoEnd = server.indexOf("\napp.get('*'", videoStart);
+    assert.ok(audioStart >= 0 && audioEnd > audioStart);
+    assert.ok(videoStart >= 0 && videoEnd > videoStart);
+    const audio = server.slice(audioStart, audioEnd);
     const video = server.slice(videoStart, videoEnd);
-    assert.match(video, /bytesSent \* 100 \/ stat\.size/);
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
+        assert.ok(audio.includes(stage), 'audio debe incluir ' + stage);
+        assert.ok(video.includes(stage), 'vídeo debe incluir ' + stage);
+    }
+    assert.match(audio, /status:'completed',phase:'descarga iniciada',percent:100/);
+    assert.match(video, /status: 'completed', phase: 'descarga iniciada', percent: 100/);
+    assert.match(html, /'preparando descarga': 'Preparando descarga'/);
+    assert.match(html, /'conectando al servidor': 'Conectando al servidor'/);
+    assert.match(html, /'esperando proveedor': 'Esperando proveedor'/);
+    assert.match(html, /'obteniendo video': 'Obteniendo vídeo'/);
+    assert.match(html, /'preparando video': 'Preparando vídeo'/);
+    assert.match(html, /'descarga iniciada': 'Descarga iniciada'/);
+    assert.doesNotMatch(html, /Enviando MP3 al dispositivo|Convirtiendo a MP3/);
+    assert.doesNotMatch(audio, /audioProgressStream|enviando MP3/);
+    assert.doesNotMatch(video, /progressStream|enviando al dispositivo/);
 });
