@@ -293,6 +293,7 @@ test('los menús de audio y transcripción solo muestran atributos técnicos exi
     assert.match(ui, /format\.channels/);
     assert.doesNotMatch(ui, /format\.quality/);
     assert.doesNotMatch(ui, /calidad alta|calidad media|calidad baja/i);
+    assert.match(ui, /sourceTab\.hidden = !available/);
     assert.match(server, /sampleRateHz:/);
     assert.match(server, /bitDepth:/);
     assert.match(server, /channels:/);
@@ -306,6 +307,8 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(router, /options\.resolveSource\(formatId\)/);
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
     assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
+    assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
+    assert.match(server, /findSelectedAudio/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
     assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription \}\)\)/);
 });
