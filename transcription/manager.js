@@ -43,8 +43,8 @@ function createTranscriptionManager(options={}){
   try{
    patch(job,{status:'processing',phase:'preparing',progress:2,message:'Preparando el audio'});
    const duration=await probeDuration(job.inputPath),audio=path.join(job.directory,'audio.wav');
-   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',job.inputPath,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le',audio],output=>{
-    const m=/time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
+   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',job.inputPath,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
+    const m=/out_time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
     if(m){const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});}
    });
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
