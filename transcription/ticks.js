@@ -24,7 +24,7 @@ function createTickRecorder(root, job) {
         const deltaMs = Number(monotonicTime - lastMonotonicTime) / 1e6;
         lastMonotonicTime = monotonicTime;
 
-        // System fields are written last so caller metadata cannot corrupt ordering.
+        // Caller metadata is deliberately placed before authoritative event fields.
         const event = {
             ...details,
             sequence: ++sequence,
@@ -92,7 +92,7 @@ function createTickRecorder(root, job) {
 }
 
 // Linux /proc counters distinguish real CPU or I/O work from a process that is
-// merely alive. CPU time uses kernel ticks; I/O deltas are byte counters.
+// merely alive. startTimeTicks protects against PID reuse between samples.
 async function readProcessCounters(pid) {
     if (!Number.isInteger(Number(pid)) || Number(pid) <= 0) return null;
 
@@ -106,12 +106,13 @@ async function readProcessCounters(pid) {
         const close = stat.lastIndexOf(')');
         if (close < 0) return null;
         const fields = stat.slice(close + 2).trim().split(/\s+/);
-        if (fields.length < 13) return null;
+        // After comm: state=0, utime=11, stime=12, starttime=19.
+        if (fields.length < 20) return null;
 
-        // After comm: state is index 0, utime index 11, stime index 12.
         const userTicks = Number(fields[11]);
         const systemTicks = Number(fields[12]);
-        if (!Number.isFinite(userTicks) || !Number.isFinite(systemTicks)) return null;
+        const startTimeTicks = Number(fields[19]);
+        if (![userTicks, systemTicks, startTimeTicks].every(Number.isFinite)) return null;
 
         const counters = {};
         for (const line of io.split('\n')) {
@@ -119,7 +120,7 @@ async function readProcessCounters(pid) {
             if (match) counters[match[1]] = Number(match[2]);
         }
 
-        return { cpuTicks: userTicks + systemTicks, ...counters };
+        return { cpuTicks: userTicks + systemTicks, startTimeTicks, ...counters };
     } catch {
         // The process can exit between samples or /proc access can be restricted.
         return null;
@@ -133,8 +134,10 @@ function monitorChildProcess(child, onActivity, sampleMs = 1000) {
 
     const interval = Math.max(100, Number(sampleMs) || 1000);
     let previous = null;
+    let previousSampleAt = null;
     let sampling = false;
     let stopped = false;
+    let timer = null;
 
     const emit = (type, details) => {
         try {
@@ -144,40 +147,64 @@ function monitorChildProcess(child, onActivity, sampleMs = 1000) {
         }
     };
 
+    const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        if (timer) clearInterval(timer);
+        child.removeListener('close', stop);
+        child.removeListener('error', stop);
+    };
+
     const sample = async () => {
         if (sampling || stopped) return;
         sampling = true;
         try {
             const current = await readProcessCounters(child.pid);
+            const sampledAt = process.hrtime.bigint();
             if (!current || stopped) return;
 
+            // A changed start time means the PID now belongs to another process.
+            if (previous && current.startTimeTicks !== previous.startTimeTicks) {
+                emit('process_identity_changed', { pid: child.pid });
+                stop();
+                return;
+            }
+
             if (previous) {
-                const cpuDelta = Math.max(0, current.cpuTicks - previous.cpuTicks);
+                const sampleIntervalMs = Math.max(0, Number(sampledAt - previousSampleAt) / 1e6);
+                const cpuDelta = current.cpuTicks - previous.cpuTicks;
                 const ioDelta = {};
                 for (const key of IO_COUNTERS) {
-                    const delta = Math.max(0, (current[key] || 0) - (previous[key] || 0));
+                    const delta = (current[key] || 0) - (previous[key] || 0);
                     if (delta > 0) ioDelta[key] = delta;
                 }
 
-                if (cpuDelta > 0) emit('process_cpu_activity', { cpuTicksDelta: cpuDelta });
-                if (Object.keys(ioDelta).length) emit('process_io_activity', ioDelta);
+                // Emit only positive counter deltas: a live-but-idle process is not activity.
+                if (cpuDelta > 0) emit('process_cpu_activity', {
+                    cpuTicksDelta: cpuDelta,
+                    sampleIntervalMs: Math.round(sampleIntervalMs),
+                });
+                if (Object.keys(ioDelta).length) emit('process_io_activity', {
+                    ...ioDelta,
+                    sampleIntervalMs: Math.round(sampleIntervalMs),
+                });
             }
             previous = current;
+            previousSampleAt = sampledAt;
         } finally {
             sampling = false;
         }
     };
 
-    sample().catch(error => console.error('[transcription-ticks] sample failed:', error.message));
-    const timer = setInterval(() => {
+    child.once('close', stop);
+    child.once('error', stop);
+    timer = setInterval(() => {
         sample().catch(error => console.error('[transcription-ticks] sample failed:', error.message));
     }, interval);
     timer.unref?.();
+    sample().catch(error => console.error('[transcription-ticks] sample failed:', error.message));
 
-    return () => {
-        stopped = true;
-        clearInterval(timer);
-    };
+    return stop;
 }
 
 module.exports = { createTickRecorder, monitorChildProcess, readProcessCounters };
