@@ -11,7 +11,6 @@ function createTickRecorder(root, job) {
     const filePath = path.join(directory, job.id + '.jsonl');
     const recentEvents = [];
     let sequence = 0;
-    let lastWallTime = job.createdAt;
     let lastMonotonicTime = process.hrtime.bigint();
     let writeChain = Promise.resolve();
     let writeError = null;
@@ -35,7 +34,6 @@ function createTickRecorder(root, job) {
             deltaMs: Math.max(0, Math.round(deltaMs)),
         };
 
-        lastWallTime = wallTime;
         recentEvents.push(event);
         if (recentEvents.length > MEMORY_EVENT_LIMIT) recentEvents.shift();
 
