@@ -362,6 +362,12 @@
 
         const videoUrlInput = document.getElementById('videoUrl');
 
+        function mensajeAmigable(error, fallback = 'No se pudo completar la solicitud. Inténtalo de nuevo.') {
+            const raw = String(error || '').replace(/\\s*\\(Diagnóstico:[^)]+\\)/gi, '').replace(/\\s*Código de diagnóstico:[^.]+\\.?/gi, '').trim();
+            if (!raw || raw.length > 220 || /yt-dlp|ffmpeg|ffprobe|jsondecodeerror|failed to parse json|traceback|stderr|stdout|http error|diagnostic|extractor/i.test(raw)) return fallback;
+            return raw;
+        }
+
         function formatDuration(value) {
             let seconds = 0;
             if (typeof value === 'number' && Number.isFinite(value)) {
@@ -494,7 +500,7 @@
                         if (currentUrl !== analyzedUrl) return;
                         mostrarResultados({
                             ...data,
-                            notice: `La información está disponible, pero falló la búsqueda de calidades. Código de diagnóstico: ${data.diagnosticId || 'no disponible'}.`
+                            notice: 'La información está disponible, pero las opciones de descarga no están disponibles por ahora.'
                         });
                     });
                 }
@@ -503,7 +509,7 @@
                 const errDiv = document.getElementById('errorMessage');
                 errDiv.innerText = controller.signal.aborted
                     ? 'El análisis tardó demasiado. Inténtalo de nuevo; algunas plataformas pueden tardar más en responder.'
-                    : (err.message || 'No se pudo procesar la solicitud.');
+                    : mensajeAmigable(err.message, 'No se pudo analizar este enlace. Inténtalo de nuevo.');
                 errDiv.classList.remove('hidden');
             } finally {
                 clearTimeout(timeout);
@@ -561,7 +567,7 @@
                     galleryList.appendChild(card);
                 });
             } catch (error) {
-                galleryMessage.textContent = error.message || 'No se pudo cargar la galería.';
+                galleryMessage.textContent = mensajeAmigable(error.message, 'No se pudo cargar la galería. Inténtalo de nuevo.');
             } finally {
                 galleryButton.disabled = false;
                 galleryButton.textContent = 'Volver a explorar galería';

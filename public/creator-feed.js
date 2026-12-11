@@ -1,3 +1,9 @@
+function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Inténtalo de nuevo más tarde.') {
+    const raw = String(error || '').trim();
+    if (!raw || raw.length > 220 || /yt-dlp|ffmpeg|jsondecodeerror|failed to parse json|traceback|stderr|stdout|http error|diagnostic|extractor/i.test(raw)) return fallback;
+    return raw;
+}
+
 (() => {
     'use strict';
 
@@ -328,14 +334,14 @@
             });
             const data = await response.json();
             if (requestId !== state.requestId) return;
-            if (!response.ok) throw new Error(data.error || 'No se pudo consultar el perfil.');
+            if (!response.ok) throw new Error(mensajeAmigable(data.error, 'No se pudo cargar este perfil. Puede que la plataforma no esté disponible temporalmente.'));
             state.url = data.creator && data.creator.url ? data.creator.url : state.url;
             renderPage(data, key);
             status().textContent = '';
         } catch (error) {
             if (requestId !== state.requestId) return;
             grid().replaceChildren();
-            status().textContent = error.message || 'No se pudo cargar el perfil.';
+            status().textContent = mensajeAmigable(error.message);
             status().classList.add('creator-error');
             next().disabled = true;
         } finally {

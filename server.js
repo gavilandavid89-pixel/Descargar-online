@@ -2256,8 +2256,9 @@ app.post('/api/creator/feed', async (req, res) => {
             statusCode, message: detail.slice(0, 450)
         }));
         res.status(statusCode).json({
-            error: String(error?.message || 'No se pudo cargar el perfil público.').slice(0, 450),
-            diagnosticId: crypto.randomBytes(6).toString('hex')
+            error: platform === 'tiktok'
+                ? 'No se pudo cargar el perfil en este momento. Inténtalo de nuevo más tarde.'
+                : 'No se pudieron cargar las publicaciones. Comprueba que el perfil sea público e inténtalo de nuevo.'
         });
     }
 });
