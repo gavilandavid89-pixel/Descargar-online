@@ -2706,8 +2706,13 @@ app.post('/api/download-best', async (req, res) => {
     try {
         slot = await acquireDownloadSlot();
     } catch (error) {
-        updateDownloadJob(jobId, { status: 'error', phase: 'error', message: error.message });
-        return res.status(error.statusCode || 503).json({ error: error.message });
+        const detail = String(error?.stderr || error?.message || error || '');
+        console.error('[download preparation failed]', JSON.stringify({ jobId, code: error?.code, message: detail.slice(0, 1000) }));
+        const safeMessage = /busy|limit|queue/i.test(detail)
+            ? 'Hay muchas descargas en curso. Espera un momento y vuelve a intentarlo.'
+            : 'No se pudo preparar esta descarga. Vuelve a analizar el enlace e inténtalo otra vez.';
+        updateDownloadJob(jobId, { status: 'error', phase: 'error', message: safeMessage });
+        return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
     updateDownloadJob(jobId, { status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y las calidades disponibles.' });
     console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
