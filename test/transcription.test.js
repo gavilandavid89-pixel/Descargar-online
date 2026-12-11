@@ -34,3 +34,8 @@ test('runProcess alimenta FFmpeg por stdin sin guardar una copia previa del stre
  const result=await runProcess(process.execPath,['-e','process.stdin.pipe(process.stdout)'],()=>{},5000,()=>{},Readable.from([Buffer.from('audio-'),Buffer.from('stream')]));
  assert.equal(result.stdout,'audio-stream');
 });
+
+test('runProcess detiene el hijo y propaga errores del stream de entrada',async()=>{
+ const broken=new Readable({read(){setTimeout(()=>this.destroy(new Error('upstream stream failed')),20);}});
+ await assert.rejects(runProcess(process.execPath,['-e','process.stdin.resume()'],()=>{},5000,()=>{},broken),/upstream stream failed/);
+});
