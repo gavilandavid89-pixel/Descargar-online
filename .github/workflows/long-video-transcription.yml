@@ -140,8 +140,8 @@ jobs:
             any(.ticks[]; .type == "process_started" and .process == "ffprobe") and
             any(.ticks[]; .type == "process_started" and .process == "ffmpeg") and
             any(.ticks[]; .type == "whisper_inference_started") and
-            any(.ticks[]; .type == "process_started" and .process == "whisper") and
-            any(.ticks[]; .type == "process_finished" and .process == "whisper") and
+            any(.ticks[]; .type == "process_started" and .process == "whisper-cli") and
+            any(.ticks[]; .type == "process_finished" and .process == "whisper-cli") and
             any(.ticks[]; .type == "job_completed") and
             ([(.ticks[] | select(.type == "process_cpu_activity" and .process == "whisper"))] | length) >= 2
           ' /tmp/long-video-test/ticks-final.json
