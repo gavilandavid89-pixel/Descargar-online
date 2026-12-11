@@ -96,12 +96,14 @@ function createTranscriptionManager(options={}){
      binary:ytDlp,
      runProcess,
      onActivity:processActivity(job,'yt-dlp'),
-     timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000)
+     onTikTokActivity:processActivity(job,'tiktok-native'),
+     timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000),
+     tiktokTimeoutMs:Number(process.env.TRANSCRIPTION_TIKTOK_SUBTITLE_TIMEOUT_MS||30000)
     });
     if(subtitle){
      const transcript=path.join(job.directory,'transcript.txt');
      await fs.promises.writeFile(transcript,subtitle.text+'\n','utf8');
-     record(job,'subtitle_lookup_completed',{language:subtitle.language,kind:subtitle.kind,subtitleBytes:subtitle.bytes,transcriptCharacters:subtitle.text.length});
+     record(job,'subtitle_lookup_completed',{provider:subtitle.provider||'yt-dlp',language:subtitle.language,kind:subtitle.kind,subtitleBytes:subtitle.bytes,transcriptCharacters:subtitle.text.length});
      patch(job,{phase:'checking-transcript',progress:96,message:'Verificando los subtítulos',transcriptPath:transcript});
      record(job,'transcript_validation_started');
      const stat=await fs.promises.stat(transcript);
@@ -111,7 +113,7 @@ function createTranscriptionManager(options={}){
      if(job.inputPath)await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
      await fs.promises.rm(subtitleDirectory,{recursive:true,force:true}).catch(()=>{});
      patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada desde subtítulos',currentProcess:null,transcriptPath:transcript});
-     record(job,'job_completed',{source:'subtitles',language:subtitle.language,kind:subtitle.kind});
+     record(job,'job_completed',{source:'subtitles',provider:subtitle.provider||'yt-dlp',language:subtitle.language,kind:subtitle.kind});
      return;
     }
     await fs.promises.rm(subtitleDirectory,{recursive:true,force:true}).catch(()=>{});
