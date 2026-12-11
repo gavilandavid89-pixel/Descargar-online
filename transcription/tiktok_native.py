@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
-from tiktok_transcript.tiktok import TikTokError, extract_caption_url, fetch_video_item, fetch_vtt
+from tiktok_transcript.tiktok import TikTokError, extract_caption_url, extract_metadata, fetch_video_item, fetch_vtt
 from tiktok_transcript.vtt import vtt_to_text
 
 def main() -> int:
