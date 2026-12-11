@@ -152,7 +152,7 @@ function createTranscriptionManager(options={}){
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
    const whisperStartedAt=process.hrtime.bigint();
-   record(job,'whisper_inference_started',{process:'whisper',threads,decodeMode:'greedy',beamSize:1,bestOf:1,timestamps:false});
+   record(job,'whisper_inference_started',{process:'whisper',threads,cpuVariant:process.env.WHISPER_CPU_VARIANT||'unknown',decodeMode:'greedy',beamSize:1,bestOf:1,timestamps:false});
    let lastWhisperPercent=-1;
    // Render ejecuta en CPU: desactivar GPU y flash-attention evita seleccionar
    // backends que no existen en el contenedor y hace explícito el modo compatible.
