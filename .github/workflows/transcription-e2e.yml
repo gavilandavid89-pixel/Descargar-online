@@ -82,6 +82,16 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
+      - name: Verify the creator profile API returns TikTok-native profile statistics
+        run: |
+          curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            -d '{"url":"https://www.tiktok.com/@tiktok","limit":1}' \
+            http://127.0.0.1:3000/api/creator/feed \
+            -o /tmp/transcription-e2e/creator-profile.json
+          jq -e '.creator.platform == "tiktok" and (.creator.subscribers // 0) > 0 and (.creator.likes // 0) > 0 and (.creator.videos // 0) > 0 and (.entries | length) > 0' /tmp/transcription-e2e/creator-profile.json
+          jq -r '"Creator API: " + .creator.title + "; followers=" + (.creator.subscribers|tostring) + "; likes=" + (.creator.likes|tostring) + "; videos=" + (.creator.videos|tostring)'
+
       - name: Create an MP4 fixture containing the speech sample
         run: |
           ffmpeg -hide_banner -loglevel error -y \
