@@ -1642,6 +1642,7 @@ app.get('/api/download-status/:jobId', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
         status: job.status,
+        kind: job.kind || 'video',
         phase: job.phase,
         percent: Number(job.percent || 0),
         message: job.message || '',
@@ -2902,14 +2903,14 @@ app.post('/api/download-audio', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de procesamiento de audio.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de procesamiento de audio.' });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
         slot = await acquireDownloadSlot();
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { status: 'active', phase: 'analizando audio', percent: 5, message: 'Preparando el audio para MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'analizando audio', percent: 5, message: 'Preparando el audio para MP3.' });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -2934,7 +2935,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { status: 'active', phase: 'convirtiendo a MP3', percent: 55, message: 'Convirtiendo el audio a MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'convirtiendo a MP3', percent: 55, message: 'Convirtiendo el audio a MP3.' });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
@@ -2943,9 +2944,16 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Type','audio/mpeg');
         res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
-        updateDownloadJob(jobId,{status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
-        await pipelineAsync(fs.createReadStream(outputPath),res);
-        updateDownloadJob(jobId,{status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
+        updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
+        let bytesSent = 0;
+        const audioReadStream = fs.createReadStream(outputPath);
+        audioReadStream.on('data', chunk => {
+            bytesSent += chunk.length;
+            const transferPercent = stat.size > 0 ? Math.min(99, 95 + Math.floor((bytesSent / stat.size) * 4)) : 95;
+            updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:transferPercent,bytesSent,totalBytes:stat.size,message:'Enviando MP3 al dispositivo (' + Math.round(bytesSent / 1024) + ' KB).'});
+        });
+        await pipelineAsync(audioReadStream,res);
+        updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
@@ -2984,7 +2992,7 @@ app.post('/api/download-best', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de descarga.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de descarga.' });
     const requestStartedAt = Date.now();
     let clientDisconnected = false;
     const downloadAbortController = new AbortController();
@@ -3007,7 +3015,7 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: 'error', phase: 'error', message: safeMessage });
         return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
-    updateDownloadJob(jobId, { status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y las calidades disponibles.' });
+    updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y las calidades disponibles.' });
     console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
     let tempDir;
     const id = crypto.randomBytes(8).toString('hex');
