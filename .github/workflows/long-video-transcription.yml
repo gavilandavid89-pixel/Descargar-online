@@ -8,6 +8,13 @@ on:
       - 'transcription/**'
       - 'server.js'
       - 'Dockerfile'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/long-video-transcription.yml'
+      - 'transcription/**'
+      - 'server.js'
+      - 'Dockerfile'
   workflow_dispatch:
     inputs:
       youtube_url:
