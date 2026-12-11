@@ -337,6 +337,24 @@ test('la normalización de pistas de audio conserva únicamente metadatos técni
 });
 
 
+test('solo el trabajo de transcripción activo puede actualizar el estado visible', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = html.indexOf('function pollTranscription(jobId, runToken) {');
+    const end = html.indexOf("document.getElementById('startTranscriptionButton')", start);
+    const poll = html.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.ok(poll.includes('const isCurrentRun = () => runToken === transcriptionRunToken && jobId === transcriptionJobId'));
+    assert.ok(poll.split('if (!isCurrentRun()) return;').length - 1 >= 2,
+        'debe descartar respuestas viejas antes y después de consultar el servidor');
+    assert.ok(poll.includes('if (isCurrentRun()) transcriptionPollTimer = setTimeout(check, 2000);'));
+    const startHandler = html.slice(end, html.indexOf("transcriptionDownload?.addEventListener", end));
+    assert.ok(startHandler.includes('const runToken = ++transcriptionRunToken'));
+    assert.ok(startHandler.includes("transcriptionJobId = ''"));
+    assert.ok(startHandler.includes('if (runToken !== transcriptionRunToken) return'));
+    assert.ok(!html.includes('Whisper recibirá esta pista directamente. FFmpeg preparará el audio internamente'));
+    assert.ok(!html.includes('No se convierte previamente a MP3'));
+});
+
 test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al iniciar la descarga', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
