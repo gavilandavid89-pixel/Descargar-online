@@ -45,7 +45,13 @@ def main() -> int:
         item = fetch_video_item(source_url)
         if metadata_mode:
             result = extract_metadata(item)
-            # Keep the output contract stable and avoid returning download URLs.
+            author = item.get("author") or {}
+            result["author"]["avatar_url"] = (
+                author.get("avatarLarger")
+                or author.get("avatarMedium")
+                or author.get("avatarThumb")
+            )
+            # Do not expose signed media download URLs in profile metadata.
             result.get("video", {}).pop("download_url", None)
         else:
             result = {"transcript": None, "transcript_lang": None}
