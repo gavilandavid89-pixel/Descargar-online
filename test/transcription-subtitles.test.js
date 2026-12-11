@@ -72,3 +72,51 @@ test('rechaza URLs no web o con credenciales antes de invocar yt-dlp', async () 
     assert.equal(result, null);
     assert.equal(invoked, false);
 });
+
+test('el manager entrega subtítulos directamente sin cargar Whisper ni convertir audio', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'subtitle-manager-'));
+    const uploads = await fs.mkdtemp(path.join(os.tmpdir(), 'subtitle-upload-'));
+    const source = path.join(uploads, 'source.upload');
+    const fakeYtDlp = path.join(root, 'fake-yt-dlp');
+    try {
+        await fs.writeFile(source, 'placeholder media');
+        const fakeScript = [
+            '#!/usr/bin/env node',
+            "const fs = require('node:fs');",
+            'const args = process.argv.slice(2);',
+            "const output = args[args.indexOf('--output') + 1];",
+            "const target = output.replace('%(language)s', 'es').replace('%(ext)s', 'vtt');",
+            "fs.writeFileSync(target, 'WEBVTT\\\\n\\\\n00:00:01.000 --> 00:00:02.000\\\\nTexto recuperado desde subtítulos');"
+        ].join('\n');
+        await fs.writeFile(fakeYtDlp, fakeScript);
+        await fs.chmod(fakeYtDlp, 0o755);
+        const { createTranscriptionManager } = require('../transcription/manager');
+        const manager = createTranscriptionManager({
+            root: path.join(root, 'jobs'), ytDlp: fakeYtDlp,
+            model: path.join(root, 'missing-whisper-model'),
+            ffmpeg: path.join(root, 'missing-ffmpeg'),
+            ffprobe: path.join(root, 'missing-ffprobe')
+        });
+        const job = await manager.enqueue({
+            path: source, size: 16, originalname: 'clip.mp4',
+            subtitleSourceUrl: 'https://vimeo.com/123456789'
+        });
+        let current = job;
+        for (let attempt = 0; attempt < 50; attempt++) {
+            current = manager.get(job.id);
+            if (current.status === 'completed' || current.status === 'failed') break;
+            await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        assert.equal(current.status, 'completed');
+        const file = manager.getDownload(job.id);
+        assert.ok(file);
+        assert.match(await fs.readFile(file.path, 'utf8'), /Texto recuperado desde subtítulos/);
+        const history = await manager.getTicks(job.id);
+        assert.ok(history.ticks.some(tick => tick.type === 'subtitle_lookup_completed'));
+        assert.ok(!history.ticks.some(tick => tick.type === 'whisper_inference_started'));
+        assert.ok(!history.ticks.some(tick => tick.type === 'audio_conversion_started'));
+    } finally {
+        await fs.rm(root, { recursive: true, force: true });
+        await fs.rm(uploads, { recursive: true, force: true });
+    }
+});
