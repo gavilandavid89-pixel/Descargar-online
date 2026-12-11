@@ -1,6 +1,9 @@
 'use strict';
 const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer'),rateLimit=require('express-rate-limit');
 const {createTranscriptionManager,MAX_FILE_BYTES}=require('./manager');
+function isAllowedRemoteAudioUrl(value){
+ try{const parsed=new URL(value);const host=parsed.hostname.toLowerCase().replace(/\.$/,'');return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&['gendownload.com','dl.gendownload.com'].includes(host)&&parsed.pathname==='/api/stream'&&Boolean(parsed.searchParams.get('t'))&&/^\d+$/.test(parsed.searchParams.get('i')||'');}catch{return false;}
+}
 function createTranscriptionRouter(options={}){
  const router=express.Router(),uploadRoot=options.uploadRoot||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
  const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de nuevas transcripciones. Inténtalo más tarde.'}});
@@ -66,4 +69,4 @@ function createTranscriptionRouter(options={}){
  router.use((error,_req,res,_next)=>{console.error('[transcription-router]',error);if(!res.headersSent)return res.status(400).json({error:'No se pudo procesar la solicitud.'});});
  return router;
 }
-module.exports={createTranscriptionRouter};
+module.exports={createTranscriptionRouter,isAllowedRemoteAudioUrl};
