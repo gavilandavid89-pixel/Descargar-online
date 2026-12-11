@@ -661,8 +661,8 @@
         function deduplicateAudioChoices(formats) {
             const seen = new Set();
             return (Array.isArray(formats) ? formats : []).filter(format => {
-                const fields = [format.audioCodec || '', Number(format.bitrateKbps) || '', Number(format.sampleRateHz) || '', Number(format.bitDepth) || '', Number(format.channels) || '', Number(format.filesize) || '', String(format.ext || '').toLowerCase()];
-                if (!fields.slice(0, 6).some(value => value !== '')) return true;
+                const fields = [String(format.ext || '').toLowerCase(), format.audioCodec || '', Number(format.bitrateKbps) || '', Number(format.sampleRateHz) || '', Number(format.bitDepth) || '', Number(format.channels) || ''];
+                if (!fields.slice(1).some(value => value !== '')) return true;
                 const key = fields.join('|');
                 if (seen.has(key)) return false;
                 seen.add(key);
