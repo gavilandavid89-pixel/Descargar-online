@@ -68,7 +68,8 @@ test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper
     const manager = await fs.readFile(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
     const router = await fs.readFile(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
     const ticks = await fs.readFile(path.join(__dirname, '..', 'transcription', 'ticks.js'), 'utf8');
-    assert.match(manager, /probeDuration\(job\.inputPath,processActivity\(job,'ffprobe'\)\)/);
+    assert.match(manager, /const inputSource=job\.inputUrl\|\|job\.inputPath/);
+    assert.match(manager, /probeDuration\(inputSource,processActivity\(job,'ffprobe'\)\)/);
     assert.match(manager, /processActivity\(job,'ffmpeg'\)/);
     assert.match(manager, /processActivity\(job,'whisper'\)/);
     assert.match(manager, /engine_progress/);
