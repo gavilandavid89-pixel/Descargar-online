@@ -2903,14 +2903,15 @@ app.post('/api/download-audio', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de procesamiento de audio.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10 });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
         slot = await acquireDownloadSlot();
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'analizando audio', percent: 0, message: 'Preparando el audio para MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo video', percent: 45 });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -2935,7 +2936,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'convirtiendo a MP3', percent: 0, message: 'Convirtiendo el audio a MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando video', percent: 85 });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
@@ -2944,22 +2945,8 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Type','audio/mpeg');
         res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
-        updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:0,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
-        let bytesSent = 0;
-        const audioProgressStream = new Transform({
-            transform(chunk, encoding, callback) {
-                bytesSent += chunk.length;
-                const transferPercent = stat.size > 0 ? Math.min(99, Math.floor(bytesSent * 100 / stat.size)) : 0;
-                updateDownloadJob(jobId,{
-                    kind:'audio',status:'active',phase:'enviando MP3',
-                    percent:transferPercent,bytesSent,totalBytes:stat.size,
-                    message:'Enviando el MP3 al dispositivo.'
-                });
-                callback(null, chunk);
-            }
-        });
-        await pipelineAsync(fs.createReadStream(outputPath),audioProgressStream,res);
-        updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
+        updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'descarga iniciada',percent:100,message:'La descarga de audio ya se inició en el navegador.'});
+        await pipelineAsync(fs.createReadStream(outputPath),res);
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
@@ -2998,7 +2985,7 @@ app.post('/api/download-best', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de descarga.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'conectando al servidor', percent: 10 });
     const requestStartedAt = Date.now();
     let clientDisconnected = false;
     const downloadAbortController = new AbortController();
@@ -3021,7 +3008,7 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: 'error', phase: 'error', message: safeMessage });
         return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
-    updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y las calidades disponibles.' });
+    updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'esperando proveedor', percent: 25 });
     console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
     let tempDir;
     const id = crypto.randomBytes(8).toString('hex');
@@ -3128,9 +3115,9 @@ app.post('/api/download-best', async (req, res) => {
             return;
         }
 
-        updateDownloadJob(jobId, { status: 'active', phase: 'descargando desde la plataforma', percent: 0, message: 'La plataforma está enviando el archivo al servidor.' });
+        updateDownloadJob(jobId, { status: 'active', phase: 'obteniendo video', percent: 65 });
         const downloadResult = await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
-        updateDownloadJob(jobId, { status: 'active', phase: 'validando archivo original', percent: 0, message: 'Comprobando las pistas sin modificar el contenido.' });
+        updateDownloadJob(jobId, { status: 'active', phase: 'preparando video', percent: 85 });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
         const mediaExtensions = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.m4a', '.mp3', '.aac', '.opus', '.ogg', '.ts']);
@@ -3189,25 +3176,11 @@ app.post('/api/download-best', async (req, res) => {
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');
-        updateDownloadJob(jobId, { status: 'active', phase: 'enviando al dispositivo', percent: 0, bytesSent: 0, totalBytes: stat.size, message: 'Descargando el archivo en tu dispositivo.' });
+        updateDownloadJob(jobId, { status: 'completed', phase: 'descarga iniciada', percent: 100, message: 'La descarga ya se inició en el navegador.' });
 
         const deliveredAverageRateBps = Number(finalProbe.duration) > 0 ? Math.round((stat.size * 8) / Number(finalProbe.duration)) : 0;
         console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: videoFile.videoCodec, audioCodec: videoFile.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), deliveredAverageRateBps, durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
-        let bytesSent = 0;
-        const progressStream = new Transform({
-            transform(chunk, encoding, callback) {
-                bytesSent += chunk.length;
-                updateDownloadJob(jobId, {
-                    status: 'active', phase: 'enviando al dispositivo',
-                    percent: stat.size ? Math.min(99, Math.floor(bytesSent * 100 / stat.size)) : 0,
-                    bytesSent, totalBytes: stat.size,
-                    message: 'Descargando el archivo en tu dispositivo.'
-                });
-                callback(null, chunk);
-            }
-        });
-        await pipelineAsync(fs.createReadStream(finalPath), progressStream, res);
-        updateDownloadJob(jobId, { status: 'completed', phase: 'completado', percent: 100, bytesSent: stat.size, totalBytes: stat.size, message: 'El archivo se envió al navegador. Comprueba la carpeta Descargas.' });
+        await pipelineAsync(fs.createReadStream(finalPath), res);
         console.log('[download delivered]', JSON.stringify({ platform, requestedHeight: height, actualWidth: finalProbe.width, actualHeight: finalProbe.height, bytes: stat.size, elapsedMs: Date.now() - requestStartedAt, clientDisconnected }));
     } catch (error) {
         // Detalle completo solo en el servidor. El usuario recibe un mensaje
