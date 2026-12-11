@@ -68,7 +68,7 @@ test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper
     const manager = await fs.readFile(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
     const router = await fs.readFile(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
     const ticks = await fs.readFile(path.join(__dirname, '..', 'transcription', 'ticks.js'), 'utf8');
-    assert.match(manager, /const remoteSource=job\.remoteStreamFactory\?await job\.remoteStreamFactory\(\):null/);
+    assert.match(manager, /const remoteSource=job\.remoteStreamFactory\?await job\.remoteStreamFactory\(details=>record\(job,'remote_audio_stream_retry',details\)\):null/);
     assert.match(manager, /probeDuration\(inputSource,processActivity\(job,'ffprobe'\)\)/);
     assert.match(manager, /remoteSource\?\.stream\|\|null/);
     assert.match(manager, /processActivity\(job,'ffmpeg'\)/);
