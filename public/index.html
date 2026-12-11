@@ -106,7 +106,17 @@
             border-color:#000 !important;
             box-shadow:inset 0 0 0 1px rgba(255,255,255,.12), 0 2px 8px rgba(0,0,0,.24) !important;
         }
-        body > main input { border-color:rgba(214,182,106,.55) !important; box-shadow:none !important; }
+        /* El campo URL se separa visualmente del marco dorado exterior.
+           El dorado queda reservado para el foco, no para competir con el botón. */
+        body > main #videoUrl {
+            border:1px solid #555b63 !important;
+            background-color:#111317 !important;
+            box-shadow:inset 0 1px 3px rgba(0,0,0,.45) !important;
+        }
+        body > main #videoUrl:focus {
+            border-color:var(--metal-gold-bright) !important;
+            box-shadow:0 0 0 2px rgba(214,182,106,.16) !important;
+        }
         body > main #downloadProgress { border-color:rgba(255,255,255,.12) !important; box-shadow:none !important; }
         body > main #thumbImg { box-shadow:none !important; }
         body > main #formatsList > div { border-color:rgba(214,182,106,.28) !important; box-shadow:none !important; }
