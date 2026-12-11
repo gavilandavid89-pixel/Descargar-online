@@ -183,9 +183,15 @@
                 <!-- Miniatura -->
                 <div class="w-full md:w-5/12 flex-shrink-0">
                     <img id="thumbImg" src="" alt="Miniatura del contenido" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
-                    <div id="downloadProgress" class="hidden mt-3 rounded-xl border border-white/10 bg-transparent px-3 py-3" role="status" aria-live="polite">
-                        <p id="downloadStatusText" class="text-sm font-semibold text-slate-100">Preparando video</p>
-                        <p id="downloadStatusHint" class="mt-1 text-xs text-slate-400">La descarga comenzará cuando el archivo esté listo.</p>
+                    <div id="downloadProgress" class="hidden mt-3 rounded-xl border border-white/10 bg-slate-900/70 px-3 py-3" role="status" aria-live="polite">
+                        <div class="flex items-center justify-between gap-3">
+                            <p id="downloadStatusText" class="text-sm font-semibold text-slate-100">Preparando descarga</p>
+                            <span id="downloadProgressPercent" class="shrink-0 text-xs font-semibold tabular-nums text-amber-200">0%</span>
+                        </div>
+                        <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-700/80" role="progressbar" aria-label="Progreso de preparación y descarga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                            <div id="downloadProgressBar" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-400 to-amber-200 transition-[width] duration-300 ease-out"></div>
+                        </div>
+                        <p id="downloadStatusHint" class="mt-2 text-xs text-slate-400">La descarga comenzará cuando el archivo esté listo.</p>
                     </div>
                 </div>
 
@@ -234,9 +240,8 @@
                     </div>
                 </div>
 
-            </div>
-
             <div id="mediaActionRow" class="mt-6 pt-5 border-t border-slate-700">
+                <h4 class="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">Herramientas del contenido</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div id="audioActionWrap" class="relative w-full" hidden>
                         <button id="downloadAudioButton" type="button" class="w-full min-h-[58px] rounded-xl border border-amber-300/50 bg-slate-900 px-3 py-3 text-sm font-semibold leading-tight text-amber-100 transition hover:bg-slate-700/80 flex items-center justify-center gap-2 text-center" aria-haspopup="true" aria-expanded="false">
@@ -252,6 +257,8 @@
                     </div>
                 </div>
             </div>
+                    </div>
+                </div>
 
             <!-- Sección de Comentarios Destacados -->
             <div id="commentsSection" class="mt-6 pt-6 border-t border-slate-700 hidden">
@@ -913,12 +920,41 @@
             const container = document.getElementById('downloadProgress');
             const status = document.getElementById('downloadStatusText');
             const hint = document.getElementById('downloadStatusHint');
-            if (data.status === 'error' || data.status === 'cancelled') {
-                status.textContent = 'No se pudo preparar el video';
-                hint.textContent = data.message || 'Vuelve a analizar el enlace e inténtalo de nuevo.';
-            } else {
-                status.textContent = 'Preparando video';
-                hint.textContent = 'La descarga comenzará cuando el archivo esté listo.';
+            const bar = document.getElementById('downloadProgressBar');
+            const percentLabel = document.getElementById('downloadProgressPercent');
+            const progressbar = bar?.parentElement;
+            const percent = Math.max(0, Math.min(100, Number(data.percent) || 0));
+            const isAudio = data.kind === 'audio' || /audio|MP3/i.test(String(data.phase || ''));
+            const failed = data.status === 'error' || data.status === 'cancelled';
+            const completed = data.status === 'completed';
+            const phaseLabels = isAudio ? {
+                'en cola': 'En espera para procesar audio',
+                'analizando audio': 'Preparando pista de audio',
+                'convirtiendo a MP3': 'Convirtiendo a MP3',
+                'enviando MP3': 'Enviando MP3 al dispositivo',
+                'completado': 'MP3 listo',
+                'error': 'No se pudo preparar el MP3'
+            } : {
+                'en cola': 'En espera',
+                'analizando': 'Analizando el enlace',
+                'uniendo pistas sin recodificar': 'Uniendo pistas originales',
+                'completado': 'Descarga lista',
+                'error': 'No se pudo preparar la descarga'
+            };
+            status.textContent = failed ? (isAudio ? 'No se pudo preparar el MP3' : 'No se pudo preparar la descarga')
+                : completed ? (isAudio ? 'MP3 listo' : 'Descarga lista')
+                : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
+            hint.textContent = data.message || (failed ? 'Vuelve a intentarlo.' : completed ? 'El archivo se envió correctamente.' : 'Estamos preparando el archivo.');
+            if (bar) bar.style.width = percent + '%';
+            if (percentLabel) percentLabel.textContent = Math.round(percent) + '%';
+            if (progressbar) progressbar.setAttribute('aria-valuenow', String(Math.round(percent)));
+            if (bar) {
+                bar.classList.remove('bg-red-500');
+                bar.classList.add('bg-gradient-to-r', 'from-amber-400', 'to-amber-200');
+                if (failed) {
+                    bar.classList.remove('bg-gradient-to-r', 'from-amber-400', 'to-amber-200');
+                    bar.classList.add('bg-red-500');
+                }
             }
             container.classList.remove('hidden');
         }
@@ -977,9 +1013,7 @@
                 const input = document.createElement('input');
                 input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input);
             }
-            document.getElementById('downloadStatusText').textContent = 'Preparando MP3';
-            document.getElementById('downloadStatusHint').textContent = 'El audio se convertirá a MP3 y se enviará al dispositivo.';
-            document.getElementById('downloadProgress').classList.remove('hidden');
+            mostrarProgresoDescarga({ kind: 'audio', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando para preparar el audio seleccionado.' });
             document.body.appendChild(form); form.submit(); form.remove();
             iniciarSeguimientoDescarga(jobId);
         }
@@ -1019,9 +1053,7 @@
                 form.appendChild(input);
             }
 
-            document.getElementById('downloadStatusText').textContent = 'Preparando video';
-            document.getElementById('downloadStatusHint').textContent = 'La descarga comenzará cuando el archivo esté listo.';
-            document.getElementById('downloadProgress').classList.remove('hidden');
+            mostrarProgresoDescarga({ kind: 'video', status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y preparando el vídeo.' });
             document.body.appendChild(form);
             form.submit();
             form.remove();
