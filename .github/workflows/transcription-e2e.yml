@@ -45,7 +45,7 @@ jobs:
 
       - name: Start application container
         run: |
-          docker run -d --name transcription-e2e -p 3000:3000 \
+          docker run -d --name transcription-e2e --memory=512m --memory-swap=512m --cpus=1 -p 3000:3000 \
             -e WHISPER_THREADS=1 \
             mediagrab-transcription-e2e
           for attempt in $(seq 1 60); do
