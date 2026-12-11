@@ -10,7 +10,7 @@ function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000){
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeoutMs);timer.unref?.();
   child.stderr.on('data',chunk=>{const value=chunk.toString();stderr=(stderr+value).slice(-12000);onOutput(value);});
   child.once('error',error=>{if(settled)return;settled=true;clearTimeout(timer);reject(error);});
-  child.once('close',code=>{if(settled)return;settled=true;clearTimeout(timer);code===0?resolve({stderr}):reject(new Error('Proceso multimedia finalizado con código '+code+': '+stderr.slice(-2500)));});
+  child.once('close',(code,signal)=>{if(settled)return;settled=true;clearTimeout(timer);code===0?resolve({stderr}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));});
  });
 }
 function createTranscriptionManager(options={}){
@@ -19,7 +19,7 @@ function createTranscriptionManager(options={}){
  const ffprobe=options.ffprobe||process.env.FFPROBE_BINARY||'ffprobe';
  const whisper=options.whisper||process.env.WHISPER_CPP_BINARY||'whisper-cli';
  const model=options.model||process.env.WHISPER_MODEL_PATH||'';
- const threads=Math.max(1,Math.min(4,Number.parseInt(process.env.WHISPER_THREADS||'2',10)||2));
+ const threads=Math.max(1,Math.min(4,Number.parseInt(process.env.WHISPER_THREADS||'1',10)||2));
  const jobs=new Map(),queue=[];let active=0;
  function patch(job,values){Object.assign(job,values,{updatedAt:Date.now()});}
  function cleanupExpired(){
