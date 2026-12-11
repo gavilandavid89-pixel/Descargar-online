@@ -64,7 +64,7 @@ function createTranscriptionManager(options={}){
   };
  }
  async function probeDuration(file,onActivity){
-  const result=await runProcess(ffprobe,['-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',file],()=>{},12*60*60*1000,onActivity);
+  const result=await runProcess(ffprobe,['-v','error','-rw_timeout','30000000','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',file],()=>{},12*60*60*1000,onActivity);
   const duration=Number(result.stdout.trim());
   if(!Number.isFinite(duration)||duration<=0)throw new Error('El archivo no contiene una pista multimedia válida.');
   if(duration>MAX_DURATION_SECONDS)throw new Error('El archivo supera la duración máxima permitida.');
@@ -79,13 +79,15 @@ function createTranscriptionManager(options={}){
    if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
    record(job,'model_validation_completed',{modelBytes:modelStat.size});
    record(job,'media_probe_started',{process:'ffprobe'});
-   const duration=await probeDuration(job.inputPath,processActivity(job,'ffprobe'));
+   const inputSource=job.inputUrl||job.inputPath;
+   if(job.inputUrl)record(job,'remote_audio_stream_selected',{sourceHost:new URL(job.inputUrl).hostname});
+   const duration=await probeDuration(inputSource,processActivity(job,'ffprobe'));
    record(job,'media_probe_completed',{durationSeconds:duration});
    const audio=path.join(job.directory,'audio.wav');
    patch(job,{phase:'extracting-audio',progress:2,message:'Preparando el audio'});
    record(job,'audio_conversion_started',{process:'ffmpeg',target:'wav-mono-16000'});
    let lastAudioSeconds=-1;
-   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',job.inputPath,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
+   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-rw_timeout','30000000','-i',inputSource,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
     const m=/out_time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
     if(m){
      const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);
@@ -122,7 +124,7 @@ function createTranscriptionManager(options={}){
    if(!stat.size)throw new Error('El motor no generó una transcripción con contenido.');
    record(job,'transcript_validation_completed',{transcriptBytes:stat.size});
    patch(job,{phase:'generating-download',progress:98,message:'Preparando el archivo de texto',transcriptPath:transcript});
-   await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
+   if(job.inputPath)await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
    await fs.promises.rm(audio,{force:true}).catch(()=>{});
    patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada',currentProcess:null});
    record(job,'job_completed');
@@ -145,12 +147,13 @@ function createTranscriptionManager(options={}){
  }
  async function enqueue(file){
   cleanupExpired();
-  if(!file||!file.path||file.size>MAX_FILE_BYTES)throw new Error('Archivo no válido o demasiado grande.');
+  const hasLocalPath=Boolean(file?.path),hasRemoteUrl=Boolean(file?.url);
+  if(!file||hasLocalPath===hasRemoteUrl||Number(file.size||0)>MAX_FILE_BYTES)throw new Error('Archivo o pista de audio no válida o demasiado grande.');
   if(queue.length+active>=MAX_PENDING)throw new Error('La cola de transcripciones está ocupada.');
-  const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=path.join(directory,'input.upload');
+  const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
-  await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,transcriptPath:'',filename:path.basename(file.originalname||'archivo').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
+  const now=Date.now(),job={id,directory,inputPath,inputUrl:hasRemoteUrl?file.url:null,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
   job.tickRecorder=createTickRecorder(root,job);
   jobs.set(id,job);queue.push(job);
   record(job,'job_queued',{queuePosition:queue.length});
