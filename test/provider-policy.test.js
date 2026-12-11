@@ -245,3 +245,20 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
     assert.match(key, /seenFormatVariants\.add\(key\)/);
     assert.doesNotMatch(key, /f\.formatId/, 'formatId no debe impedir colapsar duplicados exactos');
 });
+
+test('GenDownload de YouTube dispone de hasta 60 segundos por defecto', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
+    assert.match(source, /Math\.max\(4000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
+});
+
+test('el acceso a transcripción es independiente de la tarjeta de resultados y precede al título de la guía', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const resultEnd = ui.indexOf('<!-- Guía de uso: separada del descargador');
+    const button = ui.indexOf('id="openTranscriptionButton"');
+    const guide = ui.indexOf('<section id="howToUse"');
+    const guideTitle = ui.indexOf('Cómo usar MediaGrab Pro', guide);
+    assert.ok(resultEnd >= 0 && button > resultEnd, 'el botón debe estar fuera de la tarjeta de resultados');
+    assert.ok(button < guideTitle && button > guide, 'el botón debe aparecer encima del título de la guía');
+    assert.doesNotMatch(ui.slice(guide, guideTitle), /classList\.toggle\('hidden', isImage\)/, 'la transcripción debe estar disponible sin analizar un enlace');
+});
