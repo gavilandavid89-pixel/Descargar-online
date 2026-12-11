@@ -477,6 +477,12 @@
             submitLabel.textContent = 'Analizando...';
 
             currentUrl = urlInput;
+            const audioButton = document.getElementById('downloadAudioButton');
+            const audioMenu = document.getElementById('audioFormatsMenu');
+            audioButton?.classList.add('hidden');
+            audioButton?.setAttribute('aria-expanded', 'false');
+            audioMenu?.classList.add('hidden');
+            audioMenu?.replaceChildren();
             document.getElementById('loading').classList.remove('hidden');
             document.getElementById('resultContainer').classList.add('hidden');
             document.getElementById('errorMessage').classList.add('hidden');
