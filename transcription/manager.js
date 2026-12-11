@@ -134,6 +134,8 @@ function createTranscriptionManager(options={}){
    patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.',currentProcess:null});
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
   }finally{
+   // Las URLs firmadas son temporales: no conservarlas en memoria después del trabajo.
+   job.inputUrl=null;
    try{await job.tickRecorder.flush();}
    catch(error){
     patch(job,{tickPersistenceError:true});
