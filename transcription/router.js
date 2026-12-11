@@ -32,7 +32,8 @@ function createTranscriptionRouter(options={}){
    if(source.url&&!isAllowedRemoteAudioUrl(source.url))throw new Error('El enlace de audio remoto no pertenece al proveedor permitido.');
    const stat=source.path?await fs.promises.stat(source.path):null;
    if(source.url&&typeof source.openStream!=='function')throw new Error('No se pudo preparar el flujo remoto de audio.');
-    const job=await manager.enqueue(source.url?{openStream:source.openStream,size:Number(source.size||0),durationSeconds:Number(source.durationSeconds||0),originalname:source.filename||'audio'}:{path:source.path,size:stat.size,originalname:source.filename||'audio'});
+    const subtitleSourceUrl=typeof source.subtitleSourceUrl==='string'&&source.subtitleSourceUrl.length<=2048?source.subtitleSourceUrl:null;
+    const job=await manager.enqueue(source.url?{openStream:source.openStream,size:Number(source.size||0),durationSeconds:Number(source.durationSeconds||0),subtitleSourceUrl,originalname:source.filename||'audio'}:{path:source.path,size:stat.size,subtitleSourceUrl,originalname:source.filename||'audio'});
    if(source.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
    res.setHeader('Cache-Control','no-store');return res.status(202).json(job);
   }catch(error){
