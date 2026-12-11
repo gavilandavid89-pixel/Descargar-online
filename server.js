@@ -2399,13 +2399,13 @@ function toPublicFormat(format, _duration, sourceUrl) {
         rateScope = 'unknown';
         rateApproximate = true;
     }
-    const {
-        formatId: internalFormatId,
-        bitrateKbps, videoBitrateKbps, totalBitrateKbps, audioBitrateKbps,
-        estimatedBitrateKbps, reportedBitrateKbps, filesizeExact, filesizeApprox, sizeVerified,
-        provider, providerName, providerId, providerIndex, extractionProvider,
-        ...publicFormat
-    } = format;
+    const publicFormat = { ...format };
+    const internalFormatId = String(publicFormat.formatId || '');
+    for (const key of [
+        'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
+        'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact', 'filesizeApprox',
+        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
+    ]) delete publicFormat[key];
     const now = Date.now();
     for (const [token, entry] of publicFormatTokens) {
         if (entry.expiresAt <= now) publicFormatTokens.delete(token);
