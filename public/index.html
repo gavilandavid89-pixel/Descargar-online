@@ -1161,7 +1161,7 @@
                     transcriptionError.classList.remove('hidden');
                     startButton.textContent = 'Reintentar';
                 } finally {
-                    startButton.disabled = false;
+                    if (runToken === transcriptionRunToken) startButton.disabled = false;
                 }
                 return;
             }
