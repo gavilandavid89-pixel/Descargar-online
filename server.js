@@ -2910,7 +2910,7 @@ app.post('/api/download-audio', async (req, res) => {
     try {
         slot = await acquireDownloadSlot();
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'analizando audio', percent: 5, message: 'Preparando el audio para MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'analizando audio', percent: 0, message: 'Preparando el audio para MP3.' });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -2935,7 +2935,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'convirtiendo a MP3', percent: 55, message: 'Convirtiendo el audio a MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'convirtiendo a MP3', percent: 0, message: 'Convirtiendo el audio a MP3.' });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
@@ -2944,15 +2944,21 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Type','audio/mpeg');
         res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
-        updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
+        updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:0,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
         let bytesSent = 0;
-        const audioReadStream = fs.createReadStream(outputPath);
-        audioReadStream.on('data', chunk => {
-            bytesSent += chunk.length;
-            const transferPercent = stat.size > 0 ? Math.min(99, 95 + Math.floor((bytesSent / stat.size) * 4)) : 95;
-            updateDownloadJob(jobId,{kind:'audio',status:'active',phase:'enviando MP3',percent:transferPercent,bytesSent,totalBytes:stat.size,message:'Enviando MP3 al dispositivo (' + Math.round(bytesSent / 1024) + ' KB).'});
+        const audioProgressStream = new Transform({
+            transform(chunk, encoding, callback) {
+                bytesSent += chunk.length;
+                const transferPercent = stat.size > 0 ? Math.min(99, Math.floor(bytesSent * 100 / stat.size)) : 0;
+                updateDownloadJob(jobId,{
+                    kind:'audio',status:'active',phase:'enviando MP3',
+                    percent:transferPercent,bytesSent,totalBytes:stat.size,
+                    message:'Enviando el MP3 al dispositivo.'
+                });
+                callback(null, chunk);
+            }
         });
-        await pipelineAsync(audioReadStream,res);
+        await pipelineAsync(fs.createReadStream(outputPath),audioProgressStream,res);
         updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
