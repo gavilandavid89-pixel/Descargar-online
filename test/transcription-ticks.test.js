@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { createTickRecorder, monitorChildProcess } = require('../transcription/ticks');
+const { createTickRecorder, monitorChildProcess, readProcessCounters } = require('../transcription/ticks');
 
 test('los ticks se guardan en JSONL con secuencia y diferencias temporales', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-ticks-'));
@@ -33,24 +33,35 @@ test('los ticks se guardan en JSONL con secuencia y diferencias temporales', asy
     }
 });
 
-test('el monitor detecta consumo real de CPU del proceso, no solo que siga vivo', async () => {
+test('el monitor detecta consumo real de CPU e informa el intervalo medido', async () => {
     const child = spawn(process.execPath, [
         '-e',
-        'const until = Date.now() + 450; while (Date.now() < until) { Math.sqrt(Math.random()); }'
+        'const until = Date.now() + 550; while (Date.now() < until) { Math.sqrt(Math.random()); }'
     ], { stdio: 'ignore' });
     const events = [];
-    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 20);
+    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 100);
     try {
         await new Promise((resolve, reject) => {
             child.once('error', reject);
             child.once('close', resolve);
         });
-        await new Promise(resolve => setTimeout(resolve, 30));
+        const countAtClose = events.length;
+        await new Promise(resolve => setTimeout(resolve, 180));
+        assert.equal(events.length, countAtClose, 'el monitor debe detenerse automáticamente al cerrar el hijo');
     } finally {
         stop();
     }
-    assert.ok(events.some(event => event.type === 'process_cpu_activity' && event.details.cpuTicksDelta > 0),
-        'debe registrar el incremento real de CPU del proceso');
+    const cpu = events.find(event => event.type === 'process_cpu_activity');
+    assert.ok(cpu && cpu.details.cpuTicksDelta > 0, 'debe registrar el incremento real de CPU');
+    assert.ok(cpu.details.sampleIntervalMs > 0, 'debe informar el intervalo entre muestras');
+});
+
+test('readProcessCounters rechaza PID inválido y devuelve identidad del proceso actual', async () => {
+    assert.equal(await readProcessCounters(-1), null);
+    const counters = await readProcessCounters(process.pid);
+    assert.ok(counters);
+    assert.ok(Number.isFinite(counters.startTimeTicks));
+    assert.ok(Number.isFinite(counters.cpuTicks));
 });
 
 test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper', async () => {
@@ -65,7 +76,6 @@ test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper
     assert.match(router, /router\.get\('\/jobs\/:id\/ticks'/);
     assert.match(router, /manager\.getTicks\(req\.params\.id\)/);
 });
-
 
 test('los metadatos no pueden sobrescribir la secuencia ni los tiempos del tick', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-ticks-'));
@@ -95,7 +105,6 @@ test('el recorder informa si no puede persistir los ticks', async () => {
     }
 });
 
-
 test('un proceso que queda inactivo deja de emitir ticks de CPU tras su actividad inicial', async () => {
     const child = spawn(process.execPath, [
         '-e',
@@ -116,7 +125,6 @@ test('un proceso que queda inactivo deja de emitir ticks de CPU tras su activida
         'la actividad de arranque no debe convertirse en ticks repetidos mientras el proceso espera');
 });
 
-
 test('el monitor detecta actividad real de lectura y escritura', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-io-'));
     const sampleFile = path.join(root, 'sample.bin');
@@ -124,7 +132,7 @@ test('el monitor detecta actividad real de lectura y escritura', async () => {
         await fs.writeFile(sampleFile, Buffer.alloc(1024 * 1024));
         const child = spawn(process.execPath, [
             '-e',
-            "const fs=require('node:fs');const fd=fs.openSync(process.argv[1],'r');const b=Buffer.alloc(65536);const end=Date.now()+450;while(Date.now()<end){fs.readSync(fd,b,0,b.length,0)}fs.closeSync(fd);",
+            "const fs=require('node:fs');const fd=fs.openSync(process.argv[1],'r');const b=Buffer.alloc(65536);const end=Date.now()+550;while(Date.now()<end){fs.readSync(fd,b,0,b.length,0)}fs.closeSync(fd);",
             sampleFile
         ], { stdio: 'ignore' });
         const events = [];
@@ -134,12 +142,12 @@ test('el monitor detecta actividad real de lectura y escritura', async () => {
                 child.once('error', reject);
                 child.once('close', resolve);
             });
-            await new Promise(resolve => setTimeout(resolve, 30));
         } finally {
             stop();
         }
-        assert.ok(events.some(event => event.type === 'process_io_activity' && event.details.rchar > 0),
-            'debe registrar bytes leídos por el proceso');
+        const io = events.find(event => event.type === 'process_io_activity' && event.details.rchar > 0);
+        assert.ok(io, 'debe registrar bytes leídos por el proceso');
+        assert.ok(io.details.sampleIntervalMs > 0);
     } finally {
         await fs.rm(root, { recursive: true, force: true });
     }
