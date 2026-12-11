@@ -65,3 +65,32 @@ test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper
     assert.match(router, /router\.get\('\/jobs\/:id\/ticks'/);
     assert.match(router, /manager\.getTicks\(req\.params\.id\)/);
 });
+
+
+test('los metadatos no pueden sobrescribir la secuencia ni los tiempos del tick', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-ticks-'));
+    try {
+        const recorder = createTickRecorder(root, { id: 'reserved-fields', createdAt: Date.now() });
+        const event = recorder.record('real_activity', { sequence: 900, type: 'fake', at: 0, deltaMs: -5 });
+        await recorder.flush();
+        assert.equal(event.sequence, 1);
+        assert.equal(event.type, 'real_activity');
+        assert.notEqual(event.at, 0);
+        assert.ok(event.deltaMs >= 0);
+    } finally {
+        await fs.rm(root, { recursive: true, force: true });
+    }
+});
+
+test('el recorder informa si no puede persistir los ticks', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-ticks-'));
+    try {
+        const recorder = createTickRecorder(root, { id: 'write-error', createdAt: Date.now() });
+        await fs.rm(path.join(root, 'ticks'), { recursive: true, force: true });
+        await fs.writeFile(path.join(root, 'ticks'), 'not-a-directory');
+        recorder.record('activity');
+        await assert.rejects(recorder.flush());
+    } finally {
+        await fs.rm(root, { recursive: true, force: true });
+    }
+});
