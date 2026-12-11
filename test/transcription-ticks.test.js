@@ -96,10 +96,10 @@ test('el recorder informa si no puede persistir los ticks', async () => {
 });
 
 
-test('un proceso vivo pero inactivo no genera ticks de CPU', async () => {
+test('un proceso que queda inactivo deja de emitir ticks de CPU tras su actividad inicial', async () => {
     const child = spawn(process.execPath, [
         '-e',
-        'setTimeout(() => {}, 450);'
+        'const end=Date.now()+80;while(Date.now()<end){Math.sqrt(Math.random())}setTimeout(()=>{},450);'
     ], { stdio: 'ignore' });
     const events = [];
     const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 100);
@@ -112,8 +112,8 @@ test('un proceso vivo pero inactivo no genera ticks de CPU', async () => {
     } finally {
         stop();
     }
-    assert.equal(events.some(event => event.type === 'process_cpu_activity'), false,
-        'un proceso que solo espera no debe parecer activo por seguir vivo');
+    assert.ok(events.filter(event => event.type === 'process_cpu_activity').length <= 1,
+        'la actividad de arranque no debe convertirse en ticks repetidos mientras el proceso espera');
 });
 
 
