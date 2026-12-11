@@ -2797,8 +2797,8 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
 
     const retryOrFail = error => {
         if (closed || output.destroyed) return;
-        const permanent = (Number(error?.status) >= 400 && Number(error?.status) < 500) ||
-            /tamaño máximo|Content-Range inválido/i.test(String(error?.message || ''));
+        const permanent = Boolean(error?.permanent) || (Number(error?.status) >= 400 && Number(error?.status) < 500) ||
+            /tamaño máximo|tamaño esperado|Content-Range inválido/i.test(String(error?.message || ''));
         if (permanent || retryCount >= 3 || received >= maxBytes) {
             output.destroy(error);
             return;
