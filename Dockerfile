@@ -36,7 +36,7 @@ RUN curl -fL --retry 3 https://raw.githubusercontent.com/ggml-org/whisper.cpp/ma
 
 FROM node:20-slim
 ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python-is-python3 curl ca-certificates unzip && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
 COPY --from=whisper-builder /opt/whisper-avx2-install/ /usr/local/whisper-avx2/
 COPY --from=whisper-builder /opt/whisper-models/ggml-tiny-q5_1.bin /opt/whisper-models/ggml-tiny-q5_1.bin
@@ -52,6 +52,11 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
 RUN curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod 755 /usr/local/bin/yt-dlp && /usr/local/bin/yt-dlp --version
+# Install the verified upstream TikTok caption extractor in an isolated Python environment.
+RUN python3 -m venv /opt/tiktok-transcript-venv \
+ && /opt/tiktok-transcript-venv/bin/pip install --no-cache-dir \
+    https://github.com/smnmxn/tiktok-transcript/archive/95e3985ee4ed08478af3de24fcf22f0c4aef7572.zip \
+ && /opt/tiktok-transcript-venv/bin/python -c "from tiktok_transcript.tiktok import fetch_video_item, extract_caption_url; print('TikTok caption extractor ready')"
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
