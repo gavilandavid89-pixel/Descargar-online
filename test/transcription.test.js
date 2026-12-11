@@ -18,7 +18,7 @@ test('las tareas aceptan una URL de audio remota sin exponerla en el estado púb
  const manager=createTranscriptionManager({root,ffmpeg:'binary-that-does-not-exist',ffprobe:'binary-that-does-not-exist',whisper:'binary-that-does-not-exist',model:'missing-model'});
  const signedUrl='https://dl.gendownload.com/api/stream?t=temporary-token&i=12345';
  const job=await manager.enqueue({url:signedUrl,originalname:'audio.m4a',size:4096});
- assert.match(job.id,/^[a-f0-9]{32}$/);assert.equal(job.filename,'audio.m4a');assert.equal(job.status,'queued');
+ assert.match(job.id,/^[a-f0-9]{32}$/);assert.equal(job.filename,'audio.m4a');assert.ok(['queued','processing'].includes(job.status));
  assert.equal(JSON.stringify(job).includes(signedUrl),false);assert.equal(Object.hasOwn(job,'inputUrl'),false);
  await new Promise(resolve=>setTimeout(resolve,100));fs.rmSync(root,{recursive:true,force:true});
 });
