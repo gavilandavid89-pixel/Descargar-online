@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto');
 const {spawn}=require('child_process');
-const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(1024*1024*1024),10);
-const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(4*60*60),10);
+const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(250*1024*1024),10);
+const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
 const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
 function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000){
  return new Promise((resolve,reject)=>{
@@ -14,7 +14,7 @@ function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000){
  });
 }
 function createTranscriptionManager(options={}){
- const root=options.root||path.join(os.tmpdir(),'mediagrab-transcriptions');
+ const root=options.root||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcriptions');
  const ffmpeg=options.ffmpeg||process.env.FFMPEG_BINARY||'ffmpeg';
  const ffprobe=options.ffprobe||process.env.FFPROBE_BINARY||'ffprobe';
  const whisper=options.whisper||process.env.WHISPER_CPP_BINARY||'whisper-cli';
