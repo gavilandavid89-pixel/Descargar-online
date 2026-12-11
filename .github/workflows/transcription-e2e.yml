@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   whisper-upload-transcribe-download:
-    name: Build image and test real transcription
+    name: Build image and test real video transcription
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -59,10 +59,20 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
-      - name: Upload audio and wait for completed transcription
+      - name: Create an MP4 fixture containing the speech sample
+        run: |
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i "color=c=black:s=320x240:r=12" \
+            -i /tmp/transcription-e2e/jfk.wav -shortest \
+            -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
+            -c:a aac -b:a 64k /tmp/transcription-e2e/jfk-video.mp4
+          test -s /tmp/transcription-e2e/jfk-video.mp4
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 /tmp/transcription-e2e/jfk-video.mp4
+
+      - name: Upload video, wait for transcription and download TXT
         run: |
           curl --fail --silent --show-error \
-            -F "file=@/tmp/transcription-e2e/jfk.wav;type=audio/wav" \
+            -F "file=@/tmp/transcription-e2e/jfk-video.mp4;type=video/mp4" \
             http://127.0.0.1:3000/api/transcription/jobs \
             -o /tmp/transcription-e2e/job-created.json
           cat /tmp/transcription-e2e/job-created.json
@@ -75,7 +85,8 @@ jobs:
               "http://127.0.0.1:3000/api/transcription/jobs/$JOB_ID" \
               -o /tmp/transcription-e2e/job-status.json
             STATUS="$(jq -r '.status // "missing"' /tmp/transcription-e2e/job-status.json)"
-            echo "Transcription status: $STATUS"
+            PHASE="$(jq -r '.phase // "unknown"' /tmp/transcription-e2e/job-status.json)"
+            echo "Transcription status: $STATUS phase: $PHASE"
             if [ "$STATUS" = "completed" ]; then
               break
             fi
@@ -101,7 +112,7 @@ jobs:
           test -s /tmp/transcription-e2e/transcript.txt
           cat /tmp/transcription-e2e/transcript.txt
           grep -Eqi 'country|ask not' /tmp/transcription-e2e/transcript.txt
-          echo "PASS: upload, queue, Whisper inference, TXT generation and download"
+          echo "PASS: MP4 upload, queue, FFprobe, FFmpeg audio extraction, Whisper inference, TXT generation and download"
 
       - name: Capture container diagnostics
         if: always()
