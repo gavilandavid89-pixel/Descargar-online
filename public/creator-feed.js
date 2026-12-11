@@ -209,7 +209,10 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
             });
         }
         const details = [];
-        if (profile.subscribers) details.push(formatCompact(profile.subscribers) + ' seguidores/suscriptores');
+        if (profile.subscribers) details.push(formatCompact(profile.subscribers) + ' seguidores');
+        if (profile.following) details.push(formatCompact(profile.following) + ' siguiendo');
+        if (profile.likes) details.push(formatCompact(profile.likes) + ' me gusta');
+        if (profile.videos) details.push(formatCompact(profile.videos) + ' publicaciones');
         $('creatorDetails').textContent = details.join(' · ');
     }
 
