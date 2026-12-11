@@ -39,7 +39,7 @@ jobs:
             --memory=512m --memory-swap=512m --cpus=1 -p 3000:3000 \
             -e WHISPER_THREADS=1 \
             -e MAX_ACTIVE_DOWNLOADS=1 \
-            -e GENDOWNLOAD_YOUTUBE_TIMEOUT_MS=60000 \
+            -e GENDOWNLOAD_YOUTUBE_TIMEOUT_MS=120000 \
             mediagrab-long-video-test
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
