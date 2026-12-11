@@ -6,12 +6,17 @@ const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||S
 const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
 const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
 
-function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivity=()=>{}){
+function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivity=()=>{},inputStream=null){
  return new Promise((resolve,reject)=>{
-  const child=spawn(binary,args,{stdio:['ignore','pipe','pipe']});let stderr='',stdout='',settled=false;
+  const child=spawn(binary,args,{stdio:[inputStream?'pipe':'ignore','pipe','pipe']});let stderr='',stdout='',settled=false,inputError=null;
   const stopMonitor=monitorChildProcess(child,onActivity);
   onActivity('process_started',{process:path.basename(binary),pid:child.pid});
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeoutMs);timer.unref?.();
+  if(inputStream){
+   inputStream.once('error',error=>{inputError=error;if(child.exitCode===null)child.kill('SIGTERM');});
+   child.stdin.once('error',error=>{if(error.code!=='EPIPE'){inputError=error;if(child.exitCode===null)child.kill('SIGTERM');}});
+   inputStream.pipe(child.stdin);
+  }
   child.stdout.on('data',chunk=>{
    const value=chunk.toString();stdout=(stdout+value).slice(-12000);
    onActivity('process_output_activity',{process:path.basename(binary),stream:'stdout',bytes:chunk.length});
@@ -22,13 +27,14 @@ function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivi
    onOutput(value);
   });
   child.once('error',error=>{
-   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();
+   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();inputStream?.destroy();
    onActivity('process_error',{process:path.basename(binary),error:error.message});
    reject(error);
   });
   child.once('close',(code,signal)=>{
-   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();
+   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();inputStream?.destroy();
    onActivity('process_finished',{process:path.basename(binary),exitCode:code,signal:signal||null});
+   if(inputError)return reject(inputError);
    code===0?resolve({stderr,stdout}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));
   });
  });
@@ -79,26 +85,29 @@ function createTranscriptionManager(options={}){
    if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
    record(job,'model_validation_completed',{modelBytes:modelStat.size});
    record(job,'media_probe_started',{process:'ffprobe'});
-   const inputSource=job.inputUrl||job.inputPath;
-   if(job.inputUrl)record(job,'remote_audio_stream_selected',{sourceHost:new URL(job.inputUrl).hostname});
-   const duration=await probeDuration(inputSource,processActivity(job,'ffprobe'));
-   record(job,'media_probe_completed',{durationSeconds:duration});
+   const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory():null;
+   const inputSource=job.inputPath;
+   if(remoteSource)record(job,'remote_audio_stream_selected',{sourceHost:remoteSource.sourceHost||null});
+   let duration=0;
+   if(!remoteSource){duration=await probeDuration(inputSource,processActivity(job,'ffprobe'));record(job,'media_probe_completed',{durationSeconds:duration});}
+   else record(job,'media_probe_deferred_until_audio_conversion');
    const audio=path.join(job.directory,'audio.wav');
    patch(job,{phase:'extracting-audio',progress:2,message:'Preparando el audio'});
    record(job,'audio_conversion_started',{process:'ffmpeg',target:'wav-mono-16000'});
    let lastAudioSeconds=-1;
-   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-rw_timeout','30000000','-i',inputSource,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
+   await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',remoteSource?'pipe:0':inputSource,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
     const m=/out_time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
     if(m){
      const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);
-     patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});
+     if(duration>0)patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});
      if(seconds>lastAudioSeconds){
       lastAudioSeconds=seconds;
-      record(job,'engine_progress',{process:'ffmpeg',mediaTimeSeconds:seconds,durationSeconds:duration,mediaPercent:Math.min(100,Math.round(seconds/duration*100))});
+      record(job,'engine_progress',{process:'ffmpeg',mediaTimeSeconds:seconds,durationSeconds:duration||null,mediaPercent:duration>0?Math.min(100,Math.round(seconds/duration*100)):null});
      }
     }
-   },12*60*60*1000,processActivity(job,'ffmpeg'));
+   },12*60*60*1000,processActivity(job,'ffmpeg'),remoteSource?.stream||null);
    const audioStat=await fs.promises.stat(audio);
+   if(remoteSource){duration=await probeDuration(audio,processActivity(job,'ffprobe'));record(job,'media_probe_completed',{durationSeconds:duration,source:'converted-audio'});}
    record(job,'audio_conversion_completed',{audioBytes:audioStat.size});
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
@@ -135,7 +144,7 @@ function createTranscriptionManager(options={}){
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
   }finally{
    // Las URLs firmadas son temporales: no conservarlas en memoria después del trabajo.
-   job.inputUrl=null;
+   job.remoteStreamFactory=null;
    try{await job.tickRecorder.flush();}
    catch(error){
     patch(job,{tickPersistenceError:true});
@@ -149,13 +158,13 @@ function createTranscriptionManager(options={}){
  }
  async function enqueue(file){
   cleanupExpired();
-  const hasLocalPath=Boolean(file?.path),hasRemoteUrl=Boolean(file?.url);
-  if(!file||hasLocalPath===hasRemoteUrl||Number(file.size||0)>MAX_FILE_BYTES)throw new Error('Archivo o pista de audio no válida o demasiado grande.');
+  const hasLocalPath=Boolean(file?.path),hasRemoteStream=typeof file?.openStream==='function';
+  if(!file||hasLocalPath===hasRemoteStream||Number(file.size||0)>MAX_FILE_BYTES)throw new Error('Archivo o pista de audio no válida o demasiado grande.');
   if(queue.length+active>=MAX_PENDING)throw new Error('La cola de transcripciones está ocupada.');
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
   if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,inputUrl:hasRemoteUrl?file.url:null,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
   job.tickRecorder=createTickRecorder(root,job);
   jobs.set(id,job);queue.push(job);
   record(job,'job_queued',{queuePosition:queue.length});
