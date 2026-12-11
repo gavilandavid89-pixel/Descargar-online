@@ -1832,7 +1832,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, formats: data.formats.map(format => toPublicFormat(format, data.duration)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration)) }
             : data;
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2433,6 +2433,7 @@ app.post('/api/formats', async (req, res) => {
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
         const publicData = {
             ...data,
+            extractionProvider: undefined,
             formats: data.formats.map(format => toPublicFormat(format, data.duration))
         };
         res.json({ ...publicData, diagnosticId });
