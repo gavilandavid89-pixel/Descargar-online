@@ -2118,8 +2118,16 @@ async function getFlatCreatorPage(url, platform, cursor, limit) {
         }
     }
     if (!raw || !(Array.isArray(raw.entries) && raw.entries.length)) {
-        // No convertir una respuesta vacía en una página válida: así el usuario
-        // ve un error real y el diagnóstico conserva el último motivo del extractor.
+        // TikTok a veces responde con una página HTML de bloqueo/verificación
+        // donde yt-dlp esperaba JSON. No mostrar al usuario el token interno ni
+        // el traceback: conservar el detalle únicamente en los logs del servidor.
+        const extractorDetail = String(lastError?.stderr || lastError?.message || lastError || '');
+        if (platform === 'tiktok' && /Failed to parse JSON|JSONDecodeError|<!doctype\\s+html|<html[\\s>]/i.test(extractorDetail)) {
+            const error = new Error('TikTok devolvió una página de verificación o bloqueo en lugar de los datos del perfil. No parece un problema con tu enlace; puede ser una restricción temporal de TikTok. Inténtalo más tarde.');
+            error.statusCode = 502;
+            throw error;
+        }
+        // No convertir una respuesta vacía en una página válida.
         throw lastError || new Error('La plataforma no devolvió publicaciones públicas interpretables.');
     }
 

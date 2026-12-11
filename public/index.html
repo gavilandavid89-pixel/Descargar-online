@@ -60,7 +60,6 @@
             #creatorView { padding-left: .85rem; padding-right: .85rem; padding-top:.25rem; }
             #creatorView > div:first-child { margin-bottom:.45rem; }
             #creatorView #creatorForm { margin-bottom:1rem; gap:.45rem; }
-            #creatorView #creatorUrl { font-size:16px; padding:.65rem .7rem; }
             #creatorView .creator-profile { gap:.7rem; margin-bottom:1.1rem; }
             #creatorView .creator-profile > div:first-child { width:3.25rem; height:3.25rem; }
             #creatorView #creatorName { font-size:1.2rem; line-height:1.2; }
@@ -299,12 +298,6 @@
             <button id="creatorReload" type="button" aria-label="Actualizar publicaciones" title="Actualizar publicaciones" class="border-0 bg-transparent p-2 text-slate-400 transition hover:text-amber-200"><i class="fa-solid fa-rotate-right"></i></button>
         </div>
 
-        <form id="creatorForm" class="mb-5 flex gap-2">
-            <label for="creatorUrl" class="sr-only">Canal o enlace de una publicación</label>
-            <input id="creatorUrl" type="url" required placeholder="Pega el enlace de otro canal o creador…" class="min-w-0 flex-1 rounded-md border border-slate-700/60 bg-black/20 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-amber-300">
-            <button type="submit" class="shrink-0 border-0 bg-transparent px-3 py-2 text-sm font-medium text-amber-200 transition hover:text-amber-100">Explorar</button>
-        </form>
-
         <header class="creator-profile mb-6 flex items-start gap-3 sm:gap-4 bg-transparent">
             <div class="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/5 sm:h-16 sm:w-16">
                 <img id="creatorAvatar" alt="" class="hidden h-full w-full object-cover" loading="lazy" referrerpolicy="no-referrer">
@@ -328,7 +321,7 @@
             <p class="text-xs text-slate-500"><span id="creatorPageLabel">Página 1</span><span class="mx-2">·</span><span id="creatorResultCount">Publicaciones</span></p>
         </div>
 
-        <p id="creatorStatus" class="mb-2 text-sm text-slate-400" role="status" aria-live="polite">Pega un enlace para explorar las publicaciones públicas del creador.</p>
+        <p id="creatorStatus" class="mb-2 text-sm text-slate-400" role="status" aria-live="polite"></p>
         <p id="creatorNotice" class="hidden mb-3 text-sm text-amber-100/90" role="status" aria-live="polite"></p>
         <div id="creatorGrid" class="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5"></div>
 

@@ -361,7 +361,6 @@
         state.cursors = [null];
         state.cache.clear();
         state.requestId++;
-        $('creatorUrl').value = state.url;
         $('creatorNotice').classList.add('hidden');
         status().classList.remove('creator-error');
 
@@ -380,13 +379,6 @@
         grid().replaceChildren();
         loadPage(0, null, false);
     }
-
-    $('creatorForm').addEventListener('submit', event => {
-        event.preventDefault();
-        const url = $('creatorUrl').value.trim();
-        if (!url) return;
-        openCreator(url, '', '');
-    });
 
     $('creatorHome').addEventListener('click', showHome);
     $('creatorReload').addEventListener('click', () => {
