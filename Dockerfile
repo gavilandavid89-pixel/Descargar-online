@@ -4,13 +4,15 @@ WORKDIR /opt
 RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git
 WORKDIR /opt/whisper.cpp
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF && cmake --build build --config Release -j2 && cmake --install build --prefix /opt/whisper-install
-RUN mkdir -p /opt/whisper-models && curl -fL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -o /opt/whisper-models/ggml-tiny.bin
+RUN mkdir -p /opt/whisper-models \
+ && curl -fL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin -o /opt/whisper-models/ggml-tiny-q5_1.bin \
+ && echo "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  /opt/whisper-models/ggml-tiny-q5_1.bin" | sha256sum -c -
 
 FROM node:20-slim
-ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny.bin
+ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python-is-python3 curl ca-certificates unzip && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/
-COPY --from=whisper-builder /opt/whisper-models/ggml-tiny.bin /opt/whisper-models/ggml-tiny.bin
+COPY --from=whisper-builder /opt/whisper-models/ggml-tiny-q5_1.bin /opt/whisper-models/ggml-tiny-q5_1.bin
 RUN chmod 755 /usr/local/bin/whisper-cli && ldconfig && ldd /usr/local/bin/whisper-cli && ! ldd /usr/local/bin/whisper-cli | grep -q 'not found'
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
 RUN curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod 755 /usr/local/bin/yt-dlp && /usr/local/bin/yt-dlp --version
