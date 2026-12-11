@@ -2438,8 +2438,7 @@ function deduplicateAudioFormats(formats) {
     for (const format of Array.isArray(formats) ? formats : []) {
         const meta = getAudioFormatMetadata(format);
         const ext = String(format?.ext || '').toLowerCase();
-        const size = Number(format?.filesize || 0) || 0;
-        const parts = [ext, meta.audioCodec || '', meta.bitrateKbps || '', meta.sampleRateHz || '', meta.bitDepth || '', meta.channels || '', size || ''];
+        const parts = [ext, meta.audioCodec || '', meta.bitrateKbps || '', meta.sampleRateHz || '', meta.bitDepth || '', meta.channels || ''];
         const hasComparableData = parts.slice(1).some(value => value !== '');
         if (!hasComparableData) { unique.push({ ...format, ...meta }); continue; }
         const signature = parts.join('|');
