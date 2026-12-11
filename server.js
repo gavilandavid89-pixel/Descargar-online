@@ -805,7 +805,7 @@ async function probeProviderFileSize(value, parentSignal = undefined, preferRang
 
 async function getGenDownloadInfo(url, platform, signal = undefined) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
         ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
         : 8000;
@@ -881,7 +881,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
         // de calidad a partir de resolución, bitrate, tamaño o FPS.
         }).filter(Boolean);
 
-        if (!formats.length) throw new Error('GenDownload no devolvió enlaces de vídeo utilizables.');
+        if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
 
         // YouTube a veces devuelve etiquetas de varias resoluciones que apuntan a
         // archivos con el mismo tamaño, mientras una única resolución tiene un tamaño
@@ -2535,7 +2535,7 @@ app.post('/api/formats', async (req, res) => {
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
     try {
         const data = await getInfo(url, platform, true, undefined, diagnosticId);
-        if (!Array.isArray(data.formats) || data.formats.length === 0) {
+        if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
                 ? 'AUTH_OR_BOT_CHALLENGE'
