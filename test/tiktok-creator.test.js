@@ -65,3 +65,5 @@ test('non-TikTok or missing feed data does not invoke the metadata extractor', a
     assert.equal(result, data);
     assert.equal(called, false);
 });
+
+// CI regression coverage for TikTok creator metadata enrichment.
