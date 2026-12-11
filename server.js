@@ -75,7 +75,7 @@ app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 // Transcripción aislada: rutas, cola, temporales y motor propios.
-app.use('/api/transcription', createTranscriptionRouter());
+app.use('/api/transcription', createTranscriptionRouter({ resolveSource: resolveAudioSourceForTranscription }));
 app.set('trust proxy', 1);
 
 function normalizeUrl(value) {
@@ -639,10 +639,12 @@ function normalizeAudioFormats(output) {
     return all.filter(f => f?.format_id != null && String(f.format_id).length > 0 &&
         String(f.vcodec || '') === 'none' && Boolean(f.acodec) && String(f.acodec) !== 'none'
     ).map(f => ({
-        quality: String(f.format_note || f.format || '').slice(0, 100),
         ext: String(f.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8),
         audioCodec: String(f.acodec || '').slice(0, 40),
         bitrateKbps: Number(f.abr || f.tbr || 0) > 0 ? Number(f.abr || f.tbr) : null,
+        sampleRateHz: Number(f.asr || f.sample_rate || 0) > 0 ? Number(f.asr || f.sample_rate) : null,
+        bitDepth: Number(f.bits_per_sample || f.bit_depth || 0) > 0 ? Number(f.bits_per_sample || f.bit_depth) : null,
+        channels: Number(f.audio_channels || f.channels || 0) > 0 ? Number(f.audio_channels || f.channels) : null,
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
         formatId: String(f.format_id)
@@ -838,10 +840,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             if (type === 'audio' && isAllowedGenDownloadStreamUrl(streamUrl)) {
                 const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
                 const formatId = 'gendownload-audio-' + index;
-                const label = String(format?.label || format?.quality || format?.format || '').slice(0, 100);
-                const bitrateKbps = getFormatBitrateKbps(format);
                 const filesize = getFormatFilesize(format);
-                const audioFormat = { formatId, quality: label, ext, audioCodec: String(format?.acodec || format?.audioCodec || '').slice(0, 40), bitrateKbps: bitrateKbps || null, filesize, filesizeApprox: null };
+                const audioMeta = getAudioFormatMetadata(format);
+                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null };
                 audioFormats.push(audioFormat);
                 providerAudioFormats.push({ ...audioFormat, url: streamUrl, rawType: type });
                 return null;
@@ -1641,6 +1642,7 @@ app.get('/api/download-status/:jobId', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
         status: job.status,
+        kind: job.kind || 'video',
         phase: job.phase,
         percent: Number(job.percent || 0),
         message: job.message || '',
@@ -1867,7 +1869,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2410,6 +2412,52 @@ app.post('/api/image/download', async (req, res) => {
     }
 });
 
+function getAudioFormatMetadata(format) {
+    const firstPositive = keys => {
+        for (const key of keys) {
+            const value = Number(format?.[key]);
+            if (Number.isFinite(value) && value > 0) return value;
+        }
+        return null;
+    };
+    const codec = String(format?.acodec || format?.audioCodec || format?.audio_codec || '').trim().slice(0, 40);
+    const bitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'bitrateKbps', 'bitrate_kbps']);
+    const sampleRateHz = firstPositive(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate']);
+    const bitDepth = firstPositive(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']);
+    const channels = firstPositive(['audioChannels', 'audio_channels', 'channels', 'channel_count']);
+    return {
+        audioCodec: codec || null,
+        bitrateKbps: bitrateKbps ? Math.round(bitrateKbps) : null,
+        sampleRateHz: sampleRateHz ? Math.round(sampleRateHz) : null,
+        bitDepth: bitDepth ? Math.round(bitDepth) : null,
+        channels: channels ? Math.round(channels) : null
+    };
+}
+
+function audioFormatFingerprint(value) {
+    if (Array.isArray(value)) return '[' + value.map(audioFormatFingerprint).join(',') + ']';
+    if (value && typeof value === 'object') {
+        return '{' + Object.keys(value)
+            .filter(key => key !== 'formatId')
+            .sort()
+            .map(key => JSON.stringify(key) + ':' + audioFormatFingerprint(value[key]))
+            .join(',') + '}';
+    }
+    return JSON.stringify(value);
+}
+
+function deduplicateAudioFormats(formats) {
+    const seen = new Set(), unique = [];
+    for (const format of Array.isArray(formats) ? formats : []) {
+        const enriched = { ...format, ...getAudioFormatMetadata(format) };
+        const signature = audioFormatFingerprint(enriched);
+        if (seen.has(signature)) continue;
+        seen.add(signature);
+        unique.push(enriched);
+    }
+    return unique;
+}
+
 function toPublicAudioFormat(format, sourceUrl) {
     const result = { ...format };
     const internalId = String(result.formatId || '');
@@ -2417,7 +2465,9 @@ function toPublicAudioFormat(format, sourceUrl) {
     const now = Date.now();
     for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
     const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
-    if (token) publicAudioFormatTokens.set(token, { sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL });
+    if (token) publicAudioFormatTokens.set(token, {
+        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: now + INFO_CACHE_TTL
+    });
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
@@ -2497,7 +2547,7 @@ app.post('/api/formats', async (req, res) => {
             ...data,
             extractionProvider: undefined,
             formats: data.formats.map(format => toPublicFormat(format, data.duration, url)),
-            audioFormats: (Array.isArray(data.audioFormats) ? data.audioFormats : []).map(format => toPublicAudioFormat(format, url))
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url))
         };
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2786,6 +2836,61 @@ async function runFfmpeg(args, options = {}) {
     });
 }
 
+async function resolveAudioSourceForTranscription(formatToken) {
+    const tokenEntry = publicAudioFormatTokens.get(String(formatToken || ''));
+    if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
+    const url = tokenEntry.sourceUrl;
+    await assertPublicHttpUrl(url);
+    const platform = detectPlatform(url);
+    const timeout = createTimeoutSignal(undefined, 12 * 60 * 1000);
+    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
+    const startedAt = Date.now();
+    try {
+        const findSelectedAudio = data => {
+            const candidates = deduplicateAudioFormats(data.audioFormats);
+            return candidates.find(item => String(item.formatId) === tokenEntry.formatId) ||
+                candidates.find(item => audioFormatFingerprint(item) === tokenEntry.fingerprint);
+        };
+        let info = await getInfo(url, platform, false, timeout.signal);
+        let selected = findSelectedAudio(info);
+        if (!selected) throw new Error('La pista seleccionada ya no está disponible.');
+        const ext = String(selected.ext || 'bin').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
+        const outputPath = path.join(tempDir, 'source.' + ext);
+        if (String(selected.formatId).startsWith('gendownload-audio-')) {
+            let providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
+            try {
+                if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace temporal de audio caducó.');
+                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
+            } catch (firstError) {
+                info = await getInfo(url, platform, true, timeout.signal);
+                selected = findSelectedAudio(info);
+                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected?.formatId);
+                if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw firstError;
+                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
+            }
+        } else {
+            const base = buildBaseArgs(platform);
+            const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+                '--format', String(selected.formatId), '--output', outputPath,
+                ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+                ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+                ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+        }
+        const stat = await fs.promises.stat(outputPath);
+        if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
+        const probe = await probeMedia(outputPath);
+        if (!probe.audio) throw new Error('La opción seleccionada no contiene una pista de audio.');
+        console.info('[transcription source ready]', JSON.stringify({ platform, bytes: stat.size, elapsedMs: Date.now() - startedAt }));
+        return { path: outputPath, filename: 'audio.' + ext };
+    } catch (error) {
+        await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    } finally {
+        timeout.cleanup();
+    }
+}
+
 app.post('/api/download-audio', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const token = String(req.body?.formatId || '');
@@ -2798,14 +2903,15 @@ app.post('/api/download-audio', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de procesamiento de audio.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10 });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
         slot = await acquireDownloadSlot();
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { status: 'active', phase: 'analizando audio', percent: 5, message: 'Preparando el audio para MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo video', percent: 45 });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -2830,7 +2936,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { status: 'active', phase: 'convirtiendo a MP3', percent: 55, message: 'Convirtiendo el audio a MP3.' });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando video', percent: 85 });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
@@ -2839,9 +2945,8 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Type','audio/mpeg');
         res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
-        updateDownloadJob(jobId,{status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
+        updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'descarga iniciada',percent:100,message:'La descarga de audio ya se inició en el navegador.'});
         await pipelineAsync(fs.createReadStream(outputPath),res);
-        updateDownloadJob(jobId,{status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
@@ -2880,7 +2985,7 @@ app.post('/api/download-best', async (req, res) => {
     const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
-    if (jobId) updateDownloadJob(jobId, { status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de descarga.' });
+    if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'conectando al servidor', percent: 10 });
     const requestStartedAt = Date.now();
     let clientDisconnected = false;
     const downloadAbortController = new AbortController();
@@ -2903,7 +3008,7 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: 'error', phase: 'error', message: safeMessage });
         return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
-    updateDownloadJob(jobId, { status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y las calidades disponibles.' });
+    updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'esperando proveedor', percent: 25 });
     console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
     let tempDir;
     const id = crypto.randomBytes(8).toString('hex');
@@ -3010,9 +3115,9 @@ app.post('/api/download-best', async (req, res) => {
             return;
         }
 
-        updateDownloadJob(jobId, { status: 'active', phase: 'descargando desde la plataforma', percent: 0, message: 'La plataforma está enviando el archivo al servidor.' });
+        updateDownloadJob(jobId, { status: 'active', phase: 'obteniendo video', percent: 65 });
         const downloadResult = await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
-        updateDownloadJob(jobId, { status: 'active', phase: 'validando archivo original', percent: 0, message: 'Comprobando las pistas sin modificar el contenido.' });
+        updateDownloadJob(jobId, { status: 'active', phase: 'preparando video', percent: 85 });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
         const mediaExtensions = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.m4a', '.mp3', '.aac', '.opus', '.ogg', '.ts']);
@@ -3071,25 +3176,11 @@ app.post('/api/download-best', async (req, res) => {
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');
-        updateDownloadJob(jobId, { status: 'active', phase: 'enviando al dispositivo', percent: 0, bytesSent: 0, totalBytes: stat.size, message: 'Descargando el archivo en tu dispositivo.' });
+        updateDownloadJob(jobId, { status: 'completed', phase: 'descarga iniciada', percent: 100, message: 'La descarga ya se inició en el navegador.' });
 
         const deliveredAverageRateBps = Number(finalProbe.duration) > 0 ? Math.round((stat.size * 8) / Number(finalProbe.duration)) : 0;
         console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: videoFile.videoCodec, audioCodec: videoFile.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), deliveredAverageRateBps, durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
-        let bytesSent = 0;
-        const progressStream = new Transform({
-            transform(chunk, encoding, callback) {
-                bytesSent += chunk.length;
-                updateDownloadJob(jobId, {
-                    status: 'active', phase: 'enviando al dispositivo',
-                    percent: stat.size ? Math.min(99, Math.floor(bytesSent * 100 / stat.size)) : 0,
-                    bytesSent, totalBytes: stat.size,
-                    message: 'Descargando el archivo en tu dispositivo.'
-                });
-                callback(null, chunk);
-            }
-        });
-        await pipelineAsync(fs.createReadStream(finalPath), progressStream, res);
-        updateDownloadJob(jobId, { status: 'completed', phase: 'completado', percent: 100, bytesSent: stat.size, totalBytes: stat.size, message: 'El archivo se envió al navegador. Comprueba la carpeta Descargas.' });
+        await pipelineAsync(fs.createReadStream(finalPath), res);
         console.log('[download delivered]', JSON.stringify({ platform, requestedHeight: height, actualWidth: finalProbe.width, actualHeight: finalProbe.height, bytes: stat.size, elapsedMs: Date.now() - requestStartedAt, clientDisconnected }));
     } catch (error) {
         // Detalle completo solo en el servidor. El usuario recibe un mensaje

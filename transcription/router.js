@@ -18,6 +18,25 @@ function createTranscriptionRouter(options={}){
   try{const job=await manager.enqueue(req.file);res.setHeader('Cache-Control','no-store');return res.status(202).json(job);}
   catch(error){await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});console.error('[transcription-upload]',error);const busy=/cola.*ocupada/i.test(String(error.message||''));return res.status(busy?429:400).json({error:busy?'Hay varias transcripciones en curso. Inténtalo más tarde.':'No se pudo iniciar la transcripción. Comprueba el archivo e inténtalo de nuevo.'});}
  });
+ router.post('/jobs/from-source',rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de transcripciones desde enlaces. Inténtalo más tarde.'}}),async(req,res)=>{
+  if(typeof options.resolveSource!=='function')return res.status(503).json({error:'La transcripción desde enlaces todavía no está disponible.'});
+  const formatId=String(req.body?.formatId||'');
+  if(!/^[a-f0-9]{36}$/.test(formatId))return res.status(400).json({error:'La pista seleccionada no es válida. Analiza el enlace otra vez.'});
+  let source;
+  try{
+   source=await options.resolveSource(formatId);
+   if(!source?.path)throw new Error('No se pudo preparar la pista de audio.');
+   const stat=await fs.promises.stat(source.path);
+   const job=await manager.enqueue({path:source.path,size:stat.size,originalname:source.filename||'audio'});
+   await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
+   res.setHeader('Cache-Control','no-store');return res.status(202).json(job);
+  }catch(error){
+   if(source?.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
+   console.error('[transcription-source]',error);
+   const busy=/cola.*ocupada/i.test(String(error.message||'')),large=/tamaño máximo/i.test(String(error.message||''));
+   return res.status(busy?429:large?413:400).json({error:busy?'Hay varias transcripciones en curso. Inténtalo más tarde.':large?'La pista supera el tamaño máximo permitido.':'No se pudo preparar el audio de este enlace. Analiza el vídeo otra vez o sube el archivo.'});
+  }
+ });
  router.get('/jobs/:id',(req,res)=>{
   if(!/^[a-f0-9]{32}$/.test(String(req.params.id||'')))return res.status(400).json({error:'Solicitud no válida.'});
   const job=manager.get(req.params.id);if(!job)return res.status(404).json({error:'No se encontró esta transcripción.'});
