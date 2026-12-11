@@ -19,6 +19,7 @@ const INFO_CACHE_TTL = 2 * 60 * 1000;
 const infoCache = new Map();
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
 const publicFormatTokens = new Map();
+const publicAudioFormatTokens = new Map();
 const CREATOR_FEED_CACHE_TTL = 60 * 1000;
 const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
@@ -633,6 +634,21 @@ function normalizeFormats(output, platform = '') {
     }));
 }
 
+function normalizeAudioFormats(output) {
+    const all = Array.isArray(output?.formats) ? output.formats : [];
+    return all.filter(f => f?.format_id != null && String(f.format_id).length > 0 &&
+        String(f.vcodec || '') === 'none' && Boolean(f.acodec) && String(f.acodec) !== 'none'
+    ).map(f => ({
+        quality: String(f.format_note || f.format || '').slice(0, 100),
+        ext: String(f.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8),
+        audioCodec: String(f.acodec || '').slice(0, 40),
+        bitrateKbps: Number(f.abr || f.tbr || 0) > 0 ? Number(f.abr || f.tbr) : null,
+        filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
+        filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
+        formatId: String(f.format_id)
+    }));
+}
+
 function isAllowedGenDownloadStreamUrl(value) {
     try {
         const parsed = new URL(value);
@@ -814,11 +830,24 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
 
         const duration = normalizeDurationSeconds(payload.duration, payload.duration_string, payload.durationString);
         const providerFormats = [];
+        const providerAudioFormats = [];
+        const audioFormats = [];
         const formats = payload.formats.map((format, index) => {
             const type = String(format?.type || '').toLowerCase();
+            const streamUrl = String(format?.url || '');
+            if (type === 'audio' && isAllowedGenDownloadStreamUrl(streamUrl)) {
+                const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+                const formatId = 'gendownload-audio-' + index;
+                const label = String(format?.label || format?.quality || format?.format || '').slice(0, 100);
+                const bitrateKbps = getFormatBitrateKbps(format);
+                const filesize = getFormatFilesize(format);
+                const audioFormat = { formatId, quality: label, ext, audioCodec: String(format?.acodec || format?.audioCodec || '').slice(0, 40), bitrateKbps: bitrateKbps || null, filesize, filesizeApprox: null };
+                audioFormats.push(audioFormat);
+                providerAudioFormats.push({ ...audioFormat, url: streamUrl, rawType: type });
+                return null;
+            }
             const height = getFormatHeight(format);
             const width = getFormatWidth(format);
-            const streamUrl = String(format?.url || '');
             if (type !== 'video' || !height || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
@@ -951,9 +980,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             uploader: typeof payload.author === 'string' ? payload.author.slice(0, 200) : 'Desconocido',
             platform,
             formats,
+            audioFormats,
             extractionProvider: 'gendownload'
         };
-        return { data, providerFormats };
+        return { data, providerFormats, providerAudioFormats };
     } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener('abort', abortFromCaller);
@@ -1243,6 +1273,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 time: now,
                 data,
                 providerFormats: external.providerFormats,
+                providerAudioFormats: external.providerAudioFormats || [],
                 providerName: 'gendownload'
             });
             console.info('[provider attempt success]', JSON.stringify({
@@ -1506,6 +1537,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             formats: Array.isArray(output.formats) ? output.formats.length : 0
         }));
     }    const formats = normalizeFormats(output, platform);
+    const audioFormats = normalizeAudioFormats(output);
     console.info('[provider normalized]', JSON.stringify({
         diagnosticId, provider: 'yt-dlp', platform, formats: formats.length
     }));
@@ -1553,6 +1585,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         creatorId: String(output.channel_id || output.uploader_id || ''),
         creatorUrl: String(output.channel_url || output.uploader_url || output.playlist_webpage_url || ''),
         platform,
+        audioFormats,
         formats: formats.map(f => ({
             quality: f.quality,
             height: f.height,
@@ -2377,6 +2410,17 @@ app.post('/api/image/download', async (req, res) => {
     }
 });
 
+function toPublicAudioFormat(format, sourceUrl) {
+    const result = { ...format };
+    const internalId = String(result.formatId || '');
+    delete result.formatId;
+    const now = Date.now();
+    for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
+    const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
+    if (token) publicAudioFormatTokens.set(token, { sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL });
+    return { ...result, ...(token ? { formatId: token } : {}) };
+}
+
 function toPublicFormat(format, _duration, sourceUrl) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
@@ -2452,7 +2496,8 @@ app.post('/api/formats', async (req, res) => {
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            formats: data.formats.map(format => toPublicFormat(format, data.duration, url))
+            formats: data.formats.map(format => toPublicFormat(format, data.duration, url)),
+            audioFormats: (Array.isArray(data.audioFormats) ? data.audioFormats : []).map(format => toPublicAudioFormat(format, url))
         };
         res.json({ ...publicData, diagnosticId });
     } catch (error) {
@@ -2690,6 +2735,125 @@ async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId 
     });
     return finalPath;
 }
+
+async function downloadGenDownloadAudio(url, destination, signal) {
+    let current = url;
+    for (let redirects = 0; redirects <= 4; redirects++) {
+        await assertPublicHttpsUrl(current);
+        const response = await fetch(current, { redirect: 'manual', signal, headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' } });
+        if ([301,302,303,307,308].includes(response.status)) {
+            const location = response.headers.get('location');
+            await response.body?.cancel().catch(() => {});
+            if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
+            current = new URL(location, current).toString();
+            continue;
+        }
+        if (!response.ok || !response.body) throw new Error('El proveedor no pudo entregar la pista de audio.');
+        const maxBytes = 512 * 1024 * 1024;
+        if (Number(response.headers.get('content-length') || 0) > maxBytes) {
+            await response.body.cancel().catch(() => {});
+            throw new Error('El audio supera el límite de tamaño permitido.');
+        }
+        let received = 0;
+        const limiter = new Transform({ transform(chunk, encoding, callback) {
+            received += chunk.length;
+            callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
+        }});
+        await pipelineAsync(Readable.fromWeb(response.body), limiter, fs.createWriteStream(destination));
+        return { bytes: received, sourceHost: new URL(current).hostname };
+    }
+    throw new Error('No se pudo resolver el enlace de audio del proveedor.');
+}
+
+async function runFfmpeg(args, options = {}) {
+    return new Promise((resolve, reject) => {
+        const child = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+        let stderr = '', settled = false, timedOut = false;
+        const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12 * 60 * 1000;
+        const finish = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); options.signal?.removeEventListener('abort', abort); fn(value); };
+        const abort = () => { if (child.exitCode === null && !child.killed) child.kill('SIGTERM'); };
+        const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 2500).unref?.(); }, timeoutMs);
+        timer.unref?.();
+        if (options.signal?.aborted) abort(); else options.signal?.addEventListener('abort', abort, { once: true });
+        child.stderr.on('data', chunk => { if (stderr.length < 128 * 1024) stderr += chunk.toString(); });
+        child.on('error', error => finish(reject, error));
+        child.on('close', code => {
+            if (timedOut) return finish(reject, new Error('FFmpeg superó el límite de procesamiento de audio.'));
+            if (options.signal?.aborted) return finish(reject, new Error('La conversión de audio fue cancelada.'));
+            if (code !== 0) return finish(reject, new Error(stderr || 'FFmpeg no pudo convertir el audio a MP3.'));
+            finish(resolve, {});
+        });
+    });
+}
+
+app.post('/api/download-audio', async (req, res) => {
+    const url = normalizeUrl(req.body?.url);
+    const token = String(req.body?.formatId || '');
+    const tokenEntry = publicAudioFormatTokens.get(token);
+    if (!url || !tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
+        return res.status(400).json({ error: 'La selección de audio caducó. Analiza el enlace otra vez.' });
+    }
+    try { await assertPublicHttpUrl(url); }
+    catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
+    const platform = detectPlatform(url);
+    const jobId = String(req.body?.jobId || '');
+    if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
+    if (jobId) updateDownloadJob(jobId, { status: 'active', phase: 'en cola', percent: 0, message: 'Esperando un espacio de procesamiento de audio.' });
+    const startedAt = Date.now(), controller = new AbortController();
+    let clientDisconnected = false, slot, tempDir;
+    res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
+    try {
+        slot = await acquireDownloadSlot();
+        tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
+        updateDownloadJob(jobId, { status: 'active', phase: 'analizando audio', percent: 5, message: 'Preparando el audio para MP3.' });
+        const info = await getInfo(url, platform, false, controller.signal);
+        const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
+        if (!selected || !/^[\\w.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
+        const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
+        const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
+        if (String(selected.formatId).startsWith('gendownload-audio-')) {
+            const cached = infoCache.get(url);
+            const providerFormat = cached?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
+            if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
+            const result = await downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal);
+            console.info('[audio provider download]', JSON.stringify({ provider: 'gendownload', platform, ext: selected.ext || null, bytes: result.bytes, sourceHost: result.sourceHost }));
+        } else {
+            const base = buildBaseArgs(platform);
+            const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+                '--format', selected.formatId, '--output', sourcePath,
+                ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+                ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+                ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+            const sourceStat = await fs.promises.stat(sourcePath);
+            if (!sourceStat.size || sourceStat.size > 512 * 1024 * 1024) throw new Error('El proveedor no entregó un archivo de audio válido o superó el límite.');
+        }
+        const sourceProbe = await probeMedia(sourcePath);
+        if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
+        updateDownloadJob(jobId, { status: 'active', phase: 'convirtiendo a MP3', percent: 55, message: 'Convirtiendo el audio a MP3.' });
+        await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+        const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
+        if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
+        const filename = safeFilename((info.title || 'audio') + '.mp3');
+        const ascii = filename.normalize('NFKD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^\\x20-\\x7E]/g,'_').replace(/["\\\\]/g,'_').replace(/[\\r\\n]/g,'_');
+        res.setHeader('Content-Type','audio/mpeg');
+        res.setHeader('Content-Disposition',"attachment; filename=\\""+ascii+"\\"; filename*=UTF-8''"+encodeURIComponent(filename));
+        res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
+        updateDownloadJob(jobId,{status:'active',phase:'enviando MP3',percent:95,bytesSent:0,totalBytes:stat.size,message:'Enviando el MP3 al dispositivo.'});
+        await pipelineAsync(fs.createReadStream(outputPath),res);
+        updateDownloadJob(jobId,{status:'completed',phase:'completado',percent:100,bytesSent:stat.size,totalBytes:stat.size,message:'El MP3 se envió al dispositivo.'});
+        console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
+    } catch(error) {
+        console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
+        const message = controller.signal.aborted ? 'La descarga de audio se canceló.' : 'No se pudo preparar el MP3. Analiza el vídeo otra vez e inténtalo de nuevo.';
+        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message});
+        if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
+    } finally {
+        if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
+        if(slot) slot.release();
+    }
+});
+
 app.post('/api/download-best', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
