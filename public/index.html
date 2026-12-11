@@ -219,9 +219,6 @@
                     <div>
                         <h4 class="text-xs uppercase tracking-wider font-semibold text-slate-400 mb-3">Opciones de Descarga</h4>
                         <div id="formatsList" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
-                        <button id="openTranscriptionButton" type="button" class="w-full mt-3 rounded-xl border border-amber-300/40 bg-slate-900/80 px-4 py-3 text-sm font-semibold text-amber-100 transition hover:bg-slate-700">
-                            <i class="fa-solid fa-file-lines mr-2"></i>Transcribir vídeo o audio
-                        </button>
 
                     <div id="galleryTools" class="hidden mt-4 border-t pt-4">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -255,6 +252,11 @@
 
     <!-- Guía de uso: separada del descargador e integrada al flujo de la página -->
     <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 mt-20 sm:mt-24 pb-16">
+        <div class="flex justify-center mb-6">
+            <button id="openTranscriptionButton" type="button" class="rounded-xl border border-amber-300/40 bg-slate-900/80 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-slate-700">
+                <i class="fa-solid fa-file-lines mr-2"></i>Transcribir vídeo o audio
+            </button>
+        </div>
         <div class="text-center mb-10 sm:mb-12">
             
             <h2 class="text-2xl sm:text-3xl font-bold text-slate-100 border-0 outline-none shadow-none bg-transparent">Cómo usar MediaGrab Pro</h2>
@@ -640,8 +642,6 @@
             document.getElementById('statViews').innerText = formatNumber(data.views);
             document.getElementById('statLikes').innerText = formatNumber(data.likes);
 
-            const transcriptionButton = document.getElementById('openTranscriptionButton');
-            if (transcriptionButton) transcriptionButton.classList.toggle('hidden', isImage);
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
 
