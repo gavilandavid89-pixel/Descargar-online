@@ -5,14 +5,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('public/index.html', 'utf8');
-const start = html.indexOf('            const fingerprint = value => {');
-const endMarker = '            const availableFormats = receivedFormats.filter(format => {';
-const endStart = html.indexOf(endMarker, start);
-assert.notEqual(start, -1, 'La interfaz debe contener la función fingerprint');
-assert.notEqual(endStart, -1, 'La interfaz debe filtrar formatos usando fingerprint');
-const end = html.indexOf('            });', endStart);
-assert.notEqual(end, -1, 'Debe cerrar el filtro de formatos');
-const implementation = html.slice(start, end + '            });'.length);
+const start = html.indexOf('function deduplicateAudioChoices(formats) {');
+const end = html.indexOf('function setTranscriptionMode(mode) {', start);
+assert.notEqual(start, -1, 'La interfaz debe contener deduplicateAudioChoices');
+assert.ok(end > start, 'Debe poder aislarse la función completa de deduplicación');
+const implementation = html.slice(start, end);
 
 const realApiFormats = [
   {
