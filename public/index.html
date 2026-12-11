@@ -368,12 +368,6 @@
             return raw;
         }
 
-        function avisoDiagnostico(data) {
-            return data?.diagnosticStatus === 'unrecognized'
-                ? 'Aún no reconocemos la causa exacta. Se registró información técnica para revisar este caso.'
-                : '';
-        }
-
         function formatDuration(value) {
             let seconds = 0;
             if (typeof value === 'number' && Number.isFinite(value)) {
@@ -463,9 +457,7 @@
                 const data = await response.json();
                 if (controller.signal.aborted) return;
                 if (!response.ok || data.error) {
-                    const error = new Error(data.error || 'No se pudo procesar la solicitud.');
-                    error.diagnosticStatus = data.diagnosticStatus;
-                    throw error;
+                    throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
                 mostrarResultados(data);
@@ -484,8 +476,7 @@
                         if (!formatsResponse.ok || formatsData.error) {
                             mostrarResultados({
                                 ...data,
-                                notice: (formatsData.error || 'No se pudieron obtener las calidades.') +
-                                    (avisoDiagnostico(formatsData) ? '\n' + avisoDiagnostico(formatsData) : '')
+                                notice: formatsData.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'
                             });
                             return;
                         }
@@ -516,8 +507,7 @@
                 const safeMessage = controller.signal.aborted
                     ? 'El análisis tardó demasiado. Inténtalo de nuevo; algunas plataformas pueden tardar más en responder.'
                     : mensajeAmigable(err.message, 'No se pudo analizar este enlace. Inténtalo de nuevo.');
-                errDiv.innerText = safeMessage + (err.diagnosticStatus === 'unrecognized' ? '\n\n' + avisoDiagnostico({ diagnosticStatus: err.diagnosticStatus }) : '');
-                errDiv.style.whiteSpace = 'pre-line';
+                errDiv.innerText = safeMessage;
                 errDiv.classList.remove('hidden');
             } finally {
                 clearTimeout(timeout);
@@ -548,9 +538,7 @@
                 });
                 const result = await response.json();
                 if (!response.ok) {
-                    const error = new Error(result.error || 'No se pudo cargar la galería.');
-                    error.diagnosticStatus = result.diagnosticStatus;
-                    throw error;
+                    throw new Error(result.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
                 galleryMessage.textContent = result.title + ' · ' + result.count + ' elemento(s)' + (result.limited ? ' · límite de 20 alcanzado' : '');
                 result.entries.forEach(entry => {
@@ -579,7 +567,7 @@
                     galleryList.appendChild(card);
                 });
             } catch (error) {
-                galleryMessage.textContent = mensajeAmigable(error.message, 'No se pudo cargar la galería. Inténtalo de nuevo.') + (error.diagnosticStatus === 'unrecognized' ? ' ' + avisoDiagnostico({ diagnosticStatus: error.diagnosticStatus }) : '');
+                galleryMessage.textContent = mensajeAmigable(error.message, 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
             } finally {
                 galleryButton.disabled = false;
                 galleryButton.textContent = 'Volver a explorar galería';

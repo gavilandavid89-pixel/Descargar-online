@@ -1617,7 +1617,8 @@ app.get('/api/health', (req, res) => {
     res.json({ ok: true });
 });
 
-function diagnosticState(classified) { return classified ? 'recognized' : 'unrecognized'; }
+const UNKNOWN_DIAGNOSTIC_CODE = 137;
+function diagnosticCode(classified) { return classified?.code || UNKNOWN_DIAGNOSTIC_CODE; }
 
 function classifyExtractionFailure(platform, detail) {
     const text = String(detail || '').toLowerCase();
@@ -1839,18 +1840,10 @@ app.post('/api/info', async (req, res) => {
             detail: detail.slice(0, 1600)
         }));
         const classified = classifyExtractionFailure(platform, detail);
-        let publicMessage = classified?.message || 'No se pudo obtener información o formatos válidos de esta URL.';
-        if (!classified && platform === 'tiktok') {
-            publicMessage = 'TikTok no entregó datos multimedia públicos compatibles en este intento. Prueba el enlace directo de la publicación y vuelve a intentarlo.';
-        }
-        if (!classified && platform === 'youtube' && /sign in to confirm|not a bot|login required/i.test(detail)) {
-            publicMessage = process.env.YOUTUBE_COOKIES_FILE || process.env.YTDLP_COOKIES_FILE
-                ? 'YouTube sigue exigiendo verificación con la sesión configurada. Revisa que el archivo de cookies sea válido y esté actualizado.'
-                : 'YouTube exige una verificación desde este servidor. Para enlaces a los que tienes acceso, puedes configurar un archivo de cookies autorizado en Render; sin él, algunos vídeos no estarán disponibles.';
-        }
         res.status(502).json({
-            error: publicMessage, platform, diagnosticId, diagnosticStatus: diagnosticState(classified),
-            ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
+            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            platform, diagnosticId, failureCode: diagnosticCode(classified),
+            ...(classified ? { availability: classified.availability } : {})
         });
     }
 });
@@ -2255,13 +2248,11 @@ app.post('/api/creator/feed', async (req, res) => {
         const detail = String(error?.stderr || error?.message || error || '');
         const diagnosticId = crypto.randomBytes(6).toString('hex');
         console.warn('[creator feed failed]', JSON.stringify({
-            diagnosticId, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
-            statusCode, diagnosticStatus: 'unrecognized', message: detail.slice(0, 1000)
+            diagnosticId, diagnosticCode: UNKNOWN_DIAGNOSTIC_CODE, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
+            statusCode, message: detail.slice(0, 1000)
         }));
-        res.status(statusCode).json({ diagnosticId, diagnosticStatus: 'unrecognized',
-            error: platform === 'tiktok'
-                ? 'No se pudo cargar el perfil en este momento. Inténtalo de nuevo más tarde.'
-                : 'No se pudieron cargar las publicaciones. Comprueba que el perfil sea público e inténtalo de nuevo.'
+        res.status(statusCode).json({ diagnosticId, failureCode: UNKNOWN_DIAGNOSTIC_CODE,
+            error: 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'
         });
     }
 });
@@ -2323,16 +2314,16 @@ app.post('/api/gallery', async (req, res) => {
                 entries.push({ index: 1, title: String(parsedJson.title || 'Publicación'), thumbnail: String(parsedJson.thumbnail || ''), url: directUrl, mediaType: 'media', duration: normalizeDurationSeconds(parsedJson.duration), filesize: Number(parsedJson.filesize || parsedJson.filesize_approx || 0), filesizeApprox: !(Number(parsedJson.filesize || 0) > 0) && Number(parsedJson.filesize_approx || 0) > 0 });
             }
         }
-        if (!entries.length) return res.status(422).json({ error: 'El extractor no encontró elementos de galería separados. Algunas publicaciones se muestran como un solo elemento.', diagnosticId });
+        if (!entries.length) return res.status(422).json({ error: 'Esta publicación no ofrece elementos separados para la galería. Puede que se muestre como una sola pieza.', diagnosticId });
         res.json({ diagnosticId, title: String(parsedJson.title || 'Galería'), count: entries.length, entries, limited: entries.length >= 20 });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         const classified = classifyExtractionFailure(platform, detail);
-        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticStatus: diagnosticState(classified), failureCode: classified?.code || 'UNCLASSIFIED', detail: detail.slice(0, 1000) }));
+        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: diagnosticCode(classified), detail: detail.slice(0, 1000) }));
         res.status(502).json({
-            error: classified?.message || 'No se pudo extraer la galería. Puede que la publicación no exponga elementos separados o que la plataforma limite el acceso.',
-            diagnosticId, diagnosticStatus: diagnosticState(classified),
-            ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
+            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            diagnosticId, failureCode: diagnosticCode(classified),
+            ...(classified ? { availability: classified.availability } : {})
         });
     }
 });
@@ -2451,9 +2442,9 @@ app.post('/api/formats', async (req, res) => {
         }));
         const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({
-            error: classified?.message || 'La información se cargó, pero no se pudieron obtener las calidades de descarga.',
-            platform, diagnosticId, diagnosticStatus: diagnosticState(classified),
-            ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
+            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            platform, diagnosticId, failureCode: diagnosticCode(classified),
+            ...(classified ? { availability: classified.availability } : {})
         });
     }
 });
