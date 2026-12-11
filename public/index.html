@@ -368,6 +368,12 @@
             return raw;
         }
 
+        function avisoDiagnostico(data) {
+            return data?.diagnosticStatus === 'unrecognized'
+                ? 'Aún no reconocemos la causa exacta. Se registró información técnica para revisar este caso.'
+                : '';
+        }
+
         function formatDuration(value) {
             let seconds = 0;
             if (typeof value === 'number' && Number.isFinite(value)) {
@@ -457,8 +463,9 @@
                 const data = await response.json();
                 if (controller.signal.aborted) return;
                 if (!response.ok || data.error) {
-                    const diagnostic = data.diagnosticId ? ` (Diagnóstico: ${data.diagnosticId})` : '';
-                    throw new Error((data.error || 'No se pudo procesar la solicitud.') + diagnostic);
+                    const error = new Error(data.error || 'No se pudo procesar la solicitud.');
+                    error.diagnosticStatus = data.diagnosticStatus;
+                    throw error;
                 }
 
                 mostrarResultados(data);
@@ -477,9 +484,8 @@
                         if (!formatsResponse.ok || formatsData.error) {
                             mostrarResultados({
                                 ...data,
-                                notice: (formatsData.failureCode === 'AUTH_OR_BOT_CHALLENGE' ? 'Estado: acceso público/privado no confirmado. La plataforma bloqueó la extracción desde este servidor. ' : '') +
-                                    (formatsData.error || 'No se pudieron obtener las calidades.') +
-                                    (formatsData.diagnosticId ? ` Código de diagnóstico: ${formatsData.diagnosticId}.` : '')
+                                notice: (formatsData.error || 'No se pudieron obtener las calidades.') +
+                                    (avisoDiagnostico(formatsData) ? '\n' + avisoDiagnostico(formatsData) : '')
                             });
                             return;
                         }
@@ -507,9 +513,11 @@
             } catch (err) {
                 if (controller.signal.aborted && infoAbortController !== controller) return;
                 const errDiv = document.getElementById('errorMessage');
-                errDiv.innerText = controller.signal.aborted
+                const safeMessage = controller.signal.aborted
                     ? 'El análisis tardó demasiado. Inténtalo de nuevo; algunas plataformas pueden tardar más en responder.'
                     : mensajeAmigable(err.message, 'No se pudo analizar este enlace. Inténtalo de nuevo.');
+                errDiv.innerText = safeMessage + (err.diagnosticStatus === 'unrecognized' ? '\n\n' + avisoDiagnostico({ diagnosticStatus: err.diagnosticStatus }) : '');
+                errDiv.style.whiteSpace = 'pre-line';
                 errDiv.classList.remove('hidden');
             } finally {
                 clearTimeout(timeout);
@@ -539,7 +547,11 @@
                     body: JSON.stringify({ url: currentUrl })
                 });
                 const result = await response.json();
-                if (!response.ok) throw new Error((result.error || 'No se pudo cargar la galería.') + (result.diagnosticId ? ' Diagnóstico: ' + result.diagnosticId : ''));
+                if (!response.ok) {
+                    const error = new Error(result.error || 'No se pudo cargar la galería.');
+                    error.diagnosticStatus = result.diagnosticStatus;
+                    throw error;
+                }
                 galleryMessage.textContent = result.title + ' · ' + result.count + ' elemento(s)' + (result.limited ? ' · límite de 20 alcanzado' : '');
                 result.entries.forEach(entry => {
                     const card = document.createElement('button');
@@ -567,7 +579,7 @@
                     galleryList.appendChild(card);
                 });
             } catch (error) {
-                galleryMessage.textContent = mensajeAmigable(error.message, 'No se pudo cargar la galería. Inténtalo de nuevo.');
+                galleryMessage.textContent = mensajeAmigable(error.message, 'No se pudo cargar la galería. Inténtalo de nuevo.') + (error.diagnosticStatus === 'unrecognized' ? ' ' + avisoDiagnostico({ diagnosticStatus: error.diagnosticStatus }) : '');
             } finally {
                 galleryButton.disabled = false;
                 galleryButton.textContent = 'Volver a explorar galería';
@@ -713,6 +725,7 @@
                 notice.innerText = waitingForFormats
                     ? 'Obteniendo enlaces de descarga...'
                     : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
+                notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
                 if (isImage) {
                     const imageDownload = document.createElement('button');

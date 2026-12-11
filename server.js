@@ -1617,6 +1617,8 @@ app.get('/api/health', (req, res) => {
     res.json({ ok: true });
 });
 
+function diagnosticState(classified) { return classified ? 'recognized' : 'unrecognized'; }
+
 function classifyExtractionFailure(platform, detail) {
     const text = String(detail || '').toLowerCase();
 
@@ -1847,7 +1849,7 @@ app.post('/api/info', async (req, res) => {
                 : 'YouTube exige una verificación desde este servidor. Para enlaces a los que tienes acceso, puedes configurar un archivo de cookies autorizado en Render; sin él, algunos vídeos no estarán disponibles.';
         }
         res.status(502).json({
-            error: publicMessage, platform, diagnosticId,
+            error: publicMessage, platform, diagnosticId, diagnosticStatus: diagnosticState(classified),
             ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
         });
     }
@@ -2240,7 +2242,7 @@ app.post('/api/creator/feed', async (req, res) => {
             if (data.creator && (!data.creator.url || data.creator.url === creatorUrl)) data.creator.url = creatorUrl;
         }
         if (!data) throw new Error('No se pudo consultar el perfil desde la fuente original.');
-        const response = { ...data, diagnosticId: crypto.randomBytes(6).toString('hex') };
+        const response = { ...data, diagnosticId: crypto.randomBytes(6).toString('hex'), diagnosticStatus: 'recognized' };
         for (const [key, item] of creatorFeedCache) {
             if (Date.now() - item.time > CREATOR_FEED_CACHE_TTL) creatorFeedCache.delete(key);
         }
@@ -2251,11 +2253,12 @@ app.post('/api/creator/feed', async (req, res) => {
     } catch (error) {
         const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
         const detail = String(error?.stderr || error?.message || error || '');
+        const diagnosticId = crypto.randomBytes(6).toString('hex');
         console.warn('[creator feed failed]', JSON.stringify({
-            platform, sort, cursor: cursor ? 'continuation' : 'first-page',
-            statusCode, message: detail.slice(0, 450)
+            diagnosticId, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
+            statusCode, diagnosticStatus: 'unrecognized', message: detail.slice(0, 1000)
         }));
-        res.status(statusCode).json({
+        res.status(statusCode).json({ diagnosticId, diagnosticStatus: 'unrecognized',
             error: platform === 'tiktok'
                 ? 'No se pudo cargar el perfil en este momento. Inténtalo de nuevo más tarde.'
                 : 'No se pudieron cargar las publicaciones. Comprueba que el perfil sea público e inténtalo de nuevo.'
@@ -2325,9 +2328,10 @@ app.post('/api/gallery', async (req, res) => {
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         const classified = classifyExtractionFailure(platform, detail);
+        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticStatus: diagnosticState(classified), failureCode: classified?.code || 'UNCLASSIFIED', detail: detail.slice(0, 1000) }));
         res.status(502).json({
             error: classified?.message || 'No se pudo extraer la galería. Puede que la publicación no exponga elementos separados o que la plataforma limite el acceso.',
-            diagnosticId,
+            diagnosticId, diagnosticStatus: diagnosticState(classified),
             ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
         });
     }
@@ -2448,7 +2452,7 @@ app.post('/api/formats', async (req, res) => {
         const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({
             error: classified?.message || 'La información se cargó, pero no se pudieron obtener las calidades de descarga.',
-            platform, diagnosticId,
+            platform, diagnosticId, diagnosticStatus: diagnosticState(classified),
             ...(classified ? { failureCode: classified.code, availability: classified.availability } : {})
         });
     }

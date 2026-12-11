@@ -1,3 +1,9 @@
+function avisoDiagnostico(data) {
+    return data?.diagnosticStatus === 'unrecognized'
+        ? ' Aún no reconocemos la causa exacta; se registró información técnica para revisarla.'
+        : '';
+}
+
 function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Inténtalo de nuevo más tarde.') {
     const raw = String(error || '').trim();
     if (!raw || raw.length > 220 || /yt-dlp|ffmpeg|jsondecodeerror|failed to parse json|traceback|stderr|stdout|http error|diagnostic|extractor/i.test(raw)) return fallback;
@@ -334,14 +340,18 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
             });
             const data = await response.json();
             if (requestId !== state.requestId) return;
-            if (!response.ok) throw new Error(mensajeAmigable(data.error, 'No se pudo cargar este perfil. Puede que la plataforma no esté disponible temporalmente.'));
+            if (!response.ok) {
+            const error = new Error(mensajeAmigable(data.error, 'No se pudo cargar este perfil. Puede que la plataforma no esté disponible temporalmente.'));
+            error.diagnosticStatus = data.diagnosticStatus;
+            throw error;
+        }
             state.url = data.creator && data.creator.url ? data.creator.url : state.url;
             renderPage(data, key);
             status().textContent = '';
         } catch (error) {
             if (requestId !== state.requestId) return;
             grid().replaceChildren();
-            status().textContent = mensajeAmigable(error.message);
+            status().textContent = mensajeAmigable(error.message) + (error.diagnosticStatus === 'unrecognized' ? avisoDiagnostico({ diagnosticStatus: error.diagnosticStatus }) : '');
             status().classList.add('creator-error');
             next().disabled = true;
         } finally {
