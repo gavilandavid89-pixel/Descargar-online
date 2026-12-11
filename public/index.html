@@ -644,7 +644,11 @@
         let transcriptionMode = 'source';
         function audioTechnicalLabel(format, includeSize = false) {
             const parts = [];
-            if (format.audioCodec) parts.push(String(format.audioCodec).replace(/^./, c => c.toUpperCase()));
+            if (format.audioCodec) {
+                const codec = String(format.audioCodec).trim().toLowerCase();
+                const codecLabels = { aac: 'AAC', mp3: 'MP3', opus: 'Opus', flac: 'FLAC', vorbis: 'Vorbis', alac: 'ALAC', ac3: 'AC-3', eac3: 'E-AC-3' };
+                parts.push(codecLabels[codec] || String(format.audioCodec).toUpperCase());
+            }
             if (Number(format.bitrateKbps) > 0) parts.push(Math.round(Number(format.bitrateKbps)) + ' kbps');
             if (Number(format.sampleRateHz) > 1000) parts.push((Number(format.sampleRateHz) / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz');
             if (Number(format.bitDepth) > 0) parts.push(Math.round(Number(format.bitDepth)) + '-bit');
