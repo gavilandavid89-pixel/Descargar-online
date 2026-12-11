@@ -248,7 +248,7 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
 
 test('GenDownload de YouTube dispone de hasta 60 segundos por defecto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
+    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \\|\\| '60000'/g) || []).length, 2, 'el timeout real y el límite informado deben usar 60 segundos');
     assert.match(source, /Math\.max\(4000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
 });
 
