@@ -252,7 +252,13 @@
 
     <!-- Guía de uso: separada del descargador e integrada al flujo de la página -->
     <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 mt-20 sm:mt-24 pb-16">
-        <div class="flex flex-col items-center justify-center mb-6 gap-1">
+        <div class="flex flex-col items-center justify-center mb-6 gap-2">
+            <div class="relative flex flex-col items-center gap-2">
+                <button id="downloadAudioButton" type="button" class="hidden rounded-xl border border-amber-300/50 bg-slate-900 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-slate-800" aria-haspopup="true" aria-expanded="false">
+                    <i class="fa-solid fa-music mr-2"></i>Descargar solo audio (MP3)
+                </button>
+                <div id="audioFormatsMenu" class="hidden w-full max-w-sm rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-xl space-y-2" role="menu" aria-label="Calidades de audio disponibles"></div>
+            </div>
             <button id="openTranscriptionButton" type="button" disabled aria-disabled="true" class="rounded-xl border border-slate-700 bg-slate-800 px-5 py-3 text-sm font-semibold text-slate-500 opacity-70 cursor-not-allowed">
                 <i class="fa-solid fa-file-lines mr-2"></i>Transcribir vídeo o audio
             </button>
@@ -754,6 +760,38 @@
                 }
             }
 
+            const audioButton = document.getElementById('downloadAudioButton');
+            const audioMenu = document.getElementById('audioFormatsMenu');
+            const availableAudioFormats = Array.isArray(data.audioFormats) ? data.audioFormats : [];
+            audioMenu.replaceChildren();
+            audioMenu.classList.add('hidden');
+            audioButton.setAttribute('aria-expanded', 'false');
+            audioButton.classList.toggle('hidden', isImage || availableAudioFormats.length === 0);
+            availableAudioFormats.forEach(format => {
+                const option = document.createElement('div');
+                option.className = 'flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-sm';
+                const label = document.createElement('span');
+                label.className = 'min-w-0 text-slate-200';
+                const details = [];
+                if (format.quality) details.push(String(format.quality));
+                if (Number(format.bitrateKbps) > 0) details.push(Math.round(Number(format.bitrateKbps)) + ' kbps');
+                if (format.ext) details.push(String(format.ext).toUpperCase());
+                const size = formatBytes(format.filesize || format.filesizeApprox);
+                if (size) details.push(size);
+                label.textContent = details.join(' · ') || 'Audio disponible';
+                const action = document.createElement('button');
+                action.type = 'button';
+                action.className = 'shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-indigo-500';
+                action.textContent = 'Descargar MP3';
+                action.addEventListener('click', () => {
+                    audioMenu.classList.add('hidden');
+                    audioButton.setAttribute('aria-expanded', 'false');
+                    ejecutarDescargaAudio(format.formatId);
+                });
+                option.append(label, action);
+                audioMenu.appendChild(option);
+            });
+
             // No mostramos comentarios ni datos internos/restringidos del origen.
             const commentsSection = document.getElementById('commentsSection');
             if (commentsSection) commentsSection.classList.add('hidden');
@@ -807,6 +845,32 @@
                 if (!finished) downloadStatusTimer = setTimeout(consultar, 1000);
             };
             consultar();
+        }
+
+        document.getElementById('downloadAudioButton')?.addEventListener('click', () => {
+            const menu = document.getElementById('audioFormatsMenu');
+            const button = document.getElementById('downloadAudioButton');
+            const open = menu.classList.contains('hidden');
+            menu.classList.toggle('hidden', !open);
+            button.setAttribute('aria-expanded', String(open));
+        });
+
+        function ejecutarDescargaAudio(formatId) {
+            if (!currentUrl || !formatId) return;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = '/api/download-audio';
+            form.style.display = 'none';
+            const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
+            for (const [name, value] of Object.entries({ url: currentUrl, formatId: String(formatId), jobId })) {
+                const input = document.createElement('input');
+                input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input);
+            }
+            document.getElementById('downloadStatusText').textContent = 'Preparando MP3';
+            document.getElementById('downloadStatusHint').textContent = 'El audio se convertirá a MP3 y se enviará al dispositivo.';
+            document.getElementById('downloadProgress').classList.remove('hidden');
+            document.body.appendChild(form); form.submit(); form.remove();
+            iniciarSeguimientoDescarga(jobId);
         }
 
         function ejecutarDescargaImagen(url) {
