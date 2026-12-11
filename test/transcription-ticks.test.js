@@ -115,3 +115,32 @@ test('un proceso vivo pero inactivo no genera ticks de CPU', async () => {
     assert.equal(events.some(event => event.type === 'process_cpu_activity'), false,
         'un proceso que solo espera no debe parecer activo por seguir vivo');
 });
+
+
+test('el monitor detecta actividad real de lectura y escritura', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-io-'));
+    const sampleFile = path.join(root, 'sample.bin');
+    try {
+        await fs.writeFile(sampleFile, Buffer.alloc(1024 * 1024));
+        const child = spawn(process.execPath, [
+            '-e',
+            "const fs=require('node:fs');const fd=fs.openSync(process.argv[1],'r');const b=Buffer.alloc(65536);const end=Date.now()+450;while(Date.now()<end){fs.readSync(fd,b,0,b.length,0)}fs.closeSync(fd);",
+            sampleFile
+        ], { stdio: 'ignore' });
+        const events = [];
+        const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 100);
+        try {
+            await new Promise((resolve, reject) => {
+                child.once('error', reject);
+                child.once('close', resolve);
+            });
+            await new Promise(resolve => setTimeout(resolve, 30));
+        } finally {
+            stop();
+        }
+        assert.ok(events.some(event => event.type === 'process_io_activity' && event.details.rchar > 0),
+            'debe registrar bytes leídos por el proceso');
+    } finally {
+        await fs.rm(root, { recursive: true, force: true });
+    }
+});
