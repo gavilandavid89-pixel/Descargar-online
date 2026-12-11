@@ -237,13 +237,19 @@
             </div>
 
             <div id="mediaActionRow" class="mt-6 pt-5 border-t border-slate-700">
-                <div id="audioActionWrap" class="relative w-full" hidden>
-                    <button id="downloadAudioButton" type="button" class="w-full min-h-[58px] rounded-xl border border-amber-300/50 bg-slate-900 px-3 py-3 text-sm font-semibold leading-tight text-amber-100 transition hover:bg-slate-700/80 flex items-center justify-center gap-2 text-center" aria-haspopup="true" aria-expanded="false">
-                        <i class="fa-solid fa-music shrink-0"></i>
-                        <span>Descargar solo audio (MP3)</span>
-                        <i id="audioMenuChevron" class="fa-solid fa-chevron-down shrink-0 text-[10px] hidden"></i>
-                    </button>
-                    <div id="audioFormatsMenu" class="hidden absolute z-30 left-0 right-0 top-full mt-2 rounded-xl border border-slate-600 bg-slate-900 p-2 shadow-2xl space-y-2" role="menu" aria-label="Calidades de audio disponibles"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div id="audioActionWrap" class="relative w-full" hidden>
+                        <button id="downloadAudioButton" type="button" class="w-full min-h-[58px] rounded-xl border border-amber-300/50 bg-slate-900 px-3 py-3 text-sm font-semibold leading-tight text-amber-100 transition hover:bg-slate-700/80 flex items-center justify-center gap-2 text-center" aria-haspopup="true" aria-expanded="false">
+                            <i class="fa-solid fa-music shrink-0"></i><span>Descargar solo audio (MP3)</span>
+                            <i id="audioMenuChevron" class="fa-solid fa-chevron-down shrink-0 text-[10px] hidden"></i>
+                        </button>
+                        <div id="audioFormatsMenu" class="hidden absolute z-30 left-0 right-0 top-full mt-2 rounded-xl border border-slate-600 bg-slate-900 p-2 shadow-2xl space-y-2" role="menu" aria-label="Pistas de audio disponibles"></div>
+                    </div>
+                    <div id="transcriptionActionWrap" class="w-full" hidden>
+                        <button id="openTranscriptionButton" type="button" class="w-full min-h-[58px] rounded-xl border border-slate-600 bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-100 transition hover:border-amber-300/60 hover:bg-slate-800 flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-file-lines"></i>Transcribir
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -263,12 +269,6 @@
 
     <!-- Guía de uso: separada del descargador e integrada al flujo de la página -->
     <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 mt-20 sm:mt-24 pb-16">
-        <div class="flex flex-col items-center justify-center mb-6 gap-2">
-            <button id="openTranscriptionButton" type="button" disabled aria-disabled="true" class="rounded-xl border border-slate-700 bg-slate-800 px-5 py-3 text-sm font-semibold text-slate-500 opacity-70 cursor-not-allowed">
-                <i class="fa-solid fa-file-lines mr-2"></i>Transcribir vídeo o audio
-            </button>
-            <p class="text-xs text-slate-500">Trabajando en ello</p>
-        </div>
         <div class="text-center mb-10 sm:mb-12">
             
             <h2 class="text-2xl sm:text-3xl font-bold text-slate-100 border-0 outline-none shadow-none bg-transparent">Cómo usar MediaGrab Pro</h2>
@@ -363,16 +363,29 @@
     </footer>
 
     <div id="transcriptionModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="transcriptionTitle">
-        <section class="w-full max-w-lg rounded-2xl border border-amber-300/25 bg-slate-900 p-5 shadow-2xl">
+        <section class="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-amber-300/25 bg-slate-900 p-5 shadow-2xl">
             <header class="mb-4 flex items-center justify-between gap-3">
-                <h2 id="transcriptionTitle" class="text-lg font-bold text-white">Transcribir vídeo o audio</h2>
+                <div><h2 id="transcriptionTitle" class="text-lg font-bold text-white">Transcribir audio</h2><p class="mt-1 text-xs text-slate-400">Elige la fuente. El procesamiento se realiza en segundo plano.</p></div>
                 <button id="closeTranscriptionButton" type="button" class="rounded-lg px-3 py-2 text-slate-400 hover:bg-slate-800 hover:text-white" aria-label="Cerrar">✕</button>
             </header>
-            <p class="mb-4 text-sm text-slate-400">Sube un archivo y lo procesaremos en segundo plano. La duración del proceso depende del archivo y de los recursos disponibles.</p>
-            <label for="transcriptionFile" class="mb-2 block text-sm font-semibold text-slate-200">Archivo de vídeo o audio</label>
-            <input id="transcriptionFile" type="file" accept="video/*,audio/*,.mp4,.m4v,.mov,.webm,.mkv,.avi,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.wma" class="block w-full rounded-xl border border-slate-700 bg-slate-950 p-3 text-sm text-slate-200 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-300 file:px-3 file:py-2 file:font-semibold file:text-slate-950">
+            <div class="mb-4 grid grid-cols-2 gap-2">
+                <button id="transcriptionSourceTab" type="button" class="rounded-xl border border-amber-300/50 bg-slate-800 px-3 py-3 text-sm font-semibold text-amber-100">Usar enlace analizado</button>
+                <button id="transcriptionUploadTab" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300">Subir archivo</button>
+            </div>
+            <div id="transcriptionSourcePanel" class="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
+                <h3 class="text-sm font-semibold text-slate-100">Pista de audio del enlace</h3>
+                <p class="mt-1 text-xs text-slate-400">Solo se muestran las pistas que el extractor encontró realmente.</p>
+                <label for="transcriptionAudioFormat" class="mt-4 mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Formato y parámetros disponibles</label>
+                <select id="transcriptionAudioFormat" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm text-slate-100"></select>
+                <p class="mt-3 text-xs text-slate-500">Whisper recibirá esta pista directamente. FFmpeg preparará el audio internamente; no se convierte previamente a MP3.</p>
+            </div>
+            <div id="transcriptionUploadPanel" class="hidden rounded-xl border border-slate-700 bg-slate-950/70 p-4">
+                <h3 class="text-sm font-semibold text-slate-100">Subir vídeo o audio propio</h3>
+                <p class="mt-1 mb-3 text-xs text-slate-400">También puedes transcribir un archivo guardado en tu dispositivo.</p>
+                <input id="transcriptionFile" type="file" accept="video/*,audio/*,.mp4,.m4v,.mov,.webm,.mkv,.avi,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.wma" class="block w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-slate-200 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-300 file:px-3 file:py-2 file:font-semibold file:text-slate-950">
+            </div>
             <div class="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-4">
-                <p id="transcriptionStatus" class="text-sm font-semibold text-slate-100" role="status" aria-live="polite">Esperando archivo</p>
+                <p id="transcriptionStatus" class="text-sm font-semibold text-slate-100" role="status" aria-live="polite">Esperando una fuente</p>
                 <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-700"><div id="transcriptionProgressBar" class="h-full w-0 rounded-full bg-amber-300 transition-all duration-300"></div></div>
                 <p id="transcriptionProgressLabel" class="mt-2 text-xs text-slate-400">0%</p>
             </div>
@@ -486,6 +499,10 @@
             const audioActionWrap = document.getElementById('audioActionWrap');
             const audioMenu = document.getElementById('audioFormatsMenu');
             if (audioActionWrap) audioActionWrap.hidden = true;
+            const transcriptionActionWrap = document.getElementById('transcriptionActionWrap');
+            if (transcriptionActionWrap) transcriptionActionWrap.hidden = true;
+            currentAudioFormats = [];
+            renderTranscriptionAudioOptions([]);
             audioButton?.removeAttribute('data-format-id');
             if (audioButton) audioButton.dataset.mode = '';
             audioButton?.setAttribute('aria-expanded', 'false');
@@ -623,6 +640,65 @@
             }
         });
 
+        let currentAudioFormats = [];
+        let transcriptionMode = 'source';
+        function audioTechnicalLabel(format, includeSize = false) {
+            const parts = [];
+            if (format.audioCodec) parts.push(String(format.audioCodec).replace(/^./, c => c.toUpperCase()));
+            if (Number(format.bitrateKbps) > 0) parts.push(Math.round(Number(format.bitrateKbps)) + ' kbps');
+            if (Number(format.sampleRateHz) > 1000) parts.push((Number(format.sampleRateHz) / 1000).toFixed(1).replace(/\.0$/, '') + ' kHz');
+            if (Number(format.bitDepth) > 0) parts.push(Math.round(Number(format.bitDepth)) + '-bit');
+            if (Number(format.channels) === 1) parts.push('Mono');
+            else if (Number(format.channels) === 2) parts.push('Estéreo');
+            else if (Number(format.channels) > 2) parts.push(Math.round(Number(format.channels)) + ' canales');
+            if (format.ext) parts.push(String(format.ext).toUpperCase());
+            if (includeSize) {
+                const size = formatBytes(format.filesize || format.filesizeApprox);
+                if (size) parts.push(size);
+            }
+            return parts.join(' · ') || 'Datos técnicos no informados';
+        }
+        function deduplicateAudioChoices(formats) {
+            const seen = new Set();
+            return (Array.isArray(formats) ? formats : []).filter(format => {
+                const fields = [format.audioCodec || '', Number(format.bitrateKbps) || '', Number(format.sampleRateHz) || '', Number(format.bitDepth) || '', Number(format.channels) || '', Number(format.filesize) || '', String(format.ext || '').toLowerCase()];
+                if (!fields.slice(0, 6).some(value => value !== '')) return true;
+                const key = fields.join('|');
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
+        }
+        function setTranscriptionMode(mode) {
+            transcriptionMode = mode === 'source' && currentAudioFormats.length ? 'source' : 'upload';
+            document.getElementById('transcriptionSourcePanel').classList.toggle('hidden', transcriptionMode !== 'source');
+            document.getElementById('transcriptionUploadPanel').classList.toggle('hidden', transcriptionMode !== 'upload');
+            document.getElementById('transcriptionSourceTab').className = transcriptionMode === 'source'
+                ? 'rounded-xl border border-amber-300/50 bg-slate-800 px-3 py-3 text-sm font-semibold text-amber-100'
+                : 'rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300';
+            document.getElementById('transcriptionUploadTab').className = transcriptionMode === 'upload'
+                ? 'rounded-xl border border-amber-300/50 bg-slate-800 px-3 py-3 text-sm font-semibold text-amber-100'
+                : 'rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300';
+        }
+        function renderTranscriptionAudioOptions(formats) {
+            const select = document.getElementById('transcriptionAudioFormat');
+            const sourcePanel = document.getElementById('transcriptionSourcePanel');
+            const sourceTab = document.getElementById('transcriptionSourceTab');
+            select.replaceChildren();
+            currentAudioFormats = deduplicateAudioChoices(formats);
+            currentAudioFormats.forEach(format => {
+                const option = document.createElement('option');
+                option.value = String(format.formatId || '');
+                option.textContent = audioTechnicalLabel(format);
+                select.appendChild(option);
+            });
+            const available = currentAudioFormats.length > 0 && currentAudioFormats.every(format => /^[a-f0-9]{36}$/.test(String(format.formatId || '')));
+            sourcePanel.classList.toggle('hidden', !available);
+            sourceTab.disabled = !available;
+            sourceTab.classList.toggle('opacity-40', !available);
+            select.disabled = currentAudioFormats.length <= 1 || !available;
+            if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
+        }
         function mostrarResultados(data) {
             const isImage = data.mediaType === 'image';
             if (galleryTools) {
@@ -778,29 +854,25 @@
             const audioActionWrap = document.getElementById('audioActionWrap');
             const audioMenu = document.getElementById('audioFormatsMenu');
             const audioChevron = document.getElementById('audioMenuChevron');
-            const availableAudioFormats = Array.isArray(data.audioFormats) ? data.audioFormats : [];
+            const availableAudioFormats = deduplicateAudioChoices(data.audioFormats);
             audioMenu.replaceChildren();
             audioMenu.classList.add('hidden');
             audioButton.setAttribute('aria-expanded', 'false');
             audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
+            document.getElementById('transcriptionActionWrap').hidden = isImage;
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
-            availableAudioFormats.forEach((format, index) => {
+            renderTranscriptionAudioOptions(availableAudioFormats);
+            availableAudioFormats.forEach(format => {
                 if (availableAudioFormats.length <= 1) return;
                 const option = document.createElement('button');
                 option.type = 'button';
                 option.setAttribute('role', 'menuitem');
-                option.className = 'w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-3 text-left text-sm transition hover:border-indigo-400 hover:bg-slate-800';
+                option.className = 'w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-3 text-left text-sm transition hover:border-amber-300/60 hover:bg-slate-800';
                 const label = document.createElement('span');
                 label.className = 'min-w-0 text-slate-200';
-                const details = [];
-                if (format.quality) details.push(String(format.quality));
-                if (Number(format.bitrateKbps) > 0) details.push(Math.round(Number(format.bitrateKbps)) + ' kbps');
-                if (format.ext) details.push(String(format.ext).toUpperCase());
-                const size = formatBytes(format.filesize || format.filesizeApprox);
-                if (size) details.push(size);
-                label.textContent = details.join(' · ') || ('Opción de audio ' + (index + 1));
+                label.textContent = audioTechnicalLabel(format, true);
                 const action = document.createElement('span');
                 action.className = 'shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white';
                 action.textContent = 'MP3';
@@ -957,9 +1029,15 @@
             transcriptionProgressLabel.textContent = Math.round(progress) + '%';
             if (message) transcriptionStatus.textContent = message;
         }
-        function openTranscriptionModal() { transcriptionModal.classList.remove('hidden'); document.getElementById('transcriptionFile').focus(); }
+        function openTranscriptionModal() {
+            transcriptionModal.classList.remove('hidden');
+            setTranscriptionMode(currentAudioFormats.length ? 'source' : 'upload');
+            (currentAudioFormats.length ? document.getElementById('transcriptionAudioFormat') : document.getElementById('transcriptionFile'))?.focus();
+        }
         function closeTranscriptionModal() { transcriptionModal.classList.add('hidden'); }
         document.getElementById('openTranscriptionButton')?.addEventListener('click', openTranscriptionModal);
+        document.getElementById('transcriptionSourceTab')?.addEventListener('click', () => setTranscriptionMode('source'));
+        document.getElementById('transcriptionUploadTab')?.addEventListener('click', () => setTranscriptionMode('upload'));
         document.getElementById('closeTranscriptionButton')?.addEventListener('click', closeTranscriptionModal);
         transcriptionModal?.addEventListener('click', event => { if (event.target === transcriptionModal) closeTranscriptionModal(); });
         function pollTranscription(jobId) {
@@ -991,25 +1069,76 @@
             };
             check();
         }
-        document.getElementById('startTranscriptionButton')?.addEventListener('click', () => {
+        document.getElementById('startTranscriptionButton')?.addEventListener('click', async () => {
+            const startButton = document.getElementById('startTranscriptionButton');
+            transcriptionError.classList.add('hidden');
+            transcriptionDownload.disabled = true;
+            transcriptionDownload.dataset.url = '';
+            if (transcriptionMode === 'source') {
+                const formatId = document.getElementById('transcriptionAudioFormat').value;
+                if (!formatId || !currentAudioFormats.some(format => String(format.formatId) === formatId)) {
+                    transcriptionError.textContent = 'Selecciona una pista de audio disponible para este enlace.';
+                    transcriptionError.classList.remove('hidden');
+                    return;
+                }
+                startButton.disabled = true;
+                startButton.textContent = 'Preparando audio…';
+                setTranscriptionProgress(0, 'Obteniendo la pista seleccionada…');
+                try {
+                    const response = await fetch('/api/transcription/jobs/from-source', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ formatId })
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.id) throw new Error(data.error || 'No se pudo iniciar la transcripción.');
+                    transcriptionJobId = data.id;
+                    setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                    pollTranscription(transcriptionJobId);
+                    startButton.textContent = 'Transcripción en curso';
+                } catch (error) {
+                    transcriptionError.textContent = error.message || 'No se pudo preparar el audio del enlace.';
+                    transcriptionError.classList.remove('hidden');
+                    startButton.textContent = 'Reintentar';
+                } finally {
+                    startButton.disabled = false;
+                }
+                return;
+            }
             const fileInput = document.getElementById('transcriptionFile');
             const file = fileInput.files && fileInput.files[0];
-            if (!file) { transcriptionError.textContent = 'Selecciona un archivo de vídeo o audio.'; transcriptionError.classList.remove('hidden'); return; }
-            const formData = new FormData(); formData.append('file', file);
-            transcriptionError.classList.add('hidden'); transcriptionDownload.disabled = true; transcriptionDownload.dataset.url = '';
+            if (!file) {
+                transcriptionError.textContent = 'Selecciona un archivo de vídeo o audio.';
+                transcriptionError.classList.remove('hidden');
+                return;
+            }
+            const formData = new FormData();
+            formData.append('file', file);
             setTranscriptionProgress(0, 'Subiendo archivo…');
-            const startButton = document.getElementById('startTranscriptionButton');
-            startButton.disabled = true; startButton.textContent = 'Subiendo…';
-            const request = new XMLHttpRequest(); request.open('POST', '/api/transcription/jobs');
-            request.upload.addEventListener('progress', event => { if (event.lengthComputable) setTranscriptionProgress(Math.round(event.loaded / event.total * 10), 'Subiendo archivo…'); });
+            startButton.disabled = true;
+            startButton.textContent = 'Subiendo…';
+            const request = new XMLHttpRequest();
+            request.open('POST', '/api/transcription/jobs');
+            request.upload.addEventListener('progress', event => {
+                if (event.lengthComputable) setTranscriptionProgress(Math.round(event.loaded / event.total * 10), 'Subiendo archivo…');
+            });
             request.addEventListener('load', () => {
-                startButton.disabled = false; startButton.textContent = 'Iniciar otra transcripción';
-                let data = {}; try { data = JSON.parse(request.responseText || '{}'); } catch {}
-                if (request.status !== 202 || !data.id) { transcriptionError.textContent = data.error || 'No se pudo iniciar la transcripción.'; transcriptionError.classList.remove('hidden'); return; }
-                transcriptionJobId = data.id; setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento'); pollTranscription(transcriptionJobId);
+                startButton.disabled = false;
+                startButton.textContent = 'Iniciar otra transcripción';
+                let data = {};
+                try { data = JSON.parse(request.responseText || '{}'); } catch {}
+                if (request.status !== 202 || !data.id) {
+                    transcriptionError.textContent = data.error || 'No se pudo iniciar la transcripción.';
+                    transcriptionError.classList.remove('hidden');
+                    return;
+                }
+                transcriptionJobId = data.id;
+                setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                pollTranscription(transcriptionJobId);
             });
             request.addEventListener('error', () => {
-                startButton.disabled = false; startButton.textContent = 'Reintentar';
+                startButton.disabled = false;
+                startButton.textContent = 'Reintentar';
                 transcriptionError.textContent = 'No se pudo enviar el archivo. Comprueba tu conexión e inténtalo de nuevo.';
                 transcriptionError.classList.remove('hidden');
             });
