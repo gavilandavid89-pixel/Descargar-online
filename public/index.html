@@ -923,27 +923,32 @@
             const percentLabel = document.getElementById('downloadProgressPercent');
             const progressbar = bar?.parentElement;
             const percent = Math.max(0, Math.min(100, Number(data.percent) || 0));
-            const isAudio = data.kind === 'audio' || /audio|MP3/i.test(String(data.phase || ''));
             const failed = data.status === 'error' || data.status === 'cancelled';
-            const completed = data.status === 'completed';
-            const phaseLabels = isAudio ? {
-                'en cola': 'En espera para procesar audio',
-                'analizando audio': 'Preparando pista de audio',
-                'convirtiendo a MP3': 'Convirtiendo a MP3',
-                'enviando MP3': 'Enviando MP3 al dispositivo',
-                'completado': 'MP3 listo',
-                'error': 'No se pudo preparar el MP3'
-            } : {
-                'en cola': 'En espera',
-                'analizando': 'Analizando el enlace',
-                'uniendo pistas sin recodificar': 'Uniendo pistas originales',
-                'completado': 'Descarga lista',
-                'error': 'No se pudo preparar la descarga'
+            const completed = data.status === 'completed' || data.phase === 'descarga iniciada';
+            const phaseLabels = {
+                'preparando descarga': 'Preparando descarga',
+                'conectando al servidor': 'Conectando al servidor',
+                'esperando proveedor': 'Esperando proveedor',
+                'obteniendo video': 'Obteniendo vídeo',
+                'preparando video': 'Preparando vídeo',
+                'descarga iniciada': 'Descarga iniciada',
+                // Compatibilidad con estados que aún puedan llegar de una petición anterior.
+                'en cola': 'Esperando proveedor',
+                'analizando': 'Conectando al servidor',
+                'analizando audio': 'Conectando al servidor',
+                'descargando desde la plataforma': 'Obteniendo vídeo',
+                'convirtiendo a MP3': 'Preparando vídeo',
+                'validando archivo original': 'Preparando vídeo',
+                'uniendo pistas sin recodificar': 'Preparando vídeo',
+                'enviando al dispositivo': 'Descarga iniciada',
+                'enviando MP3': 'Descarga iniciada',
+                'completado': 'Descarga iniciada',
+                'error': 'No se pudo iniciar la descarga'
             };
-            status.textContent = failed ? (isAudio ? 'No se pudo preparar el MP3' : 'No se pudo preparar la descarga')
-                : completed ? (isAudio ? 'MP3 listo' : 'Descarga lista')
-                : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
-            hint.textContent = data.message || (failed ? 'Vuelve a intentarlo.' : completed ? 'El archivo se envió correctamente.' : 'Estamos preparando el archivo.');
+            status.textContent = failed ? 'No se pudo iniciar la descarga'
+                : completed ? 'Descarga iniciada'
+                : phaseLabels[data.phase] || 'Preparando descarga';
+            hint.textContent = failed ? 'Vuelve a intentarlo.' : completed ? 'El navegador ya recibió la descarga. Comprueba las descargas.' : 'Estamos preparando el archivo.';
             if (bar) bar.style.width = percent + '%';
             if (percentLabel) percentLabel.textContent = Math.round(percent) + '%';
             if (progressbar) progressbar.setAttribute('aria-valuenow', String(Math.round(percent)));
@@ -968,7 +973,7 @@
                     if (response.ok) {
                         const data = await response.json();
                         mostrarProgresoDescarga(data);
-                        if (data.status === 'completed') {
+                        if (data.status === 'completed' || data.phase === 'descarga iniciada') {
                             finished = true;
                             downloadStatusTimer = setTimeout(() => {
                                 document.getElementById('downloadProgress').classList.add('hidden');
@@ -1012,7 +1017,7 @@
                 const input = document.createElement('input');
                 input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input);
             }
-            mostrarProgresoDescarga({ kind: 'audio', status: 'active', phase: 'en cola', percent: 0, message: 'Esperando para preparar el audio seleccionado.' });
+            mostrarProgresoDescarga({ kind: 'audio', status: 'active', phase: 'preparando descarga', percent: 0 });
             document.body.appendChild(form); form.submit(); form.remove();
             iniciarSeguimientoDescarga(jobId);
         }
@@ -1052,7 +1057,7 @@
                 form.appendChild(input);
             }
 
-            mostrarProgresoDescarga({ kind: 'video', status: 'active', phase: 'analizando', percent: 0, message: 'Comprobando el enlace y preparando el vídeo.' });
+            mostrarProgresoDescarga({ kind: 'video', status: 'active', phase: 'preparando descarga', percent: 0 });
             document.body.appendChild(form);
             form.submit();
             form.remove();
