@@ -2817,12 +2817,34 @@ async function openGenDownloadAudioStream(url, signal) {
             await response.body.cancel().catch(() => {});
             throw new Error('El audio supera el límite de tamaño permitido.');
         }
-        let received = 0;
-        const limiter = new Transform({ transform(chunk, encoding, callback) {
-            received += chunk.length;
-            callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
-        }});
-        const stream = Readable.fromWeb(response.body).pipe(limiter);
+        let received = 0, idleTimer = null;
+        const sourceStream = Readable.fromWeb(response.body);
+        const resetIdleTimer = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => {
+                const error = new Error('El proveedor dejó de transmitir la pista de audio.');
+                sourceStream.destroy(error);
+            }, 90000);
+            idleTimer.unref?.();
+        };
+        const limiter = new Transform({
+            transform(chunk, encoding, callback) {
+                received += chunk.length;
+                resetIdleTimer();
+                callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
+            },
+            flush(callback) {
+                clearTimeout(idleTimer);
+                callback();
+            }
+        });
+        sourceStream.once('error', error => limiter.destroy(error));
+        limiter.once('close', () => {
+            clearTimeout(idleTimer);
+            sourceStream.destroy();
+        });
+        resetIdleTimer();
+        const stream = sourceStream.pipe(limiter);
         return { stream, sourceHost: new URL(current).hostname };
     }
     throw new Error('No se pudo resolver el enlace de audio del proveedor.');
