@@ -3015,6 +3015,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
             console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
             return {
                 url: providerFormat.url,
+                subtitleSourceUrl: url,
                 openStream: onRetry => openGenDownloadAudioStream(providerFormat.url, undefined, onRetry),
                 filename: 'audio.' + ext,
                 size: Number(selected.filesize || 0) || 0,
@@ -3034,7 +3035,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
         const probe = await probeMedia(outputPath);
         if (!probe.audio) throw new Error('La opción seleccionada no contiene una pista de audio.');
         console.info('[transcription source ready]', JSON.stringify({ platform, bytes: stat.size, elapsedMs: Date.now() - startedAt }));
-        return { path: outputPath, filename: 'audio.' + ext };
+        return { path: outputPath, filename: 'audio.' + ext, subtitleSourceUrl: url };
     } catch (error) {
         await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
         throw error;
