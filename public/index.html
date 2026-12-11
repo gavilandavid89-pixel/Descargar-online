@@ -383,7 +383,6 @@
                 <p class="mt-1 text-xs text-slate-400">Solo se muestran las pistas que el extractor encontró realmente.</p>
                 <label for="transcriptionAudioFormat" class="mt-4 mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Formato y parámetros disponibles</label>
                 <select id="transcriptionAudioFormat" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm text-slate-100"></select>
-                <p class="mt-3 text-xs text-slate-500">Whisper recibirá esta pista directamente. FFmpeg preparará el audio internamente; no se convierte previamente a MP3.</p>
             </div>
             <div id="transcriptionUploadPanel" class="hidden rounded-xl border border-slate-700 bg-slate-950/70 p-4">
                 <h3 class="text-sm font-semibold text-slate-100">Subir vídeo o audio propio</h3>
@@ -1066,6 +1065,7 @@
 
         let transcriptionJobId = '';
         let transcriptionPollTimer = null;
+        let transcriptionRunToken = 0;
         const transcriptionModal = document.getElementById('transcriptionModal');
         const transcriptionStatus = document.getElementById('transcriptionStatus');
         const transcriptionProgressBar = document.getElementById('transcriptionProgressBar');
@@ -1089,12 +1089,16 @@
         document.getElementById('transcriptionUploadTab')?.addEventListener('click', () => setTranscriptionMode('upload'));
         document.getElementById('closeTranscriptionButton')?.addEventListener('click', closeTranscriptionModal);
         transcriptionModal?.addEventListener('click', event => { if (event.target === transcriptionModal) closeTranscriptionModal(); });
-        function pollTranscription(jobId) {
+        function pollTranscription(jobId, runToken) {
             if (transcriptionPollTimer) clearTimeout(transcriptionPollTimer);
+            transcriptionPollTimer = null;
+            const isCurrentRun = () => runToken === transcriptionRunToken && jobId === transcriptionJobId;
             const check = async () => {
+                if (!isCurrentRun()) return;
                 try {
                     const response = await fetch('/api/transcription/jobs/' + encodeURIComponent(jobId), { cache: 'no-store' });
                     const data = await response.json();
+                    if (!isCurrentRun()) return;
                     if (!response.ok) throw new Error(data.error || 'No se pudo consultar la transcripción.');
                     setTranscriptionProgress(data.progress, data.message);
                     if (data.status === 'completed' && data.canDownload) {
@@ -1110,16 +1114,21 @@
                         return;
                     }
                 } catch (error) {
+                    if (!isCurrentRun()) return;
                     transcriptionError.textContent = error.message || 'No se pudo consultar el estado.';
                     transcriptionError.classList.remove('hidden');
                     return;
                 }
-                transcriptionPollTimer = setTimeout(check, 2000);
+                if (isCurrentRun()) transcriptionPollTimer = setTimeout(check, 2000);
             };
             check();
         }
         document.getElementById('startTranscriptionButton')?.addEventListener('click', async () => {
             const startButton = document.getElementById('startTranscriptionButton');
+            const runToken = ++transcriptionRunToken;
+            if (transcriptionPollTimer) clearTimeout(transcriptionPollTimer);
+            transcriptionPollTimer = null;
+            transcriptionJobId = '';
             transcriptionError.classList.add('hidden');
             transcriptionDownload.disabled = true;
             transcriptionDownload.dataset.url = '';
@@ -1140,12 +1149,14 @@
                         body: JSON.stringify({ formatId })
                     });
                     const data = await response.json();
+                    if (runToken !== transcriptionRunToken) return;
                     if (!response.ok || !data.id) throw new Error(data.error || 'No se pudo iniciar la transcripción.');
                     transcriptionJobId = data.id;
                     setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
-                    pollTranscription(transcriptionJobId);
+                    pollTranscription(transcriptionJobId, runToken);
                     startButton.textContent = 'Transcripción en curso';
                 } catch (error) {
+                    if (runToken !== transcriptionRunToken) return;
                     transcriptionError.textContent = error.message || 'No se pudo preparar el audio del enlace.';
                     transcriptionError.classList.remove('hidden');
                     startButton.textContent = 'Reintentar';
@@ -1169,9 +1180,10 @@
             const request = new XMLHttpRequest();
             request.open('POST', '/api/transcription/jobs');
             request.upload.addEventListener('progress', event => {
-                if (event.lengthComputable) setTranscriptionProgress(Math.round(event.loaded / event.total * 10), 'Subiendo archivo…');
+                if (runToken === transcriptionRunToken && event.lengthComputable) setTranscriptionProgress(Math.round(event.loaded / event.total * 10), 'Subiendo archivo…');
             });
             request.addEventListener('load', () => {
+                if (runToken !== transcriptionRunToken) return;
                 startButton.disabled = false;
                 startButton.textContent = 'Iniciar otra transcripción';
                 let data = {};
@@ -1183,9 +1195,10 @@
                 }
                 transcriptionJobId = data.id;
                 setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
-                pollTranscription(transcriptionJobId);
+                pollTranscription(transcriptionJobId, runToken);
             });
             request.addEventListener('error', () => {
+                if (runToken !== transcriptionRunToken) return;
                 startButton.disabled = false;
                 startButton.textContent = 'Reintentar';
                 transcriptionError.textContent = 'No se pudo enviar el archivo. Comprueba tu conexión e inténtalo de nuevo.';
