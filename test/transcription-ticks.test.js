@@ -56,11 +56,12 @@ test('el monitor detecta consumo real de CPU del proceso, no solo que siga vivo'
 test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper', async () => {
     const manager = await fs.readFile(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
     const router = await fs.readFile(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
+    const ticks = await fs.readFile(path.join(__dirname, '..', 'transcription', 'ticks.js'), 'utf8');
     assert.match(manager, /probeDuration\(job\.inputPath,processActivity\(job,'ffprobe'\)\)/);
     assert.match(manager, /processActivity\(job,'ffmpeg'\)/);
     assert.match(manager, /processActivity\(job,'whisper'\)/);
     assert.match(manager, /engine_progress/);
-    assert.match(manager, /process_cpu_activity/);
+    assert.match(ticks, /process_cpu_activity/);
     assert.match(router, /router\.get\('\/jobs\/:id\/ticks'/);
     assert.match(router, /manager\.getTicks\(req\.params\.id\)/);
 });
