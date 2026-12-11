@@ -5,6 +5,9 @@ function createTranscriptionRouter(options={}){
  const router=express.Router(),uploadRoot=options.uploadRoot||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
  const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de nuevas transcripciones. Inténtalo más tarde.'}});
  fs.mkdirSync(uploadRoot,{recursive:true});const manager=options.manager||createTranscriptionManager(options);
+ function isAllowedRemoteAudioUrl(value){
+  try{const parsed=new URL(value);const host=parsed.hostname.toLowerCase().replace(/\\.$/,'');return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&['gendownload.com','dl.gendownload.com'].includes(host)&&parsed.pathname==='/api/stream'&&Boolean(parsed.searchParams.get('t'))&&/^\\d+$/.test(parsed.searchParams.get('i')||'');}catch{return false;}
+ }
  const extensions=new Set(['.mp4','.m4v','.mov','.webm','.mkv','.avi','.mpeg','.mpg','.mp3','.m4a','.aac','.wav','.ogg','.opus','.flac','.wma']);
  const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,uploadRoot),filename:(_r,_f,cb)=>cb(null,crypto.randomBytes(16).toString('hex')+'.upload')}),limits:{fileSize:MAX_FILE_BYTES,files:1},fileFilter:(_r,file,cb)=>{
   const mime=String(file.mimetype||'').toLowerCase(),ext=path.extname(file.originalname||'').toLowerCase();
@@ -25,10 +28,11 @@ function createTranscriptionRouter(options={}){
   let source;
   try{
    source=await options.resolveSource(formatId);
-   if(!source?.path)throw new Error('No se pudo preparar la pista de audio.');
-   const stat=await fs.promises.stat(source.path);
-   const job=await manager.enqueue({path:source.path,size:stat.size,originalname:source.filename||'audio'});
-   await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
+   if(!source?.path&&!source?.url)throw new Error('No se pudo preparar la pista de audio.');
+   if(source.url&&!isAllowedRemoteAudioUrl(source.url))throw new Error('El enlace de audio remoto no pertenece al proveedor permitido.');
+   const stat=source.path?await fs.promises.stat(source.path):null;
+   const job=await manager.enqueue(source.url?{url:source.url,size:Number(source.size||0),originalname:source.filename||'audio'}:{path:source.path,size:stat.size,originalname:source.filename||'audio'});
+   if(source.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
    res.setHeader('Cache-Control','no-store');return res.status(202).json(job);
   }catch(error){
    if(source?.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
