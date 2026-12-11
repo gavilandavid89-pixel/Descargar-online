@@ -53,7 +53,7 @@ function createTranscriptionManager(options={}){
   }
  }
  function publicJob(job){
-  return {id:job.id,status:job.status,phase:job.phase,progress:job.progress,message:job.message,filename:job.filename,createdAt:job.createdAt,updatedAt:job.updatedAt,canDownload:job.status==='completed'&&fs.existsSync(job.transcriptPath),tickCount:job.tickCount||0,lastTickAt:job.lastTickAt||null,lastActivityAt:job.lastActivityAt||null,lastActivityType:job.lastActivityType||null,currentProcess:job.currentProcess||null};
+  return {id:job.id,status:job.status,phase:job.phase,progress:job.progress,message:job.message,filename:job.filename,createdAt:job.createdAt,updatedAt:job.updatedAt,canDownload:job.status==='completed'&&fs.existsSync(job.transcriptPath),tickPersistenceError:!!job.tickPersistenceError,tickCount:job.tickCount||0,lastTickAt:job.lastTickAt||null,lastActivityAt:job.lastActivityAt||null,lastActivityType:job.lastActivityType||null,currentProcess:job.currentProcess||null};
  }
  function record(job,type,details){return job.tickRecorder.record(type,details);}
  function processActivity(job,processName){
@@ -132,7 +132,11 @@ function createTranscriptionManager(options={}){
    patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.',currentProcess:null});
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
   }finally{
-   await job.tickRecorder.flush();
+   try{await job.tickRecorder.flush();}
+   catch(error){
+    patch(job,{tickPersistenceError:true});
+    console.error('[transcription-ticks]',job.id,'persistence failed:',error.message);
+   }
   }
  }
  async function drain(){
