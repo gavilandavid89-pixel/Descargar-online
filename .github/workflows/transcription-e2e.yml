@@ -49,6 +49,23 @@ jobs:
       - name: Build the same Docker image used by Render
         run: docker build --progress=plain -t mediagrab-transcription-e2e .
 
+      - name: Test the integrated TikTok native-caption extractor against a public video
+        run: |
+          mkdir -p /tmp/transcription-e2e
+          docker run --rm -v /tmp/transcription-e2e:/results mediagrab-transcription-e2e \
+            /opt/tiktok-transcript-venv/bin/python /app/transcription/tiktok_native.py \
+            https://www.tiktok.com/@tiktok/video/7717801318034787615 /results/tiktok-native.json
+          jq -e '.transcript | type == "string" and length > 0' /tmp/transcription-e2e/tiktok-native.json
+          jq -r '"TikTok native captions: " + (.transcript | length | tostring) + " characters; language=" + (.transcript_lang // "unknown")' /tmp/transcription-e2e/tiktok-native.json
+      - name: Verify TikTok creator profile metadata in the production image
+        run: |
+          mkdir -p /tmp/transcription-e2e
+          docker run --rm -v /tmp/transcription-e2e:/results mediagrab-transcription-e2e \
+            /opt/tiktok-transcript-venv/bin/python /app/transcription/tiktok_native.py \
+            --metadata https://www.tiktok.com/@tiktok/video/7717801318034787615 /results/tiktok-creator.json
+          jq -e '.author.unique_id == "tiktok" and (.author_stats.followers // 0) > 0 and (.stats.plays // 0) > 0' /tmp/transcription-e2e/tiktok-creator.json
+          jq -r '"TikTok creator metadata: @" + .author.unique_id + "; followers=" + (.author_stats.followers|tostring) + "; likes=" + (.author_stats.likes|tostring) + "; videos=" + (.author_stats.videos|tostring)' /tmp/transcription-e2e/tiktok-creator.json
+
       - name: Start application container
         run: |
           docker run -d --name transcription-e2e --memory=512m --memory-swap=512m --cpus=1 -p 3000:3000 \
@@ -64,6 +81,16 @@ jobs:
           docker logs transcription-e2e
           echo "Application did not become healthy"
           exit 1
+
+      - name: Verify the creator profile API returns TikTok-native profile statistics
+        run: |
+          curl --fail --silent --show-error \
+            -H 'Content-Type: application/json' \
+            -d '{"url":"https://www.tiktok.com/@tiktok","limit":1}' \
+            http://127.0.0.1:3000/api/creator/feed \
+            -o /tmp/transcription-e2e/creator-profile.json
+          jq -e '.creator.platform == "tiktok" and (.creator.subscribers // 0) > 0 and (.creator.likes // 0) > 0 and (.creator.videos // 0) > 0 and (.entries | length) > 0' /tmp/transcription-e2e/creator-profile.json
+          jq -r '"Creator API: " + .creator.title + "; followers=" + (.creator.subscribers|tostring) + "; likes=" + (.creator.likes|tostring) + "; videos=" + (.creator.videos|tostring)'
 
       - name: Create an MP4 fixture containing the speech sample
         run: |

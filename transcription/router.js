@@ -1,6 +1,9 @@
 'use strict';
 const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer'),rateLimit=require('express-rate-limit');
 const {createTranscriptionManager,MAX_FILE_BYTES}=require('./manager');
+function isAllowedRemoteAudioUrl(value){
+ try{const parsed=new URL(value);const host=parsed.hostname.toLowerCase().replace(/\.$/,'');return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&['gendownload.com','dl.gendownload.com'].includes(host)&&parsed.pathname==='/api/stream'&&Boolean(parsed.searchParams.get('t'))&&/^\d+$/.test(parsed.searchParams.get('i')||'');}catch{return false;}
+}
 function createTranscriptionRouter(options={}){
  const router=express.Router(),uploadRoot=options.uploadRoot||process.env.TRANSCRIPTION_DATA_DIR||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
  const uploadLimiter=rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de nuevas transcripciones. Inténtalo más tarde.'}});
@@ -25,10 +28,13 @@ function createTranscriptionRouter(options={}){
   let source;
   try{
    source=await options.resolveSource(formatId);
-   if(!source?.path)throw new Error('No se pudo preparar la pista de audio.');
-   const stat=await fs.promises.stat(source.path);
-   const job=await manager.enqueue({path:source.path,size:stat.size,originalname:source.filename||'audio'});
-   await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
+   if(!source?.path&&!source?.url)throw new Error('No se pudo preparar la pista de audio.');
+   if(source.url&&!isAllowedRemoteAudioUrl(source.url))throw new Error('El enlace de audio remoto no pertenece al proveedor permitido.');
+   const stat=source.path?await fs.promises.stat(source.path):null;
+   if(source.url&&typeof source.openStream!=='function')throw new Error('No se pudo preparar el flujo remoto de audio.');
+    const subtitleSourceUrl=typeof source.subtitleSourceUrl==='string'&&source.subtitleSourceUrl.length<=2048?source.subtitleSourceUrl:null;
+    const job=await manager.enqueue(source.url?{openStream:source.openStream,size:Number(source.size||0),durationSeconds:Number(source.durationSeconds||0),subtitleSourceUrl,originalname:source.filename||'audio'}:{path:source.path,size:stat.size,subtitleSourceUrl,originalname:source.filename||'audio'});
+   if(source.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
    res.setHeader('Cache-Control','no-store');return res.status(202).json(job);
   }catch(error){
    if(source?.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
@@ -62,4 +68,4 @@ function createTranscriptionRouter(options={}){
  router.use((error,_req,res,_next)=>{console.error('[transcription-router]',error);if(!res.headersSent)return res.status(400).json({error:'No se pudo procesar la solicitud.'});});
  return router;
 }
-module.exports={createTranscriptionRouter};
+module.exports={createTranscriptionRouter,isAllowedRemoteAudioUrl};

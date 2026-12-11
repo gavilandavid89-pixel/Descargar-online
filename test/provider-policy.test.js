@@ -61,7 +61,7 @@ test('GenDownload se invoca únicamente según la política de proveedor princip
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
     assert.match(source, /if \(providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'\)/);
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
     assert.ok(source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube')") < source.indexOf('youtubeExtractorDeadline = Date.now() + 10000'), 'el presupuesto de yt-dlp debe empezar después del intento de GenDownload');
 });
@@ -246,10 +246,10 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
     assert.doesNotMatch(key, /f\.formatId/, 'formatId no debe impedir colapsar duplicados exactos');
 });
 
-test('GenDownload de YouTube dispone de hasta 60 segundos por defecto', () => {
+test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/g) || []).length, 2, 'el timeout real y el límite informado deben usar 60 segundos');
-    assert.match(source, /Math\.max\(4000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
+    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 2, 'el timeout real y el límite informado deben usar 120 segundos');
+    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
 });
 
 test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {

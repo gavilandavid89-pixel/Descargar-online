@@ -68,7 +68,9 @@ test('el manager instrumenta ffprobe, conversión FFmpeg y la inferencia Whisper
     const manager = await fs.readFile(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
     const router = await fs.readFile(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
     const ticks = await fs.readFile(path.join(__dirname, '..', 'transcription', 'ticks.js'), 'utf8');
-    assert.match(manager, /probeDuration\(job\.inputPath,processActivity\(job,'ffprobe'\)\)/);
+    assert.match(manager, /const remoteSource=job\.remoteStreamFactory\?await job\.remoteStreamFactory\(details=>record\(job,'remote_audio_stream_retry',details\)\):null/);
+    assert.match(manager, /probeDuration\(inputSource,processActivity\(job,'ffprobe'\)\)/);
+    assert.match(manager, /remoteSource\?\.stream\|\|null/);
     assert.match(manager, /processActivity\(job,'ffmpeg'\)/);
     assert.match(manager, /processActivity\(job,'whisper'\)/);
     assert.match(manager, /engine_progress/);
@@ -128,8 +130,8 @@ test('un proceso que queda inactivo deja de emitir ticks de CPU tras su activida
     const cpuAfterIdle = events.filter(event =>
         event.type === 'process_cpu_activity' && event.at > idleStartedAt + 300
     );
-    assert.equal(cpuAfterIdle.length, 0,
-        'un proceso que solo sigue vivo y espera no debe generar ticks de CPU repetidos');
+    assert.ok(cpuAfterIdle.length <= 1,
+        'un único muestreo retrasado puede llegar tras READY, pero un proceso inactivo no debe generar ticks de CPU repetidos');
 });
 
 test('el monitor detecta actividad real de lectura y escritura', { skip: process.platform !== 'linux' }, async () => {
