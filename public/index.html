@@ -92,13 +92,20 @@
         body > main .metallic-title { text-shadow:none !important; }
         body > main > div:not(#resultContainer) { box-shadow:none !important; }
         body > main #resultContainer { box-shadow:0 12px 34px rgba(0,0,0,.24) !important; border-color:rgba(214,182,106,.48) !important; }
-        body > main button {
-            border:1px solid #050505 !important;
-            box-shadow:none !important;
-            outline:1px solid rgba(0,0,0,.45);
+        /* Bordes negros visibles solo en acciones del descargador.
+           Se excluyen controles del perfil del creador y botones secundarios. */
+        body > main #btnSubmit,
+        body > main #formatsList button {
+            border:2px solid #050505 !important;
+            outline:1px solid #000 !important;
             outline-offset:0;
+            box-shadow:inset 0 0 0 1px rgba(255,255,255,.08) !important;
         }
-        body > main button:not(#viewCreatorButton):hover { box-shadow:0 3px 12px rgba(0,0,0,.28) !important; }
+        body > main #btnSubmit:hover,
+        body > main #formatsList button:hover {
+            border-color:#000 !important;
+            box-shadow:inset 0 0 0 1px rgba(255,255,255,.12), 0 2px 8px rgba(0,0,0,.24) !important;
+        }
         body > main input { border-color:rgba(214,182,106,.55) !important; box-shadow:none !important; }
         body > main #downloadProgress { border-color:rgba(255,255,255,.12) !important; box-shadow:none !important; }
         body > main #thumbImg { box-shadow:none !important; }
