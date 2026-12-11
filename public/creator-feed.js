@@ -48,6 +48,8 @@
     function showHome() {
         view().classList.add('hidden');
         document.querySelector('body > main').classList.remove('hidden');
+        const howToUse = document.getElementById('howToUse');
+        if (howToUse) howToUse.classList.remove('hidden');
         const responsible = document.getElementById('responsibleSection');
         if (responsible) responsible.classList.remove('hidden');
         const footer = document.querySelector('body > footer');
@@ -58,6 +60,8 @@
 
     function showCreatorShell() {
         document.querySelector('body > main').classList.add('hidden');
+        const howToUse = document.getElementById('howToUse');
+        if (howToUse) howToUse.classList.add('hidden');
         const responsible = document.getElementById('responsibleSection');
         if (responsible) responsible.classList.add('hidden');
         const footer = document.querySelector('body > footer');
