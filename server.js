@@ -10,6 +10,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { createTranscriptionRouter } = require('./transcription/router');
+const { enrichTikTokCreatorPage } = require('./transcription/tiktok_creator');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -2272,6 +2273,7 @@ app.post('/api/creator/feed', async (req, res) => {
             await assertPublicHttpUrl(creatorUrl);
             const creatorPlatform = detectPlatform(creatorUrl);
             data = await getFlatCreatorPage(creatorUrl, creatorPlatform === 'generic' ? platform : creatorPlatform, cursor, limit);
+            if (creatorPlatform === 'tiktok' && data) data = await enrichTikTokCreatorPage(data);
             if (data.creator && (!data.creator.url || data.creator.url === creatorUrl)) data.creator.url = creatorUrl;
         }
         if (!data) throw new Error('No se pudo consultar el perfil desde la fuente original.');
