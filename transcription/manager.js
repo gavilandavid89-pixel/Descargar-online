@@ -41,25 +41,31 @@ function createTranscriptionManager(options={}){
  }
  async function processJob(job){
   try{
-   patch(job,{status:'processing',phase:'preparing',progress:2,message:'Preparando el audio'});
+   patch(job,{status:'processing',phase:'validating',progress:1,message:'Validando el archivo multimedia'});
+   const modelStat=await fs.promises.stat(model);
+   if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
    const duration=await probeDuration(job.inputPath),audio=path.join(job.directory,'audio.wav');
+   patch(job,{phase:'extracting-audio',progress:2,message:'Preparando el audio'});
    await runProcess(ffmpeg,['-nostdin','-hide_banner','-loglevel','error','-y','-i',job.inputPath,'-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-progress','pipe:2','-nostats',audio],output=>{
     const m=/out_time=(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/.exec(output);
     if(m){const seconds=Number(m[1])*3600+Number(m[2])*60+Number(m[3]);patch(job,{progress:Math.min(14,2+Math.floor(seconds/duration*12))});}
    });
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
-   await runProcess(whisper,['-m',model,'-f',audio,'-l','auto','-otxt','-of',outputBase,'-pp','-t',String(threads)],output=>{
+   // Render ejecuta en CPU: desactivar GPU y flash-attention evita seleccionar
+   // backends que no existen en el contenedor y hace explícito el modo compatible.
+   await runProcess(whisper,['-m',model,'-f',audio,'-l','auto','-ng','-nfa','-otxt','-of',outputBase,'-pp','-t',String(threads)],output=>{
     const matches=[...output.matchAll(/(\d{1,3})%/g)];
     if(matches.length){const percent=Number(matches[matches.length-1][1]);patch(job,{progress:Math.max(15,Math.min(94,15+Math.floor(percent*0.79)))});}
    });
+   patch(job,{phase:'checking-transcript',progress:96,message:'Verificando el texto generado'});
    const transcript=outputBase+'.txt',stat=await fs.promises.stat(transcript);
    if(!stat.size)throw new Error('El motor no generó una transcripción con contenido.');
-   patch(job,{phase:'generating',progress:98,message:'Preparando el archivo de texto',transcriptPath:transcript});
+   patch(job,{phase:'generating-download',progress:98,message:'Preparando el archivo de texto',transcriptPath:transcript});
    await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});await fs.promises.rm(audio,{force:true}).catch(()=>{});
    patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada'});
   }catch(error){
-   console.error('[transcription]',job.id,error);
+   console.error('[transcription]',job.id,'phase='+job.phase,error);
    patch(job,{status:'failed',phase:'failed',progress:0,message:'No se pudo completar la transcripción. Comprueba el archivo e inténtalo de nuevo.'});
    await fs.promises.rm(job.directory,{recursive:true,force:true}).catch(()=>{});
   }
