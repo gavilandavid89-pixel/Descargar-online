@@ -236,21 +236,14 @@
 
             </div>
 
-            <div id="mediaActionRow" class="mt-6 pt-5 border-t border-slate-700 flex items-stretch gap-3">
-                <div id="audioActionWrap" class="relative flex-1 min-w-0" hidden>
-                    <button id="downloadAudioButton" type="button" class="w-full min-h-[58px] rounded-xl border border-amber-300/50 bg-slate-900 px-3 py-3 text-xs sm:text-sm font-semibold leading-tight text-amber-100 transition hover:bg-slate-700/80 flex items-center justify-center gap-2 text-center" aria-haspopup="true" aria-expanded="false">
+            <div id="mediaActionRow" class="mt-6 pt-5 border-t border-slate-700">
+                <div id="audioActionWrap" class="relative w-full" hidden>
+                    <button id="downloadAudioButton" type="button" class="w-full min-h-[58px] rounded-xl border border-amber-300/50 bg-slate-900 px-3 py-3 text-sm font-semibold leading-tight text-amber-100 transition hover:bg-slate-700/80 flex items-center justify-center gap-2 text-center" aria-haspopup="true" aria-expanded="false">
                         <i class="fa-solid fa-music shrink-0"></i>
                         <span>Descargar solo audio (MP3)</span>
                         <i id="audioMenuChevron" class="fa-solid fa-chevron-down shrink-0 text-[10px] hidden"></i>
                     </button>
                     <div id="audioFormatsMenu" class="hidden absolute z-30 left-0 right-0 top-full mt-2 rounded-xl border border-slate-600 bg-slate-900 p-2 shadow-2xl space-y-2" role="menu" aria-label="Calidades de audio disponibles"></div>
-                </div>
-                <div class="flex-1 min-w-0 flex flex-col gap-1">
-                    <button id="openTranscriptionButton" type="button" disabled aria-disabled="true" class="w-full min-h-[58px] rounded-xl border border-slate-700 bg-slate-800 px-3 py-3 text-xs sm:text-sm font-semibold leading-tight text-slate-500 opacity-70 cursor-not-allowed flex items-center justify-center gap-2 text-center">
-                        <i class="fa-solid fa-file-lines shrink-0"></i>
-                        <span>Transcribir vídeo o audio</span>
-                    </button>
-                    <p class="text-[11px] text-center text-slate-500">Trabajando en ello</p>
                 </div>
             </div>
 
@@ -270,6 +263,12 @@
 
     <!-- Guía de uso: separada del descargador e integrada al flujo de la página -->
     <section id="howToUse" class="max-w-5xl mx-auto w-full px-4 mt-20 sm:mt-24 pb-16">
+        <div class="flex flex-col items-center justify-center mb-6 gap-2">
+            <button id="openTranscriptionButton" type="button" disabled aria-disabled="true" class="rounded-xl border border-slate-700 bg-slate-800 px-5 py-3 text-sm font-semibold text-slate-500 opacity-70 cursor-not-allowed">
+                <i class="fa-solid fa-file-lines mr-2"></i>Transcribir vídeo o audio
+            </button>
+            <p class="text-xs text-slate-500">Trabajando en ello</p>
+        </div>
         <div class="text-center mb-10 sm:mb-12">
             
             <h2 class="text-2xl sm:text-3xl font-bold text-slate-100 border-0 outline-none shadow-none bg-transparent">Cómo usar MediaGrab Pro</h2>
