@@ -80,7 +80,7 @@ const realApiFormats = [
 
 function runDeduplication(input) {
   const context = { receivedFormats: input, Set, JSON, Array, Object };
-  vm.runInNewContext(implementation + '\nresult = availableFormats;', context);
+  vm.runInNewContext(implementation + '\nresult = deduplicateAudioChoices(receivedFormats);', context);
   return Array.from(context.result);
 }
 
