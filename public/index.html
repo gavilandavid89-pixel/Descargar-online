@@ -700,8 +700,11 @@
             });
             const available = currentAudioFormats.length > 0 && currentAudioFormats.every(format => /^[a-f0-9]{36}$/.test(String(format.formatId || '')));
             sourcePanel.classList.toggle('hidden', !available);
+            sourceTab.hidden = !available;
             sourceTab.disabled = !available;
             sourceTab.classList.toggle('opacity-40', !available);
+            sourceTab.parentElement.classList.toggle('grid-cols-1', !available);
+            sourceTab.parentElement.classList.toggle('grid-cols-2', available);
             select.disabled = currentAudioFormats.length <= 1 || !available;
             if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
         }
