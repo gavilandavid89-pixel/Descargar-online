@@ -807,7 +807,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
     const controller = new AbortController();
     const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(60000, configuredYoutubeTimeout))
+        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
         : 8000;
     const timeoutMs = platform === 'youtube' ? youtubeTimeoutMs : 20000;
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
@@ -1307,7 +1307,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // El límite no afecta a GenDownload, a la API oficial ni a otras plataformas.
     const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubeGenDownloadTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(60000, configuredYoutubeTimeout))
+        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
         : 8000;
     let youtubeExtractorDeadline = null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
@@ -2858,16 +2858,19 @@ async function resolveAudioSourceForTranscription(formatToken) {
         const outputPath = path.join(tempDir, 'source.' + ext);
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
             let providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
-            try {
-                if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace temporal de audio caducó.');
-                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
-            } catch (firstError) {
+            if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 info = await getInfo(url, platform, true, timeout.signal);
                 selected = findSelectedAudio(info);
                 providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected?.formatId);
-                if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw firstError;
-                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
             }
+            if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
+                throw new Error('El enlace temporal de audio caducó o no pudo validarse.');
+            }
+            // No descargamos el audio a un archivo intermedio: FFprobe y FFmpeg
+            // leerán esta URL firmada directamente durante la transcripción.
+            await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+            console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
+            return { url: providerFormat.url, filename: 'audio.' + ext, size: Number(selected.filesize || 0) || 0 };
         } else {
             const base = buildBaseArgs(platform);
             const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
