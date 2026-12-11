@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const dns = require('dns').promises;
 const net = require('net');
 const { promisify } = require('util');
-const { pipeline, Readable, Transform } = require('stream');
+const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -2786,68 +2786,146 @@ async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId 
     return finalPath;
 }
 
-async function openGenDownloadAudioStream(url, signal) {
-    let current = url;
-    for (let redirects = 0; redirects <= 4; redirects++) {
-        await assertPublicHttpsUrl(current);
-        const connectController = new AbortController();
-        const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 120000);
-        let response;
-        try {
-            response = await fetch(current, {
-                redirect: 'manual', signal: signal || connectController.signal,
-                headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*', Range: 'bytes=0-' }
-            });
-        } finally {
-            clearTimeout(connectTimer);
+function openGenDownloadAudioStream(url, signal, onRetry) {
+    const output = new PassThrough();
+    const maxBytes = 250 * 1024 * 1024;
+    let received = 0, retryCount = 0, expectedTotal = null, closed = false, activeSource = null;
+    output.once('close', () => {
+        closed = true;
+        activeSource?.destroy();
+    });
+
+    const retryOrFail = error => {
+        if (closed || output.destroyed) return;
+        const permanent = (Number(error?.status) >= 400 && Number(error?.status) < 500) ||
+            /tamaño máximo|Content-Range inválido/i.test(String(error?.message || ''));
+        if (permanent || retryCount >= 3 || received >= maxBytes) {
+            output.destroy(error);
+            return;
         }
-        if ([301, 302, 303, 307, 308].includes(response.status)) {
-            const location = response.headers.get('location');
-            await response.body?.cancel().catch(() => {});
-            if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
-            current = new URL(location, current).toString();
-            continue;
+        retryCount++;
+        onRetry?.({ attempt: retryCount, bytesReceived: received, errorType: error?.name || 'Error' });
+        const delay = Math.min(1000 * retryCount, 5000);
+        const timer = setTimeout(() => pump(received).catch(retryOrFail), delay);
+        timer.unref?.();
+    };
+
+    async function requestRange(offset) {
+        let current = url;
+        for (let redirects = 0; redirects <= 4; redirects++) {
+            await assertPublicHttpsUrl(current);
+            const connectController = new AbortController();
+            const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 120000);
+            let response;
+            try {
+                response = await fetch(current, {
+                    redirect: 'manual', signal: signal || connectController.signal,
+                    headers: {
+                        'User-Agent': 'MediaGrabPro/1.0',
+                        Accept: '*/*',
+                        Range: 'bytes=' + offset + '-'
+                    }
+                });
+            } finally {
+                clearTimeout(connectTimer);
+            }
+            if ([301, 302, 303, 307, 308].includes(response.status)) {
+                const location = response.headers.get('location');
+                await response.body?.cancel().catch(() => {});
+                if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
+                current = new URL(location, current).toString();
+                continue;
+            }
+            if (!response.ok || !response.body) {
+                await response.body?.cancel().catch(() => {});
+                const error = new Error('El proveedor no pudo entregar la pista de audio (HTTP ' + response.status + ').');
+                error.status = response.status;
+                throw error;
+            }
+
+            const contentRange = response.headers.get('content-range');
+            const rangeMatch = contentRange && /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange);
+            if (response.status === 206) {
+                if (!rangeMatch || Number(rangeMatch[1]) !== offset) {
+                    await response.body.cancel().catch(() => {});
+                    throw new Error('Content-Range inválido al reanudar el audio.');
+                }
+                if (rangeMatch[3] !== '*') {
+                    const total = Number(rangeMatch[3]);
+                    if (expectedTotal !== null && expectedTotal !== total) {
+                        await response.body.cancel().catch(() => {});
+                        throw new Error('Content-Range inválido: cambió el tamaño del audio.');
+                    }
+                    expectedTotal = total;
+                }
+            } else if (offset > 0) {
+                await response.body.cancel().catch(() => {});
+                throw new Error('El proveedor no admite reanudar la pista de audio por rangos.');
+            } else {
+                const contentLength = Number(response.headers.get('content-length') || 0);
+                if (contentLength > 0) expectedTotal = contentLength;
+            }
+
+            const contentLength = Number(response.headers.get('content-length') || 0);
+            if (contentLength > maxBytes || (expectedTotal !== null && expectedTotal > maxBytes)) {
+                await response.body.cancel().catch(() => {});
+                const error = new Error('El audio supera el límite de tamaño permitido.');
+                error.permanent = true;
+                throw error;
+            }
+            return { response, sourceHost: new URL(current).hostname };
         }
-        if (!response.ok || !response.body) {
-            await response.body?.cancel().catch(() => {});
-            throw new Error('El proveedor no pudo entregar la pista de audio.');
-        }
-        const maxBytes = 250 * 1024 * 1024;
-        if (Number(response.headers.get('content-length') || 0) > maxBytes) {
-            await response.body.cancel().catch(() => {});
-            throw new Error('El audio supera el límite de tamaño permitido.');
-        }
-        let received = 0, idleTimer = null;
-        const sourceStream = Readable.fromWeb(response.body);
+        throw new Error('No se pudo resolver el enlace de audio del proveedor.');
+    }
+
+    async function pump(offset) {
+        if (closed || output.destroyed) return;
+        const { response, sourceHost } = await requestRange(offset);
+        const source = Readable.fromWeb(response.body);
+        activeSource = source;
+        let ended = false, retrying = false, idleTimer = null;
         const resetIdleTimer = () => {
             clearTimeout(idleTimer);
-            idleTimer = setTimeout(() => {
-                const error = new Error('El proveedor dejó de transmitir la pista de audio.');
-                sourceStream.destroy(error);
-            }, 90000);
+            idleTimer = setTimeout(() => retry(new Error('El proveedor dejó de transmitir la pista de audio.')), 90000);
             idleTimer.unref?.();
         };
-        const limiter = new Transform({
-            transform(chunk, encoding, callback) {
-                received += chunk.length;
-                resetIdleTimer();
-                callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
-            },
-            flush(callback) {
-                clearTimeout(idleTimer);
-                callback();
-            }
-        });
-        sourceStream.once('error', error => limiter.destroy(error));
-        limiter.once('close', () => {
+        const retry = error => {
+            if (retrying || closed || output.destroyed) return;
+            retrying = true;
             clearTimeout(idleTimer);
-            sourceStream.destroy();
+            source.unpipe(output);
+            source.destroy();
+            retryOrFail(error);
+        };
+
+        source.once('error', retry);
+        source.once('end', () => {
+            ended = true;
+            clearTimeout(idleTimer);
+            if (expectedTotal !== null && received < expectedTotal) {
+                retry(new Error('La conexión terminó antes de completar el audio.'));
+                return;
+            }
+            output.end();
+        });
+        source.once('close', () => {
+            if (!ended && !retrying) retry(new Error('La conexión del proveedor se cerró antes de completar el audio.'));
+        });
+        source.on('data', chunk => {
+            received += chunk.length;
+            if (received > maxBytes || (expectedTotal !== null && received > expectedTotal)) {
+                retry(new Error('El audio supera el tamaño esperado o el límite permitido.'));
+                return;
+            }
+            resetIdleTimer();
         });
         resetIdleTimer();
-        const stream = sourceStream.pipe(limiter);
-        return { stream, sourceHost: new URL(current).hostname };
+        source.pipe(output, { end: false });
+        output.sourceHost = sourceHost;
     }
-    throw new Error('No se pudo resolver el enlace de audio del proveedor.');
+
+    pump(0).catch(retryOrFail);
+    return { stream: output, sourceHost: new URL(url).hostname };
 }
 
 async function downloadGenDownloadAudio(url, destination, signal) {
@@ -2936,7 +3014,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
             console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
             return {
                 url: providerFormat.url,
-                openStream: () => openGenDownloadAudioStream(providerFormat.url),
+                openStream: onRetry => openGenDownloadAudioStream(providerFormat.url, undefined, onRetry),
                 filename: 'audio.' + ext,
                 size: Number(selected.filesize || 0) || 0,
                 durationSeconds: Number(info.duration || 0) || 0
