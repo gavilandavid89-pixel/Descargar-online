@@ -9,6 +9,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { createTranscriptionRouter } = require('./transcription/router');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -70,6 +71,8 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+// Transcripción aislada: rutas, cola, temporales y motor propios.
+app.use('/api/transcription', createTranscriptionRouter());
 app.set('trust proxy', 1);
 
 function normalizeUrl(value) {

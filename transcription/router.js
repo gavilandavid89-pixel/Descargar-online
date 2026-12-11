@@ -1,0 +1,33 @@
+'use strict';
+const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer');
+const {createTranscriptionManager,MAX_FILE_BYTES}=require('./manager');
+function createTranscriptionRouter(options={}){
+ const router=express.Router(),uploadRoot=options.uploadRoot||path.join(os.tmpdir(),'mediagrab-transcription-uploads');
+ fs.mkdirSync(uploadRoot,{recursive:true});const manager=options.manager||createTranscriptionManager(options);
+ const extensions=new Set(['.mp4','.m4v','.mov','.webm','.mkv','.avi','.mpeg','.mpg','.mp3','.m4a','.aac','.wav','.ogg','.opus','.flac','.wma']);
+ const upload=multer({storage:multer.diskStorage({destination:(_r,_f,cb)=>cb(null,uploadRoot),filename:(_r,_f,cb)=>cb(null,crypto.randomBytes(16).toString('hex')+'.upload')}),limits:{fileSize:MAX_FILE_BYTES,files:1},fileFilter:(_r,file,cb)=>{
+  const mime=String(file.mimetype||'').toLowerCase(),ext=path.extname(file.originalname||'').toLowerCase();
+  if(mime.startsWith('video/')||mime.startsWith('audio/')||extensions.has(ext))return cb(null,true);
+  cb(new Error('Selecciona un archivo de vídeo o audio compatible.'));
+ }});
+ router.post('/jobs',(req,res,next)=>upload.single('file')(req,res,error=>{
+  if(error){const tooLarge=error.code==='LIMIT_FILE_SIZE';return res.status(tooLarge?413:400).json({error:tooLarge?'El archivo supera el tamaño máximo permitido.':'No se pudo recibir el archivo.'});}next();
+ }),async(req,res)=>{
+  if(!req.file)return res.status(400).json({error:'Selecciona un archivo para transcribir.'});
+  try{const job=await manager.enqueue(req.file);res.setHeader('Cache-Control','no-store');return res.status(202).json(job);}
+  catch(error){await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});console.error('[transcription-upload]',error);const busy=/cola.*ocupada/i.test(String(error.message||''));return res.status(busy?429:400).json({error:busy?'Hay varias transcripciones en curso. Inténtalo más tarde.':'No se pudo iniciar la transcripción. Comprueba el archivo e inténtalo de nuevo.'});}
+ });
+ router.get('/jobs/:id',(req,res)=>{
+  if(!/^[a-f0-9]{32}$/.test(String(req.params.id||'')))return res.status(400).json({error:'Solicitud no válida.'});
+  const job=manager.get(req.params.id);if(!job)return res.status(404).json({error:'No se encontró esta transcripción.'});
+  res.setHeader('Cache-Control','no-store');return res.json(job);
+ });
+ router.get('/jobs/:id/download',(req,res)=>{
+  if(!/^[a-f0-9]{32}$/.test(String(req.params.id||'')))return res.status(400).json({error:'Solicitud no válida.'});
+  const file=manager.getDownload(req.params.id);if(!file)return res.status(409).json({error:'La transcripción todavía no está disponible.'});
+  return res.download(file.path,file.filename,error=>{if(error)console.error('[transcription-download]',error);});
+ });
+ router.use((error,_req,res,_next)=>{console.error('[transcription-router]',error);if(!res.headersSent)return res.status(400).json({error:'No se pudo procesar la solicitud.'});});
+ return router;
+}
+module.exports={createTranscriptionRouter};

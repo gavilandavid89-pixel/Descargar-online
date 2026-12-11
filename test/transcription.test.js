@@ -1,0 +1,13 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {createTranscriptionManager,MAX_FILE_BYTES,MAX_DURATION_SECONDS}=require('../transcription/manager');
+test('la transcripción aplica límites propios de archivo y duración',()=>{assert.ok(MAX_FILE_BYTES>0);assert.ok(MAX_DURATION_SECONDS>=3600);});
+test('las tareas reciben un identificador opaco y no exponen rutas internas',async()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'transcription-test-')),uploads=fs.mkdtempSync(path.join(os.tmpdir(),'transcription-upload-')),input=path.join(uploads,'input.upload');
+ fs.writeFileSync(input,'placeholder');
+ const manager=createTranscriptionManager({root,ffmpeg:'binary-that-does-not-exist',ffprobe:'binary-that-does-not-exist',whisper:'binary-that-does-not-exist',model:'missing-model'});
+ const job=await manager.enqueue({path:input,originalname:'story.mp4',size:11});
+ assert.match(job.id,/^[a-f0-9]{32}$/);assert.equal(job.filename,'story.mp4');assert.ok(['queued','processing'].includes(job.status));
+ assert.equal(Object.hasOwn(job,'inputPath'),false);assert.equal(Object.hasOwn(job,'transcriptPath'),false);
+ await new Promise(resolve=>setTimeout(resolve,100));fs.rmSync(root,{recursive:true,force:true});fs.rmSync(uploads,{recursive:true,force:true});
+});
