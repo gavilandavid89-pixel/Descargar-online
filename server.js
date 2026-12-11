@@ -2432,17 +2432,24 @@ function getAudioFormatMetadata(format) {
 }
 
 function deduplicateAudioFormats(formats) {
+    const fingerprint = value => {
+        if (Array.isArray(value)) return '[' + value.map(fingerprint).join(',') + ']';
+        if (value && typeof value === 'object') {
+            return '{' + Object.keys(value)
+                .filter(key => key !== 'formatId')
+                .sort()
+                .map(key => JSON.stringify(key) + ':' + fingerprint(value[key]))
+                .join(',') + '}';
+        }
+        return JSON.stringify(value);
+    };
     const seen = new Set(), unique = [];
     for (const format of Array.isArray(formats) ? formats : []) {
-        const meta = getAudioFormatMetadata(format);
-        const ext = String(format?.ext || '').toLowerCase();
-        const parts = [ext, meta.audioCodec || '', meta.bitrateKbps || '', meta.sampleRateHz || '', meta.bitDepth || '', meta.channels || ''];
-        const hasComparableData = parts.slice(1).some(value => value !== '');
-        if (!hasComparableData) { unique.push({ ...format, ...meta }); continue; }
-        const signature = parts.join('|');
+        const enriched = { ...format, ...getAudioFormatMetadata(format) };
+        const signature = fingerprint(enriched);
         if (seen.has(signature)) continue;
         seen.add(signature);
-        unique.push({ ...format, ...meta });
+        unique.push(enriched);
     }
     return unique;
 }
