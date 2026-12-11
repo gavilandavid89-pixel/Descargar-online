@@ -1,0 +1,119 @@
+name: Transcription end-to-end
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'entrypoint.sh'
+      - 'transcription/**'
+      - 'test/transcription*'
+      - '.github/workflows/transcription-e2e.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'entrypoint.sh'
+      - 'transcription/**'
+      - 'test/transcription*'
+      - '.github/workflows/transcription-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  whisper-upload-transcribe-download:
+    name: Build image and test real transcription
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download short public speech sample
+        run: |
+          mkdir -p /tmp/transcription-e2e
+          curl -fL --retry 3 \
+            https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav \
+            -o /tmp/transcription-e2e/jfk.wav
+          test -s /tmp/transcription-e2e/jfk.wav
+          file /tmp/transcription-e2e/jfk.wav
+
+      - name: Build the same Docker image used by Render
+        run: docker build --progress=plain -t mediagrab-transcription-e2e .
+
+      - name: Start application container
+        run: |
+          docker run -d --name transcription-e2e -p 3000:3000 \
+            -e WHISPER_THREADS=2 \
+            mediagrab-transcription-e2e
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
+              echo "Application health check passed"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs transcription-e2e
+          echo "Application did not become healthy"
+          exit 1
+
+      - name: Upload audio and wait for completed transcription
+        run: |
+          curl --fail --silent --show-error \
+            -F "file=@/tmp/transcription-e2e/jfk.wav;type=audio/wav" \
+            http://127.0.0.1:3000/api/transcription/jobs \
+            -o /tmp/transcription-e2e/job-created.json
+          cat /tmp/transcription-e2e/job-created.json
+          JOB_ID="$(jq -r '.id // empty' /tmp/transcription-e2e/job-created.json)"
+          test -n "$JOB_ID"
+          echo "$JOB_ID" > /tmp/transcription-e2e/job-id.txt
+
+          for attempt in $(seq 1 180); do
+            curl --fail --silent --show-error \
+              "http://127.0.0.1:3000/api/transcription/jobs/$JOB_ID" \
+              -o /tmp/transcription-e2e/job-status.json
+            STATUS="$(jq -r '.status // "missing"' /tmp/transcription-e2e/job-status.json)"
+            echo "Transcription status: $STATUS"
+            if [ "$STATUS" = "completed" ]; then
+              break
+            fi
+            if [ "$STATUS" = "failed" ] || [ "$STATUS" = "missing" ]; then
+              cat /tmp/transcription-e2e/job-status.json
+              docker logs transcription-e2e
+              exit 1
+            fi
+            sleep 5
+          done
+
+          STATUS="$(jq -r '.status // "missing"' /tmp/transcription-e2e/job-status.json)"
+          test "$STATUS" = "completed" || {
+            echo "Timed out waiting for transcription"
+            cat /tmp/transcription-e2e/job-status.json
+            docker logs transcription-e2e
+            exit 1
+          }
+
+          curl --fail --silent --show-error \
+            "http://127.0.0.1:3000/api/transcription/jobs/$JOB_ID/download" \
+            -o /tmp/transcription-e2e/transcript.txt
+          test -s /tmp/transcription-e2e/transcript.txt
+          cat /tmp/transcription-e2e/transcript.txt
+          grep -Eqi 'country|ask not' /tmp/transcription-e2e/transcript.txt
+          echo "PASS: upload, queue, Whisper inference, TXT generation and download"
+
+      - name: Capture container diagnostics
+        if: always()
+        run: |
+          docker logs transcription-e2e > /tmp/transcription-e2e/container.log 2>&1 || true
+          docker inspect transcription-e2e > /tmp/transcription-e2e/container-inspect.json 2>&1 || true
+
+      - name: Upload transcription report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcription-e2e-report
+          path: /tmp/transcription-e2e/
+          if-no-files-found: warn
+          retention-days: 14
