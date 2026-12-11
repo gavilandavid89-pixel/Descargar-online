@@ -85,6 +85,7 @@ function createTranscriptionManager(options={}){
    if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
    record(job,'model_validation_completed',{modelBytes:modelStat.size});
    record(job,'media_probe_started',{process:'ffprobe'});
+   if(job.remoteStreamFactory)record(job,'remote_audio_stream_resolving_started');
    const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory():null;
    const inputSource=job.inputPath;
    if(remoteSource)record(job,'remote_audio_stream_selected',{sourceHost:remoteSource.sourceHost||null});
