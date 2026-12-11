@@ -4,7 +4,7 @@ const browserGlobals = {
     window: 'readonly', document: 'readonly', navigator: 'readonly', location: 'readonly',
     history: 'readonly', localStorage: 'readonly', sessionStorage: 'readonly',
     HTMLElement: 'readonly', Element: 'readonly', Node: 'readonly', Image: 'readonly',
-    File: 'readonly', FileReader: 'readonly', Blob: 'readonly', FormData: 'readonly',
+    File: 'readonly', FileReader: 'readonly', Blob: 'readonly', FormData: 'readonly', XMLHttpRequest: 'readonly',
     MutationObserver: 'readonly', IntersectionObserver: 'readonly', ResizeObserver: 'readonly',
     CustomEvent: 'readonly', Event: 'readonly', DOMParser: 'readonly', XMLSerializer: 'readonly',
     requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly',
