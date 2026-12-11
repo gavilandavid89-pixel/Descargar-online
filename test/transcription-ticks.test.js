@@ -33,7 +33,7 @@ test('los ticks se guardan en JSONL con secuencia y diferencias temporales', asy
     }
 });
 
-test('el monitor detecta consumo real de CPU e informa el intervalo medido', async () => {
+test('el monitor detecta consumo real de CPU e informa el intervalo medido', { skip: process.platform !== 'linux' }, async () => {
     const child = spawn(process.execPath, [
         '-e',
         'const until = Date.now() + 550; while (Date.now() < until) { Math.sqrt(Math.random()); }'
@@ -56,7 +56,7 @@ test('el monitor detecta consumo real de CPU e informa el intervalo medido', asy
     assert.ok(cpu.details.sampleIntervalMs > 0, 'debe informar el intervalo entre muestras');
 });
 
-test('readProcessCounters rechaza PID inválido y devuelve identidad del proceso actual', async () => {
+test('readProcessCounters rechaza PID inválido y devuelve identidad del proceso actual', { skip: process.platform !== 'linux' }, async () => {
     assert.equal(await readProcessCounters(-1), null);
     const counters = await readProcessCounters(process.pid);
     assert.ok(counters);
@@ -105,7 +105,7 @@ test('el recorder informa si no puede persistir los ticks', async () => {
     }
 });
 
-test('un proceso que queda inactivo deja de emitir ticks de CPU tras su actividad inicial', async () => {
+test('un proceso que queda inactivo deja de emitir ticks de CPU tras su actividad inicial', { skip: process.platform !== 'linux' }, async () => {
     const child = spawn(process.execPath, [
         '-e',
         'const end=Date.now()+80;while(Date.now()<end){Math.sqrt(Math.random())}setTimeout(()=>{},450);'
@@ -125,7 +125,7 @@ test('un proceso que queda inactivo deja de emitir ticks de CPU tras su activida
         'la actividad de arranque no debe convertirse en ticks repetidos mientras el proceso espera');
 });
 
-test('el monitor detecta actividad real de lectura y escritura', async () => {
+test('el monitor detecta actividad real de lectura y escritura', { skip: process.platform !== 'linux' }, async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'transcription-io-'));
     const sampleFile = path.join(root, 'sample.bin');
     try {
