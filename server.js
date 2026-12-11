@@ -2433,22 +2433,23 @@ function getAudioFormatMetadata(format) {
     };
 }
 
+function audioFormatFingerprint(value) {
+    if (Array.isArray(value)) return '[' + value.map(audioFormatFingerprint).join(',') + ']';
+    if (value && typeof value === 'object') {
+        return '{' + Object.keys(value)
+            .filter(key => key !== 'formatId')
+            .sort()
+            .map(key => JSON.stringify(key) + ':' + audioFormatFingerprint(value[key]))
+            .join(',') + '}';
+    }
+    return JSON.stringify(value);
+}
+
 function deduplicateAudioFormats(formats) {
-    const fingerprint = value => {
-        if (Array.isArray(value)) return '[' + value.map(fingerprint).join(',') + ']';
-        if (value && typeof value === 'object') {
-            return '{' + Object.keys(value)
-                .filter(key => key !== 'formatId')
-                .sort()
-                .map(key => JSON.stringify(key) + ':' + fingerprint(value[key]))
-                .join(',') + '}';
-        }
-        return JSON.stringify(value);
-    };
     const seen = new Set(), unique = [];
     for (const format of Array.isArray(formats) ? formats : []) {
         const enriched = { ...format, ...getAudioFormatMetadata(format) };
-        const signature = fingerprint(enriched);
+        const signature = audioFormatFingerprint(enriched);
         if (seen.has(signature)) continue;
         seen.add(signature);
         unique.push(enriched);
@@ -2463,7 +2464,9 @@ function toPublicAudioFormat(format, sourceUrl) {
     const now = Date.now();
     for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
     const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
-    if (token) publicAudioFormatTokens.set(token, { sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL });
+    if (token) publicAudioFormatTokens.set(token, {
+        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: now + INFO_CACHE_TTL
+    });
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
@@ -2842,8 +2845,13 @@ async function resolveAudioSourceForTranscription(formatToken) {
     const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
     const startedAt = Date.now();
     try {
+        const findSelectedAudio = data => {
+            const candidates = deduplicateAudioFormats(data.audioFormats);
+            return candidates.find(item => String(item.formatId) === tokenEntry.formatId) ||
+                candidates.find(item => audioFormatFingerprint(item) === tokenEntry.fingerprint);
+        };
         let info = await getInfo(url, platform, false, timeout.signal);
-        let selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(item => String(item.formatId) === tokenEntry.formatId);
+        let selected = findSelectedAudio(info);
         if (!selected) throw new Error('La pista seleccionada ya no está disponible.');
         const ext = String(selected.ext || 'bin').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const outputPath = path.join(tempDir, 'source.' + ext);
@@ -2854,8 +2862,8 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
             } catch (firstError) {
                 info = await getInfo(url, platform, true, timeout.signal);
-                selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(item => String(item.formatId) === tokenEntry.formatId);
-                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === tokenEntry.formatId);
+                selected = findSelectedAudio(info);
+                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected?.formatId);
                 if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw firstError;
                 await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
             }
