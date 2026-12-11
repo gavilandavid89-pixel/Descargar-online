@@ -711,8 +711,8 @@
                 if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
-                const optionId = String(f.formatId || 'sin identificador');
-                details.push('ID ' + optionId);
+                // Los IDs de formato son internos: se envían al endpoint de descarga,
+                // pero nunca se muestran como texto en la interfaz.
                 label.innerText = details.join(' · ') || 'Formato disponible';
 
                 const actionBtn = document.createElement('button');
