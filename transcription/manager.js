@@ -46,6 +46,7 @@ function createTranscriptionManager(options={}){
  const ffmpeg=options.ffmpeg||process.env.FFMPEG_BINARY||'ffmpeg';
  const ffprobe=options.ffprobe||process.env.FFPROBE_BINARY||'ffprobe';
  const whisper=options.whisper||process.env.WHISPER_CPP_BINARY||'whisper-cli';
+ const ytDlp=options.ytDlp||process.env.YTDLP_BINARY||'/usr/local/bin/yt-dlp';
  const model=options.model||process.env.WHISPER_MODEL_PATH||'';
  const threads=Math.max(1,Math.min(4,Number.parseInt(process.env.WHISPER_THREADS||'1',10)||2));
  const jobs=new Map(),queue=[];let active=0;
@@ -92,6 +93,7 @@ function createTranscriptionManager(options={}){
     const subtitle=await tryExtractSubtitles({
      sourceUrl:job.subtitleSourceUrl,
      outputDirectory:subtitleDirectory,
+     binary:ytDlp,
      runProcess,
      onActivity:processActivity(job,'yt-dlp'),
      timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000)
@@ -106,6 +108,7 @@ function createTranscriptionManager(options={}){
      if(!stat.size)throw new Error('Los subtítulos no contienen texto utilizable.');
      record(job,'transcript_validation_completed',{transcriptBytes:stat.size,source:'subtitles'});
      patch(job,{phase:'generating-download',progress:98,message:'Preparando el archivo de texto'});
+     if(job.inputPath)await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
      await fs.promises.rm(subtitleDirectory,{recursive:true,force:true}).catch(()=>{});
      patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada desde subtítulos',currentProcess:null,transcriptPath:transcript});
      record(job,'job_completed',{source:'subtitles',language:subtitle.language,kind:subtitle.kind});
