@@ -484,8 +484,11 @@
 
             currentUrl = urlInput;
             const audioButton = document.getElementById('downloadAudioButton');
+            const audioActionWrap = document.getElementById('audioActionWrap');
             const audioMenu = document.getElementById('audioFormatsMenu');
-            audioButton?.classList.add('hidden');
+            if (audioActionWrap) audioActionWrap.hidden = true;
+            audioButton?.removeAttribute('data-format-id');
+            if (audioButton) audioButton.dataset.mode = '';
             audioButton?.setAttribute('aria-expanded', 'false');
             audioMenu?.classList.add('hidden');
             audioMenu?.replaceChildren();
