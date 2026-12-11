@@ -787,7 +787,7 @@ async function probeProviderFileSize(value, parentSignal = undefined, preferRang
 
 async function getGenDownloadInfo(url, platform, signal = undefined) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '8000', 10);
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
         ? Math.max(4000, Math.min(60000, configuredYoutubeTimeout))
         : 8000;
