@@ -1,40 +1,75 @@
 #!/usr/bin/env python3
-"""Extract native captions from one public TikTok video using the pinned upstream project."""
+"""Extract public TikTok captions or creator/video metadata using the pinned upstream project."""
 from __future__ import annotations
+
 import json
 import sys
 from pathlib import Path
 from urllib.parse import urlparse
-from tiktok_transcript.tiktok import TikTokError, extract_caption_url, extract_metadata, fetch_video_item, fetch_vtt
+
+from tiktok_transcript.tiktok import (
+    TikTokError,
+    extract_caption_url,
+    extract_metadata,
+    fetch_video_item,
+    fetch_vtt,
+)
 from tiktok_transcript.vtt import vtt_to_text
 
-def main() -> int:
-    if len(sys.argv) != 3:
-        return 2
-    source_url, output_path = sys.argv[1], Path(sys.argv[2])
+
+def valid_tiktok_video_url(source_url: str) -> bool:
     parsed = urlparse(source_url)
-    host = (parsed.hostname or '').lower()
-    if parsed.scheme != 'https' or not (host == 'tiktok.com' or host.endswith('.tiktok.com')):
+    host = (parsed.hostname or "").lower()
+    return (
+        parsed.scheme == "https"
+        and (host == "tiktok.com" or host.endswith(".tiktok.com"))
+        and "/@" in parsed.path
+        and "/video/" in parsed.path
+    )
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    metadata_mode = bool(args and args[0] == "--metadata")
+    if metadata_mode:
+        args = args[1:]
+    if len(args) != 2:
         return 2
-    result = {'transcript': None, 'transcript_lang': None}
+
+    source_url, output_name = args
+    if not valid_tiktok_video_url(source_url):
+        return 2
+
+    output_path = Path(output_name)
     try:
         item = fetch_video_item(source_url)
-        caption = extract_caption_url(item)
-        if caption:
-            caption_url, language = caption
-            vtt = fetch_vtt(caption_url)
-            if len(vtt.encode('utf-8')) > 8 * 1024 * 1024:
-                raise TikTokError('Caption file exceeds configured size limit')
-            transcript = vtt_to_text(vtt).strip()
-            if transcript:
-                result = {'transcript': transcript, 'transcript_lang': language or None}
+        if metadata_mode:
+            result = extract_metadata(item)
+            # Keep the output contract stable and avoid returning download URLs.
+            result.get("video", {}).pop("download_url", None)
+        else:
+            result = {"transcript": None, "transcript_lang": None}
+            caption = extract_caption_url(item)
+            if caption:
+                caption_url, language = caption
+                vtt = fetch_vtt(caption_url)
+                if len(vtt.encode("utf-8")) > 8 * 1024 * 1024:
+                    raise TikTokError("Caption file exceeds configured size limit")
+                transcript = vtt_to_text(vtt).strip()
+                if transcript:
+                    result = {
+                        "transcript": transcript,
+                        "transcript_lang": language or None,
+                    }
     except Exception as exc:
-        # Keep signed caption URLs, cookies, and response bodies out of logs.
+        # Never log signed caption URLs, cookies, or response bodies.
         print(type(exc).__name__, file=sys.stderr)
         return 1
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
+    output_path.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     return 0
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     raise SystemExit(main())
