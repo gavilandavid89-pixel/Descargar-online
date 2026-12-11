@@ -2,6 +2,7 @@
 const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('crypto');
 const {spawn}=require('child_process');
 const {createTickRecorder,monitorChildProcess}=require('./ticks');
+const {tryExtractSubtitles}=require('./subtitles');
 const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(250*1024*1024),10);
 const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
 const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
@@ -79,14 +80,47 @@ function createTranscriptionManager(options={}){
  async function processJob(job){
   try{
    record(job,'job_processing');
+   const hintedDuration=Number(job.sourceDurationSeconds||0);
+   if(hintedDuration>MAX_DURATION_SECONDS)throw new Error('El audio supera la duración máxima permitida.');
+
+   // Check captions first for any URL supported by yt-dlp. No media is downloaded
+   // and Whisper/FFmpeg are skipped entirely when usable captions are available.
+   if(job.subtitleSourceUrl){
+    patch(job,{status:'processing',phase:'checking-subtitles',progress:1,message:'Buscando subtítulos disponibles'});
+    record(job,'subtitle_lookup_started',{process:'yt-dlp'});
+    const subtitleDirectory=path.join(job.directory,'subtitles');
+    const subtitle=await tryExtractSubtitles({
+     sourceUrl:job.subtitleSourceUrl,
+     outputDirectory:subtitleDirectory,
+     runProcess,
+     onActivity:processActivity(job,'yt-dlp'),
+     timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000)
+    });
+    if(subtitle){
+     const transcript=path.join(job.directory,'transcript.txt');
+     await fs.promises.writeFile(transcript,subtitle.text+'\n','utf8');
+     record(job,'subtitle_lookup_completed',{language:subtitle.language,kind:subtitle.kind,subtitleBytes:subtitle.bytes,transcriptCharacters:subtitle.text.length});
+     patch(job,{phase:'checking-transcript',progress:96,message:'Verificando los subtítulos',transcriptPath:transcript});
+     record(job,'transcript_validation_started');
+     const stat=await fs.promises.stat(transcript);
+     if(!stat.size)throw new Error('Los subtítulos no contienen texto utilizable.');
+     record(job,'transcript_validation_completed',{transcriptBytes:stat.size,source:'subtitles'});
+     patch(job,{phase:'generating-download',progress:98,message:'Preparando el archivo de texto'});
+     await fs.promises.rm(subtitleDirectory,{recursive:true,force:true}).catch(()=>{});
+     patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada desde subtítulos',currentProcess:null,transcriptPath:transcript});
+     record(job,'job_completed',{source:'subtitles',language:subtitle.language,kind:subtitle.kind});
+     return;
+    }
+    await fs.promises.rm(subtitleDirectory,{recursive:true,force:true}).catch(()=>{});
+    record(job,'subtitle_lookup_unavailable',{fallback:'speech-recognition'});
+   }
+
    patch(job,{status:'processing',phase:'validating',progress:1,message:'Validando el archivo multimedia'});
    record(job,'model_validation_started');
    const modelStat=await fs.promises.stat(model);
    if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
    record(job,'model_validation_completed',{modelBytes:modelStat.size});
    record(job,'media_probe_started',{process:'ffprobe'});
-   const hintedDuration=Number(job.sourceDurationSeconds||0);
-   if(hintedDuration>MAX_DURATION_SECONDS)throw new Error('El audio supera la duración máxima permitida.');
    if(job.remoteStreamFactory)record(job,'remote_audio_stream_resolving_started');
    const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory(details=>record(job,'remote_audio_stream_retry',details)):null;
    const inputSource=job.inputPath;
@@ -150,6 +184,7 @@ function createTranscriptionManager(options={}){
   }finally{
    // Las URLs firmadas son temporales: no conservarlas en memoria después del trabajo.
    job.remoteStreamFactory=null;
+   job.subtitleSourceUrl=null;
    try{await job.tickRecorder.flush();}
    catch(error){
     patch(job,{tickPersistenceError:true});
@@ -169,7 +204,7 @@ function createTranscriptionManager(options={}){
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
   if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,subtitleSourceUrl:typeof file.subtitleSourceUrl==='string'?file.subtitleSourceUrl:null,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
   job.tickRecorder=createTickRecorder(root,job);
   jobs.set(id,job);queue.push(job);
   record(job,'job_queued',{queuePosition:queue.length});
