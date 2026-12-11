@@ -2938,7 +2938,8 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 url: providerFormat.url,
                 openStream: () => openGenDownloadAudioStream(providerFormat.url),
                 filename: 'audio.' + ext,
-                size: Number(selected.filesize || 0) || 0
+                size: Number(selected.filesize || 0) || 0,
+                durationSeconds: Number(info.duration || 0) || 0
             };
         } else {
             const base = buildBaseArgs(platform);
