@@ -114,11 +114,12 @@ function createTranscriptionManager(options={}){
    record(job,'audio_conversion_completed',{audioBytes:audioStat.size});
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
-   record(job,'whisper_inference_started',{process:'whisper',threads});
+   const whisperStartedAt=process.hrtime.bigint();
+   record(job,'whisper_inference_started',{process:'whisper',threads,decodeMode:'greedy',beamSize:1,bestOf:1,timestamps:false});
    let lastWhisperPercent=-1;
    // Render ejecuta en CPU: desactivar GPU y flash-attention evita seleccionar
    // backends que no existen en el contenedor y hace explícito el modo compatible.
-   await runProcess(whisper,['-m',model,'-f',audio,'-l','auto','-ng','-nfa','-otxt','-of',outputBase,'-pp','-t',String(threads)],output=>{
+   await runProcess(whisper,['-m',model,'-f',audio,'-l','auto','-ng','-nfa','-nt','-bs','1','-bo','1','-otxt','-of',outputBase,'-pp','-t',String(threads)],output=>{
     const matches=[...output.matchAll(/(\d{1,3})%/g)];
     if(matches.length){
      const percent=Number(matches[matches.length-1][1]);
@@ -129,7 +130,8 @@ function createTranscriptionManager(options={}){
      }
     }
    },12*60*60*1000,processActivity(job,'whisper'));
-   record(job,'whisper_inference_completed');
+   const whisperElapsedMs=Number(process.hrtime.bigint()-whisperStartedAt)/1e6;
+   record(job,'whisper_inference_completed',{elapsedMs:Math.round(whisperElapsedMs),audioDurationSeconds:duration,realTimeFactor:duration>0?Number((whisperElapsedMs/1000/duration).toFixed(3)):null});
    patch(job,{phase:'checking-transcript',progress:96,message:'Verificando el texto generado'});
    record(job,'transcript_validation_started');
    const transcript=outputBase+'.txt',stat=await fs.promises.stat(transcript);
