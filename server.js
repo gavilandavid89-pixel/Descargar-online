@@ -838,11 +838,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             if (type === 'audio' && isAllowedGenDownloadStreamUrl(streamUrl)) {
                 const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
                 const formatId = 'gendownload-audio-' + index;
-                const label = String(format?.label || format?.quality || format?.format || '').slice(0, 100);
-                const bitrateKbps = getFormatBitrateKbps(format);
                 const filesize = getFormatFilesize(format);
                 const audioMeta = getAudioFormatMetadata(format);
-                const audioFormat = { formatId, ext, ...audioMeta, bitrateKbps: audioMeta.bitrateKbps || bitrateKbps || null, filesize, filesizeApprox: null };
+                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null };
                 audioFormats.push(audioFormat);
                 providerAudioFormats.push({ ...audioFormat, url: streamUrl, rawType: type });
                 return null;
@@ -2831,20 +2829,27 @@ async function resolveAudioSourceForTranscription(formatToken) {
     const url = tokenEntry.sourceUrl;
     await assertPublicHttpUrl(url);
     const platform = detectPlatform(url);
-    const timeout = createTimeoutSignal(undefined, 60000);
+    const timeout = createTimeoutSignal(undefined, 12 * 60 * 1000);
     const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
     const startedAt = Date.now();
     try {
-        const info = await getInfo(url, platform, true, timeout.signal);
-        const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(item => String(item.formatId) === tokenEntry.formatId);
+        let info = await getInfo(url, platform, false, timeout.signal);
+        let selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(item => String(item.formatId) === tokenEntry.formatId);
         if (!selected) throw new Error('La pista seleccionada ya no está disponible.');
         const ext = String(selected.ext || 'bin').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const outputPath = path.join(tempDir, 'source.' + ext);
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            const cached = infoCache.get(url);
-            const providerFormat = cached?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
-            if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace temporal de audio caducó. Analiza el vídeo otra vez.');
-            await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
+            let providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
+            try {
+                if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace temporal de audio caducó.');
+                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
+            } catch (firstError) {
+                info = await getInfo(url, platform, true, timeout.signal);
+                selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(item => String(item.formatId) === tokenEntry.formatId);
+                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === tokenEntry.formatId);
+                if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw firstError;
+                await downloadGenDownloadAudio(providerFormat.url, outputPath, timeout.signal);
+            }
         } else {
             const base = buildBaseArgs(platform);
             const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
@@ -2852,7 +2857,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            await runBinary(args, { timeoutMs: 60000, signal: timeout.signal });
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
         }
         const stat = await fs.promises.stat(outputPath);
         if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
