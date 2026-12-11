@@ -108,21 +108,28 @@ test('el recorder informa si no puede persistir los ticks', async () => {
 test('un proceso que queda inactivo deja de emitir ticks de CPU tras su actividad inicial', { skip: process.platform !== 'linux' }, async () => {
     const child = spawn(process.execPath, [
         '-e',
-        'const end=Date.now()+80;while(Date.now()<end){Math.sqrt(Math.random())}setTimeout(()=>{},450);'
-    ], { stdio: 'ignore' });
+        "const end=Date.now()+80;while(Date.now()<end){Math.sqrt(Math.random())}process.stdout.write('READY\\n');setTimeout(()=>{},500);"
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
     const events = [];
-    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details }), 100);
+    let idleStartedAt = 0;
+    child.stdout.on('data', chunk => {
+        if (!idleStartedAt && chunk.toString().includes('READY')) idleStartedAt = Date.now();
+    });
+    const stop = monitorChildProcess(child, (type, details) => events.push({ type, details, at: Date.now() }), 100);
     try {
         await new Promise((resolve, reject) => {
             child.once('error', reject);
             child.once('close', resolve);
         });
-        await new Promise(resolve => setTimeout(resolve, 30));
     } finally {
         stop();
     }
-    assert.ok(events.filter(event => event.type === 'process_cpu_activity').length <= 1,
-        'la actividad de arranque no debe convertirse en ticks repetidos mientras el proceso espera');
+    assert.ok(idleStartedAt > 0, 'el proceso debe señalar cuándo empieza a esperar');
+    const cpuAfterIdle = events.filter(event =>
+        event.type === 'process_cpu_activity' && event.at > idleStartedAt + 300
+    );
+    assert.equal(cpuAfterIdle.length, 0,
+        'un proceso que solo sigue vivo y espera no debe generar ticks de CPU repetidos');
 });
 
 test('el monitor detecta actividad real de lectura y escritura', { skip: process.platform !== 'linux' }, async () => {
