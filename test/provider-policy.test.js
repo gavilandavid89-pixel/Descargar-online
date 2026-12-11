@@ -252,21 +252,81 @@ test('GenDownload de YouTube dispone de hasta 60 segundos por defecto', () => {
     assert.match(source, /Math\.max\(4000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
 });
 
-test('solo la descarga MP3 queda dentro de resultados y transcribir conserva su ubicación en la guía', () => {
+test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const resultStart = ui.indexOf('<div id="resultContainer"');
     const actionRow = ui.indexOf('<div id="mediaActionRow"');
-    const audioButton = ui.indexOf('id="downloadAudioButton"');
     const resultEnd = ui.indexOf('<!-- Guía de uso: separada del descargador', resultStart);
-    const guide = ui.indexOf('<section id="howToUse"');
+    const audioButton = ui.indexOf('id="downloadAudioButton"');
     const transcriptionButton = ui.indexOf('id="openTranscriptionButton"');
-    const guideTitle = ui.indexOf('Cómo usar MediaGrab Pro', guide);
-    assert.ok(resultStart >= 0 && actionRow > resultStart && actionRow < resultEnd, 'la fila de audio debe estar dentro de la tarjeta de resultados');
-    assert.ok(audioButton > actionRow && audioButton < resultEnd, 'el botón MP3 debe estar dentro de resultados');
-    assert.ok(transcriptionButton > resultEnd && transcriptionButton > guide && transcriptionButton < guideTitle, 'el botón de transcripción debe permanecer fuera de resultados, antes del título de la guía');
-    assert.match(ui, /audioButton\.dataset\.mode = availableAudioFormats\.length > 1 \? 'menu' : 'direct'/, 'una sola pista debe descargarse directamente y varias deben abrir el menú');
-    assert.match(ui, /audioButton\.dataset\.formatId = availableAudioFormats\.length === 1/, 'la pista única debe quedar vinculada al botón');
-    assert.match(ui, /audioActionWrap\.hidden = isImage \|\| availableAudioFormats\.length === 0/, 'el botón MP3 solo aparece si el proveedor devuelve audio');
-    assert.match(ui, /Trabajando en ello/, 'la transcripción sigue mostrando su estado de desarrollo');
-    assert.doesNotMatch(ui.slice(actionRow, resultEnd), /openTranscriptionButton/, 'la transcripción no debe reaparecer dentro de resultados');
+    const guide = ui.indexOf('<section id="howToUse"');
+    assert.ok(resultStart >= 0 && actionRow > resultStart && actionRow < resultEnd);
+    assert.ok(audioButton > actionRow && audioButton < resultEnd);
+    assert.ok(transcriptionButton > actionRow && transcriptionButton < resultEnd);
+    assert.ok(transcriptionButton < guide, 'el botón de transcripción no debe quedar en la guía');
+    assert.match(ui, /audioButton\.dataset\.mode = availableAudioFormats\.length > 1 \? 'menu' : 'direct'/);
+    assert.match(ui, /transcriptionActionWrap'\)\.hidden = isImage/);
+    assert.doesNotMatch(ui, /Trabajando en ello/);
 });
+
+test('las opciones de audio se deduplican con la misma huella exacta que los formatos de vídeo', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function deduplicateAudioFormats(');
+    const end = source.indexOf('\nfunction toPublicAudioFormat', start);
+    const block = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(block, /filter\(key => key !== 'formatId'\)/);
+    assert.match(block, /Object\.keys\(value\)/);
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /function deduplicateAudioChoices\(formats\)/);
+    assert.match(ui, /Object\.keys\(value\)\.filter\(key => key !== 'formatId'\)/);
+});
+
+test('los menús de audio y transcripción solo muestran atributos técnicos existentes', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(ui, /audioTechnicalLabel\(format/);
+    assert.match(ui, /format\.audioCodec/);
+    assert.match(ui, /format\.bitrateKbps/);
+    assert.match(ui, /format\.sampleRateHz/);
+    assert.match(ui, /format\.bitDepth/);
+    assert.match(ui, /format\.channels/);
+    assert.doesNotMatch(ui, /format\.quality/);
+    assert.doesNotMatch(ui, /calidad alta|calidad media|calidad baja/i);
+    assert.match(server, /sampleRateHz:/);
+    assert.match(server, /bitDepth:/);
+    assert.match(server, /channels:/);
+    assert.doesNotMatch(server.slice(server.indexOf('function normalizeAudioFormats'), server.indexOf('function isAllowedGenDownloadStreamUrl')), /quality:/);
+});
+
+test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs del cliente', () => {
+    const router = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(router, /router\.post\('\/jobs\/from-source'/);
+    assert.match(router, /options\.resolveSource\(formatId\)/);
+    assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
+    assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
+    assert.match(server, /await assertPublicHttpUrl\(url\)/);
+    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription \}\)\)/);
+});
+
+test('la normalización de pistas de audio conserva únicamente metadatos técnicos reales', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function normalizeAudioFormats(');
+    const end = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', start);
+    const normalize = new Function(source.slice(start, end) + '; return normalizeAudioFormats;')();
+    const formats = normalize({ formats: [
+        { format_id: 'aac-a', vcodec: 'none', acodec: 'aac', abr: 128, asr: 44100, audio_channels: 2, bits_per_sample: 16, ext: 'm4a' },
+        { format_id: 'opus-a', vcodec: 'none', acodec: 'opus', abr: 160, asr: 48000, audio_channels: 2, ext: 'webm' },
+        { format_id: 'video', vcodec: 'avc1', acodec: 'none', ext: 'mp4' }
+    ] });
+    assert.equal(formats.length, 2);
+    assert.equal(formats[0].bitrateKbps, 128);
+    assert.equal(formats[0].sampleRateHz, 44100);
+    assert.equal(formats[0].bitDepth, 16);
+    assert.equal(formats[0].channels, 2);
+    assert.equal(Object.hasOwn(formats[0], 'quality'), false);
+    assert.equal(formats[1].sampleRateHz, 48000);
+    assert.equal(formats[1].bitDepth, null);
+});
+
