@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /opt
 RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git
 WORKDIR /opt/whisper.cpp
-RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF && cmake --build build --config Release -j2 && mkdir -p /opt/whisper-libs && find build -type f -name '*.so*' -exec cp -a {} /opt/whisper-libs/ ;
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF && cmake --build build --config Release -j2 && mkdir -p /opt/whisper-libs && find build -type f -name '*.so*' -exec cp -a {} /opt/whisper-libs/ +
 RUN mkdir -p /opt/whisper-models && curl -fL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin -o /opt/whisper-models/ggml-tiny.bin
 
 FROM node:20-slim
