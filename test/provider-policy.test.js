@@ -69,6 +69,8 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /timeoutMs: 120000/);
     assert.match(source, /remainingExtractorTimeout\(120000\)/);
+    assert.match(source, /firstExtractError\.code === 'PROVIDER_RACE_TIMEOUT'/);
+    assert.match(source, /failureCode: error\.code \|\| undefined/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
     assert.match(source, /payload\.formats\.length > 100/);
@@ -311,6 +313,8 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
     assert.match(ui, /Buscando enlaces con GenDownload y yt-dlp en paralelo/);
+    assert.match(ui, /formatsData\.failureCode === 'PROVIDER_RACE_TIMEOUT'/);
+    assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
     assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
