@@ -10,7 +10,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { createTranscriptionRouter } = require('./transcription/router');
-const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl } = require('./transcription/tiktok_creator');
+const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -2285,7 +2285,7 @@ app.post('/api/creator/feed', async (req, res) => {
                 data.creator = { ...(data.creator || {}), ...authorData.creator };
                 data.creator.url = authorData.creator.url;
                 if (Array.isArray(data.entries) && data.entries.length) {
-                    data.entries[0] = { ...data.entries[0], ...authorData.video };
+                    data.entries = mergeTikTokVideoIntoEntries(data.entries, authorData.video);
                 }
             } else {
                 if (isSinglePost) {
