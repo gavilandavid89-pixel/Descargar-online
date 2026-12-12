@@ -86,7 +86,7 @@ test('los metadatos de audio desconocidos no se presentan como ausencia de audio
 test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
-    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| 0\)/);
+    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| \(Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000 : 0\)\)/);
 });
 
 
