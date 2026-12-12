@@ -43,12 +43,12 @@ test('TikTok quality ordering uses the public rateBps field when internal bitrat
         { formatId: '720-high', width: 720, height: 1280, rateBps: 2200000 }
     ];
     const context = { input, result: null };
-    vm.runInNewContext(source + '\\nresult = sortVideoFormatsByQuality(input);', context);
+    vm.runInNewContext(source + '\nresult = sortVideoFormatsByQuality(input);', context);
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
         '1080-high', '1080-low', '720-high', '720-low'
     ]);
-    assert.match(html, /Number\\(f\\.rateBps\\) > 0 \\? Number\\(f\\.rateBps\\) \\/ 1000/);
-    assert.match(html, /f\\.rateApproximate \\? '≈ ' : ''/);
+    assert.match(html, /Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000/);
+    assert.match(html, /f\.rateApproximate \? '≈ ' : ''/);
 });
 
 test('creator analyzer places download progress below creator name and above quality options', async () => {
