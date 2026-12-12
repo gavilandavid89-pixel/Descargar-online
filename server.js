@@ -3415,25 +3415,12 @@ app.post('/api/download-best', async (req, res) => {
             extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
         }));
 
-        // Los enlaces de GenDownload se guardan solo en la caché del servidor.
-        // Validamos host, ruta y token antes de redirigir para evitar SSRF/URLs inyectadas.
+        // Las descargas de proveedores externos nunca se redirigen al navegador:
+        // se validan y descargan en un temporal privado para aplicar las mismas
+        // comprobaciones de formato, límites y normalización que a yt-dlp.
+        let providerDownloadResult = null;
         if (String(selected.formatId || '').startsWith('cobalt-direct')) {
-            const cachedExtraction = infoCache.get(url);
-            const providerFormat = cachedExtraction?.providerFormats?.find(item =>
-                item.formatId === selected.formatId && Number(item.height) === selectedHeight
-            );
-            if (!providerFormat || !providerFormat.url) {
-                throw new Error('El enlace de Cobalt caducó o no pudo validarse. Analiza el enlace de nuevo.');
-            }
-            await assertPublicHttpsUrl(providerFormat.url);
-            updateDownloadJob(jobId, {
-                status: 'completed', phase: 'descarga directa de Cobalt', percent: 100,
-                message: 'Enlace de descarga listo. El navegador recibirá el archivo directamente.'
-            });
-            res.setHeader('Cache-Control', 'no-store');
-            console.log('[provider direct delivery]', JSON.stringify({ provider: 'cobalt', platform, ext: providerFormat.ext }));
-            res.redirect(302, providerFormat.url);
-            return;
+            throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
         }
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
@@ -3442,20 +3429,37 @@ app.post('/api/download-best', async (req, res) => {
                 item.formatId === selected.formatId && Number(item.height) === selectedHeight
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
-                throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el vídeo de nuevo.');
+                throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
             }
+            const extension = String(providerFormat.ext || 'mp4').toLowerCase();
+            if (!/^(mp4|m4v|webm|mov)$/.test(extension)) {
+                throw new Error('El proveedor devolvió una extensión de vídeo no permitida.');
+            }
+            const providerDir = path.join(tempDir, 'provider-download');
+            await fs.promises.mkdir(providerDir, { recursive: false, mode: 0o700 });
+            const providerPath = path.join(providerDir, id + '.' + extension);
             updateDownloadJob(jobId, {
-                status: 'completed', phase: 'descarga directa del proveedor', percent: 100,
-                message: 'Enlace de descarga listo. El navegador recibirá el archivo directamente.'
+                status: 'active', phase: 'descargando desde proveedor', percent: 65,
+                message: 'Recibiendo el archivo para comprobar su compatibilidad.'
             });
-            res.setHeader('Cache-Control', 'no-store');
-            console.log('[provider direct delivery]', JSON.stringify({
-                provider: 'gendownload', platform, selectedHeight, ext: providerFormat.ext,
-                sourceHost: new URL(providerFormat.url).hostname,
+            const received = await downloadGenDownloadVideo(
+                providerFormat.url, providerPath, downloadAbortController.signal
+            );
+            const providerStat = await fs.promises.lstat(providerPath);
+            if (!providerStat.isFile() || providerStat.isSymbolicLink() ||
+                providerStat.size !== received.bytes || providerStat.size <= 0) {
+                throw new Error('El archivo recibido del proveedor no superó la verificación de almacenamiento.');
+            }
+            providerDownloadResult = {
+                outputDir: providerDir,
+                route: 'gendownload-secure-server-download',
+                selector: String(selected.formatId),
                 elapsedMs: Date.now() - requestStartedAt
+            };
+            console.info('[provider video received]', JSON.stringify({
+                provider: 'gendownload', platform, ext: extension,
+                bytes: received.bytes, sourceHost: received.sourceHost
             }));
-            res.redirect(302, providerFormat.url);
-            return;
         }
 
         const browserDirectUrl = await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal);
@@ -3474,7 +3478,7 @@ app.post('/api/download-best', async (req, res) => {
         }
 
         updateDownloadJob(jobId, { status: 'active', phase: 'obteniendo video', percent: 65 });
-        const downloadResult = await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
+        const downloadResult = providerDownloadResult || await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
         updateDownloadJob(jobId, { status: 'active', phase: 'preparando video', percent: 85 });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
