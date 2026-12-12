@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {
     PLATFORM_PROVIDER_POLICIES,
     getPlatformProviderPolicy,
@@ -86,9 +87,64 @@ test('los metadatos de audio desconocidos no se presentan como ausencia de audio
 test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
-    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| 0\)/);
+    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| \(Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000 : 0\)\)/);
 });
 
+
+test('TikTok creator feeds retry the public profile through the native sec_uid identifier', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /getTikTokCreatorFromVideoUrl\(url, \{ forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(source, /addCandidate\('tiktokuser:' \+ internalChannelId\)/);
+    assert.match(source, /channelId: authorData\.internal\?\.channelId/);
+    assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
+});
+
+test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public URL', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function resolveTikTokVideoUrlForMetadata(sourceUrl) {');
+    const end = source.indexOf("app.post('/api/creator/feed'", start);
+    assert.ok(start >= 0 && end > start);
+    const resolverSource = source.slice(start, end);
+    let capturedArgs = [];
+    let capturedOptions = null;
+    const context = {
+        URL,
+        isTikTokVideoUrl: value => {
+            try {
+                const parsed = new URL(value);
+                return parsed.protocol === 'https:' &&
+                    (parsed.hostname === 'tiktok.com' || parsed.hostname.endsWith('.tiktok.com')) &&
+                    (/^\/@[A-Za-z0-9._-]+\/(?:video|photo)\/\d+/.test(parsed.pathname) ||
+                     ['vt.tiktok.com', 'vm.tiktok.com'].includes(parsed.hostname));
+            } catch { return false; }
+        },
+        buildBaseArgs: () => ({ jsRuntimes: 'deno', userAgent: 'TikTok test UA' }),
+        runBinary: async (args, options) => {
+            capturedArgs = args;
+            capturedOptions = options;
+            return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
+        }
+    };
+    const resolve = vm.runInNewContext(resolverSource + '\nresolveTikTokVideoUrlForMetadata;', context);
+    const result = await resolve('https://vt.tiktok.com/ZSG1kJyxA/');
+    assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
+    assert.equal(capturedOptions.timeoutMs, 45000);
+    assert.ok(capturedArgs.includes('--dump-single-json'));
+    assert.ok(capturedArgs.includes('deno'));
+    assert.ok(capturedArgs.includes('TikTok test UA'));
+    assert.ok(!capturedArgs.includes('--cookies'));
+    const routeStart = source.indexOf("app.post('/api/creator/feed'");
+    const route = source.slice(routeStart);
+    assert.match(route, /getTikTokCreatorFromVideoUrl\(url, \{ resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(route, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
+});
+
+test('TikTok audience-gated posts receive a restricted classification', () => {
+    const { classifyExtractionFailure } = require('../extraction-errors');
+    const classified = classifyExtractionFailure('tiktok', 'This post may not be comfortable for some audiences');
+    assert.equal(classified.code, 'AUDIENCE_RESTRICTED');
+    assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
+});
 
 test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
@@ -355,7 +411,7 @@ test('solo el trabajo de transcripción activo puede actualizar el estado visibl
     assert.ok(!html.includes('No se convierte previamente a MP3'));
 });
 
-test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al iniciar la descarga', () => {
+test('audio y vídeo informan etapas específicas y marcan 100% al iniciar la descarga', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const audioStart = server.indexOf("app.post('/api/download-audio'");
@@ -366,18 +422,22 @@ test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al inici
     assert.ok(videoStart >= 0 && videoEnd > videoStart);
     const audio = server.slice(audioStart, audioEnd);
     const video = server.slice(videoStart, videoEnd);
-    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo audio', 'preparando audio']) {
         assert.ok(audio.includes(stage), 'audio debe incluir ' + stage);
+    }
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
         assert.ok(video.includes(stage), 'vídeo debe incluir ' + stage);
     }
     assert.match(audio, /status:'completed',phase:'descarga iniciada',percent:100/);
     assert.match(video, /status: 'completed', phase: 'descarga iniciada', percent: 100/);
-    assert.match(html, /'preparando descarga': 'Preparando descarga'/);
-    assert.match(html, /'conectando al servidor': 'Conectando al servidor'/);
-    assert.match(html, /'esperando proveedor': 'Esperando proveedor'/);
-    assert.match(html, /'obteniendo video': 'Obteniendo vídeo'/);
-    assert.match(html, /'preparando video': 'Preparando vídeo'/);
-    assert.match(html, /'descarga iniciada': 'Descarga iniciada'/);
+    assert.match(html, /'preparando descarga': isAudio \? 'Preparando audio' : 'Preparando descarga'/);
+    assert.match(html, /'conectando al servidor': isAudio \? 'Conectando para obtener audio' : 'Conectando al servidor'/);
+    assert.match(html, /'esperando proveedor': isAudio \? 'Esperando fuente de audio' : 'Esperando proveedor'/);
+    assert.match(html, /'obteniendo audio': 'Obteniendo audio'/);
+    assert.match(html, /'preparando audio': 'Preparando audio'/);
+    assert.match(html, /'obteniendo video': isAudio \? 'Obteniendo audio' : 'Obteniendo vídeo'/);
+    assert.match(html, /'preparando video': isAudio \? 'Preparando audio' : 'Preparando vídeo'/);
+    assert.match(html, /'descarga iniciada': isAudio \? 'Descarga de audio iniciada' : 'Descarga iniciada'/);
     assert.doesNotMatch(html, /Enviando MP3 al dispositivo|Convirtiendo a MP3/);
     assert.doesNotMatch(audio, /audioProgressStream|enviando MP3/);
     assert.doesNotMatch(video, /progressStream|enviando al dispositivo/);

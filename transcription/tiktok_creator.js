@@ -159,6 +159,11 @@ function creatorFromMetadata(raw, fallback = {}) {
     };
 }
 
+function internalFromMetadata(raw) {
+    const secUid = String(raw?.author?.sec_uid || raw?.author?.secUid || '').trim();
+    return /^[A-Za-z0-9._-]{8,256}$/.test(secUid) ? { channelId: secUid } : {};
+}
+
 async function readVideoMetadata(sourceUrl, options = {}) {
     const canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-'));
@@ -228,22 +233,23 @@ async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
     };
 }
 async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
-    // oEmbed está diseñado para resolver la autoría de un vídeo público y no
-    // depende de que la página HTML entregue el JSON interno de TikTok.
-    // Algunos enlaces cortos no son aceptados por oEmbed: resolvemos y reintentamos.
+    // oEmbed resuelve la autoría pública sin depender de la página HTML interna.
+    // Si el feed falla, forceNative permite recuperar sec_uid para el extractor
+    // tiktokuser:<sec_uid>; ese identificador nunca forma parte del perfil público.
     let oembedError;
-    try {
-        return await getTikTokCreatorFromOEmbed(sourceUrl, options);
-    } catch (error) {
-        oembedError = error;
-    }
-
     let canonicalUrl = '';
-    try {
-        canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
-        return await getTikTokCreatorFromOEmbed(canonicalUrl, options);
-    } catch (error) {
-        oembedError = error;
+    if (options.forceNative !== true) {
+        try {
+            return await getTikTokCreatorFromOEmbed(sourceUrl, options);
+        } catch (error) {
+            oembedError = error;
+        }
+        try {
+            canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+            return await getTikTokCreatorFromOEmbed(canonicalUrl, options);
+        } catch (error) {
+            oembedError = error;
+        }
     }
 
     try {
@@ -255,6 +261,7 @@ async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
             const raw = JSON.parse(await fs.readFile(outputPath, 'utf8'));
             return {
                 creator: creatorFromMetadata(raw),
+                internal: internalFromMetadata(raw),
                 video: {
                     url: resolvedUrl,
                     title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),

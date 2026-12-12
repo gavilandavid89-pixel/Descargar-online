@@ -9,6 +9,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
@@ -1356,9 +1357,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         // Instagram can explicitly mark a post as unavailable to certain audiences.
         // This is an access restriction, not a transient extractor failure: do not
         // send the URL to third-party fallbacks or spend their full timeout budget.
-        const instagramAudienceRestricted = platform === 'instagram' &&
-            /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail);
-        if (instagramAudienceRestricted) {
+        const audienceRestricted =
+            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail)) ||
+            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(firstDetail));
+        if (audienceRestricted) {
             firstExtractError.code = 'AUDIENCE_RESTRICTED';
             console.warn('[provider fallback skipped]', JSON.stringify({
                 diagnosticId, provider: 'external', platform,
@@ -1658,125 +1660,6 @@ app.get('/api/health', (req, res) => {
     res.json({ ok: true });
 });
 
-const UNKNOWN_DIAGNOSTIC_CODE = 137;
-function diagnosticCode(classified) { return classified?.code || UNKNOWN_DIAGNOSTIC_CODE; }
-
-function classifyExtractionFailure(platform, detail) {
-    const text = String(detail || '').toLowerCase();
-
-    // Priorizar mensajes explícitos de la plataforma para no confundir un bloqueo
-    // técnico del extractor con un vídeo privado o eliminado.
-    if (/this (?:video|post|photo|picture|story|reel|image|content|media) is private|(?:video|post|photo|picture|image|media) is private|private (?:video|post|photo|picture|image|media)|private video|video is private|this tweet is protected|protected tweet|protected account|private account|account is private|this account is private|this content is private|marcado como privado|est[aá] en privado|v[ií]deo.*privad|video.*privad|foto.*privad|imagen.*privad|publicaci[oó]n.*privad|publicaci[oó]n.*protegida|contenido.*privado/.test(text)) {
-        return {
-            code: 'PRIVATE_CONTENT',
-            availability: 'private',
-            message: platform === 'x'
-                ? 'La publicación o cuenta de X es privada/protegida.'
-                : platform === 'instagram'
-                    ? 'La publicación, foto o cuenta de Instagram es privada.'
-                    : platform === 'youtube'
-                        ? 'YouTube indica que este vídeo es privado.'
-                        : 'La publicación o el contenido está marcado como privado.'
-        };
-    }
-
-    if (/suspended|account.*suspend|user has been suspended|account suspended|cuenta.*suspendid/.test(text)) {
-        return {
-            code: 'ACCOUNT_SUSPENDED',
-            availability: 'unavailable',
-            message: platform === 'x' ? 'La cuenta de X fue suspendida.' : 'La plataforma indica que la cuenta de origen fue suspendida.'
-        };
-    }
-
-    if (/account has been deleted|user has been deleted|account no longer exists|user not found|account does not exist|profile.*does not exist|account.*deleted|user.*deleted|cuenta.*eliminada|cuenta.*ya no existe/.test(text)) {
-        return {
-            code: 'ACCOUNT_DELETED',
-            availability: 'unavailable',
-            message: platform === 'x' ? 'La cuenta de X fue eliminada o ya no existe.' : 'La plataforma indica que la cuenta fue eliminada o ya no existe.'
-        };
-    }
-
-    if (/this (?:video|post|photo|picture|tweet|publication|reel|story) (?:has been|was) (?:removed|deleted)|(?:video|post|photo|picture|tweet|publication|reel|story) (?:has been|was) (?:removed|deleted)|removed by the uploader|deleted by the user|content has been removed|media has been deleted|publicaci[oó]n.*(?:eliminad|borrad|retirad)|foto.*(?:eliminad|borrad|retirad)|video.*(?:eliminad|borrad|retirad)|v[ií]deo.*(?:eliminad|borrad|retirad)|imagen.*(?:eliminad|borrad|retirad)/.test(text)) {
-        return {
-            code: 'CONTENT_DELETED',
-            availability: 'unavailable',
-            message: platform === 'x'
-                ? 'La publicación de X fue eliminada.'
-                : platform === 'instagram'
-                    ? 'La publicación o foto de Instagram fue eliminada.'
-                    : platform === 'youtube'
-                        ? 'El vídeo de YouTube fue eliminado o retirado.'
-                        : 'La plataforma indica que el contenido fue eliminado o retirado.'
-        };
-    }
-
-    if (/image (?:was |has been )?(?:not found|removed|deleted)|no image found|could not find (?:the )?image|image does not exist|imagen no encontrada|no se encontr[oó] la imagen|imagen.*no existe/.test(text)) {
-        return {
-            code: 'IMAGE_NOT_FOUND',
-            availability: 'unavailable',
-            message: 'No se encontró la imagen: el enlace puede estar roto o el archivo pudo ser eliminado.'
-        };
-    }
-
-    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication|this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text)) {
-        const audienceRestricted = /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text);
-        const ageRestricted = /age.?restricted/.test(text);
-        const geoRestricted = /geo.?restricted|unavailable in your country|blocked in your country|region.?restricted/.test(text);
-        return {
-            code: audienceRestricted ? 'AUDIENCE_RESTRICTED' : ageRestricted ? 'AGE_RESTRICTED' : geoRestricted ? 'REGION_RESTRICTED' : 'ACCESS_RESTRICTED',
-            availability: 'restricted',
-            message: audienceRestricted
-                ? 'Instagram indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.'
-                : ageRestricted
-                    ? 'La plataforma restringe este contenido por edad.'
-                    : geoRestricted
-                        ? 'Este contenido está restringido por región o país.'
-                        : platform === 'youtube'
-                            ? 'YouTube exige iniciar sesión o completar una verificación. Esto no demuestra que el vídeo sea privado.'
-                            : 'La plataforma exige iniciar sesión o bloqueó el acceso desde este servidor. No se puede confirmar que el contenido sea privado.'
-        };
-    }
-
-    if (/no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/.test(text)) {
-        return {
-            code: 'NO_VIDEO_IN_POST',
-            availability: 'no_video',
-            message: 'Esta publicación no contiene un vídeo descargable. Si es una publicación de X, se puede intentar recuperar su imagen.'
-        };
-    }
-
-    if (/etimedout|extractor_timeout|super[oó].*(?:l[ií]mite|tiempo)|timed out|timeout/.test(text)) {
-        return {
-            code: 'EXTRACTOR_TIMEOUT',
-            availability: 'unknown',
-            message: platform === 'youtube'
-                ? 'YouTube sí entregó los metadatos, pero la búsqueda de calidades agotó el tiempo de espera. No significa que el vídeo sea privado; vuelve a intentarlo.'
-                : 'La plataforma tardó demasiado en responder. No se pudo confirmar si el contenido existe o está disponible.'
-        };
-    }
-
-    if (/http error 404|status code 404|page not found|url not found|invalid url|no such video|video does not exist|this video is no longer available|video unavailable|tweet.*not found|post.*not found|status.*not found|no status found|no se encontr[oó] la publicaci[oó]n|enlace no existe|url no existe|el enlace no existe|no existe el enlace|not found|does not exist|has been removed|was deleted/.test(text)) {
-        return {
-            code: 'CONTENT_NOT_FOUND',
-            availability: 'unavailable',
-            message: platform === 'x'
-                ? 'No se encontró la publicación de X. El enlace puede ser incorrecto o la publicación ya no existir.'
-                : platform === 'youtube'
-                    ? 'YouTube no encontró un vídeo disponible para ese enlace. Puede estar eliminado, privado o no listado; la API pública no siempre permite distinguir esos casos.'
-                    : 'No se encontró el contenido en esa URL. Revisa el enlace; puede haber sido eliminado o haber dejado de estar disponible.'
-        };
-    }
-
-    if (/could not find.*url|unsupported url|not a valid url|invalid url|url.*malformed/.test(text)) {
-        return {
-            code: 'INVALID_URL',
-            availability: 'unknown',
-            message: 'El enlace no parece válido o la plataforma no reconoce esta dirección. Copia la URL completa de la publicación.'
-        };
-    }
-    return null;
-}
-
 app.post('/api/info', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -1880,11 +1763,9 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const classified = classifyExtractionFailure(platform, detail);
         res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
-            platform, diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
+            ...buildPublicError(platform, detail),
+            platform, diagnosticId
         });
     }
 });
@@ -2073,7 +1954,7 @@ async function getYouTubeCreatorPage(url, sort, cursor, limit) {
     };
 }
 
-async function getFlatCreatorPage(url, platform, cursor, limit) {
+async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
     const parsedCursor = /^\d+$/.test(String(cursor || '')) ? Number(cursor) : 1;
     const start = Number.isSafeInteger(parsedCursor) && parsedCursor > 0 ? parsedCursor : 1;
     const end = start + limit - 1;
@@ -2101,6 +1982,12 @@ async function getFlatCreatorPage(url, platform, cursor, limit) {
             candidates.push({ url: sourceUrl, api: extractorApi });
         }
     };
+    const internalChannelId = String(options.channelId || '');
+    if (platform === 'tiktok' && /^[A-Za-z0-9._-]{8,256}$/.test(internalChannelId)) {
+        // Probar primero el identificador secundario público; si no funciona,
+        // conservar las variantes normales del perfil como respaldo.
+        addCandidate('tiktokuser:' + internalChannelId);
+    }
     addCandidate(url);
 
     try {
@@ -2201,6 +2088,45 @@ async function getFlatCreatorPage(url, platform, cursor, limit) {
     };
 }
 
+async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
+    if (!isTikTokVideoUrl(sourceUrl)) throw new Error('El enlace no es un vídeo público de TikTok válido.');
+    const input = new URL(sourceUrl);
+    const isCanonical = candidate => {
+        try {
+            const parsed = new URL(candidate);
+            const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+            return parsed.protocol === 'https:' &&
+                (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
+                isTikTokVideoUrl(parsed.toString()) &&
+                !['vt.tiktok.com', 'vm.tiktok.com'].includes(host);
+        } catch {
+            return false;
+        }
+    };
+    if (isCanonical(input.toString())) return input.toString();
+
+    // Node fetch no siempre completa los enlaces cortos de TikTok en el entorno
+    // del servidor. Usamos yt-dlp únicamente para resolver la URL canónica; la
+    // autoría y sec_uid siguen viniendo del extractor tiktok-transcript.
+    const base = buildBaseArgs('tiktok');
+    const args = [
+        '--no-warnings', '--skip-download', '--no-playlist', '--dump-single-json',
+        '--socket-timeout', '20', '--retries', '1'
+    ];
+    if (base.jsRuntimes) args.push('--js-runtimes', base.jsRuntimes);
+    if (base.userAgent) args.push('--user-agent', base.userAgent);
+    args.push('--', sourceUrl);
+    const result = await runBinary(args, { timeoutMs: 45000 });
+    const output = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+    if (!output) throw new Error('yt-dlp no devolvió metadatos para resolver el enlace corto.');
+    const info = JSON.parse(output);
+    const canonicalUrl = [info.webpage_url, info.original_url, info.url]
+        .map(value => String(value || '').trim())
+        .find(isCanonical);
+    if (!canonicalUrl) throw new Error('No se pudo obtener una URL canónica pública de TikTok.');
+    return canonicalUrl;
+}
+
 app.post('/api/creator/feed', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const sort = ['recent', 'oldest', 'popular'].includes(String(req.body?.sort || '')) ? String(req.body.sort) : 'recent';
@@ -2262,28 +2188,66 @@ app.post('/api/creator/feed', async (req, res) => {
                 // El autor se obtiene directamente desde la página pública del vídeo.
                 // El feed es una consulta independiente: un bloqueo del feed no debe
                 // borrar el perfil que ya se pudo identificar.
-                const authorData = await getTikTokCreatorFromVideoUrl(url);
+                const authorData = await getTikTokCreatorFromVideoUrl(url, { resolveVideoUrl: resolveTikTokVideoUrlForMetadata });
                 creatorUrl = authorData.creator.url;
                 await assertPublicHttpUrl(creatorUrl);
+                let discoveredCreator = authorData.creator || {};
                 try {
-                    data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit);
+                    data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit, {
+                        channelId: authorData.internal?.channelId
+                    });
                 } catch (feedError) {
-                    console.warn('[tiktok creator feed unavailable]', JSON.stringify({
-                        message: String(feedError?.message || feedError).slice(0, 250)
-                    }));
-                    data = {
-                        creator: authorData.creator,
-                        entries: [],
-                        nextCursor: null,
-                        hasMore: false,
-                        sort: 'recent',
-                        source: 'tiktok-video-author-metadata',
-                        supportedSorts: ['recent'],
-                        notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
-                    };
+                    let nativeAuthorData = null;
+                    let channelId = String(authorData.internal?.channelId || '');
+                    if (!channelId) {
+                        try {
+                            // oEmbed solo aporta el @handle. El metadata público del
+                            // vídeo puede aportar sec_uid para el extractor de perfil.
+                            nativeAuthorData = await getTikTokCreatorFromVideoUrl(url, { forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata });
+                            channelId = String(nativeAuthorData.internal?.channelId || '');
+                            if (nativeAuthorData.creator) {
+                                discoveredCreator = {
+                                    ...discoveredCreator,
+                                    ...Object.fromEntries(Object.entries(nativeAuthorData.creator)
+                                        .filter(([, value]) => value !== null && value !== ''))
+                                };
+                            }
+                        } catch (metadataError) {
+                            console.info('[tiktok creator native feed metadata unavailable]', JSON.stringify({
+                                message: String(metadataError?.message || metadataError).slice(0, 180)
+                            }));
+                        }
+                    }
+                    if (channelId) {
+                        try {
+                            data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit, { channelId });
+                            console.info('[tiktok creator feed source]', JSON.stringify({
+                                platform: 'tiktok', source: 'tiktokuser-sec-uid',
+                                entries: data.entries.length
+                            }));
+                        } catch (channelFeedError) {
+                            console.warn('[tiktok creator sec-uid feed unavailable]', JSON.stringify({
+                                message: String(channelFeedError?.message || channelFeedError).slice(0, 220)
+                            }));
+                        }
+                    }
+                    if (!data) {
+                        console.warn('[tiktok creator feed unavailable]', JSON.stringify({
+                            message: String(feedError?.message || feedError).slice(0, 250)
+                        }));
+                        data = {
+                            creator: discoveredCreator,
+                            entries: [],
+                            nextCursor: null,
+                            hasMore: false,
+                            sort: 'recent',
+                            source: 'tiktok-video-author-metadata',
+                            supportedSorts: ['recent'],
+                            notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
+                        };
+                    }
                 }
                 const feedCreator = data.creator || {};
-                const discoveredCreator = authorData.creator || {};
                 // oEmbed supplies identity but not audience statistics or biography.
                 // Do not let its null/empty fields erase richer feed metadata.
                 data.creator = {
@@ -2330,13 +2294,12 @@ app.post('/api/creator/feed', async (req, res) => {
         const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
         const detail = String(error?.stderr || error?.message || error || '');
         const diagnosticId = crypto.randomBytes(6).toString('hex');
+        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         console.warn('[creator feed failed]', JSON.stringify({
-            diagnosticId, diagnosticCode: UNKNOWN_DIAGNOSTIC_CODE, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
+            diagnosticId, diagnosticCode: publicError.failureCode, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
             statusCode, message: detail.slice(0, 1000)
         }));
-        res.status(statusCode).json({ diagnosticId, failureCode: UNKNOWN_DIAGNOSTIC_CODE,
-            error: 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'
-        });
+        res.status(statusCode).json({ ...publicError, diagnosticId });
     }
 });
 
@@ -2401,13 +2364,9 @@ app.post('/api/gallery', async (req, res) => {
         res.json({ diagnosticId, title: String(parsedJson.title || 'Galería'), count: entries.length, entries, limited: entries.length >= 20 });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
-        const classified = classifyExtractionFailure(platform, detail);
-        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: diagnosticCode(classified), detail: detail.slice(0, 1000) }));
-        res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
-            diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
-        });
+        const publicError = buildPublicError(platform, detail);
+        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: publicError.failureCode, detail: detail.slice(0, 1000) }));
+        res.status(502).json({ ...publicError, diagnosticId });
     }
 });
 
@@ -2600,11 +2559,9 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
-            platform, diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
+            ...buildPublicError(platform, detail + ' ' + String(error?.code || '')),
+            platform, diagnosticId
         });
     }
 });
@@ -3107,7 +3064,7 @@ app.post('/api/download-audio', async (req, res) => {
         slot = await acquireDownloadSlot();
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo video', percent: 45 });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -3132,7 +3089,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando video', percent: 85 });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando audio', percent: 85 });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
@@ -3145,9 +3102,11 @@ app.post('/api/download-audio', async (req, res) => {
         await pipelineAsync(fs.createReadStream(outputPath),res);
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
-        console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
-        const message = controller.signal.aborted ? 'La descarga de audio se canceló.' : 'No se pudo preparar el MP3. Analiza el vídeo otra vez e inténtalo de nuevo.';
-        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message});
+        const detail = String(error?.stderr || error?.message || error || '');
+        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+        const message = publicError.error;
+        console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:publicError.failureCode,elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
+        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
         if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
     } finally {
         if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
@@ -3385,19 +3344,8 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: clientDisconnected ? 'cancelled' : 'error', phase: clientDisconnected ? 'cancelado' : 'error', percent: 0, message: clientDisconnected ? 'La descarga se canceló al cerrar la conexión.' : 'No se pudo completar la descarga.' });
 
         if (!res.headersSent) {
-            const detail = String(error?.stderr || error?.message || '');
-            let publicMessage;
-            if (/sign in to confirm|not a bot|login required|private video|HTTP Error 403|403 Forbidden/i.test(detail)) {
-                publicMessage = 'La plataforma bloqueó el acceso o exige verificación. Comprueba que el enlace sea público y accesible desde el navegador.';
-            } else if (platform === 'tiktok' && /Unexpected response|TikTok|fetch.fail|multimedia/i.test(detail)) {
-                publicMessage = 'TikTok cambió o bloqueó la respuesta multimedia. El respaldo directo tampoco pudo validar un archivo; prueba otra publicación pública más tarde.';
-            } else if (/requested format is not available|no suitable formats|no video formats|format .* not available|does not pass filter/i.test(detail)) {
-                publicMessage = `La plataforma cambió los formatos disponibles y no se pudo obtener ${height}p. Vuelve a analizar el enlace para actualizar las calidades.`;
-            } else if (/ffmpeg|ffprobe|mux|codec|moov atom|invalid data/i.test(detail)) {
-                publicMessage = 'Se encontró contenido, pero falló la validación o conversión del vídeo. El sistema no entregó un archivo incompleto; vuelve a intentarlo.';
-            } else {
-                publicMessage = `No se pudo completar la descarga en ${height}p después de probar alternativas. Vuelve a analizar el enlace o prueba otra calidad disponible.`;
-            }
+            const detail = String(error?.stderr || error?.message || error || '');
+            const publicMessage = buildPublicError(platform, detail).error;
             updateDownloadJob(jobId, { status: 'error', phase: 'error', message: publicMessage });
             if (req.accepts('html')) {
                 res.status(500).type('html').send(
