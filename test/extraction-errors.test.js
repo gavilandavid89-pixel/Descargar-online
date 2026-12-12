@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE } = require('../extraction-errors');
+const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
 
 const cases = [
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
@@ -103,4 +103,45 @@ test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => 
         assert.equal(classifyExtractionFailure('youtube', examples[code]).code, code);
         assert.equal(classifyExtractionFailure('youtube', examples[code]).message, message);
     }
+});
+
+test('integración: cada error catalogado llega a la función real de mensajes del frontend sin alterarse', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const vm = require('node:vm');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = html.indexOf('function mensajeAmigable(');
+    const end = html.indexOf('function formatDuration(', start);
+    assert.ok(start >= 0 && end > start, 'no se encontró el sanitizador real del frontend');
+    const frontendFunction = html.slice(start, end);
+
+    for (const [expectedCode, detail] of cases) {
+        const payload = buildPublicError('youtube', detail);
+        assert.equal(payload.failureCode, expectedCode, detail);
+        const displayed = vm.runInNewContext(frontendFunction + '\\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
+        assert.equal(displayed, payload.error, 'el frontend debe mostrar literalmente el mensaje de ' + expectedCode);
+    }
+});
+
+test('integración: un error desconocido aparece solo como 137, sin prefijo ni texto genérico', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const vm = require('node:vm');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = html.indexOf('function mensajeAmigable(');
+    const end = html.indexOf('function formatDuration(', start);
+    const frontendFunction = html.slice(start, end);
+    const payload = buildPublicError('youtube', 'unclassified test-only provider failure');
+    assert.deepEqual(payload, { error: '137', failureCode: 137 });
+    const displayed = vm.runInNewContext(frontendFunction + '\\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
+    assert.equal(displayed, '137');
+    assert.doesNotMatch(displayed, /ERROR|general|inesperado/i);
+});
+
+test('las rutas que capturan fallos usan el mismo generador público', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok((server.match(/buildPublicError\\(platform/g) || []).length >= 6,
+        'análisis, formatos, perfil, galería, audio y vídeo deben compartir el mismo generador');
 });
