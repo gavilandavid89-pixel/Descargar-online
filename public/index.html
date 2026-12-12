@@ -482,9 +482,11 @@
             const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
             const remaining = Math.max(0, 120 - elapsed);
             const clock = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
-            const message = elapsed >= 90
-                ? 'La búsqueda está tardando más de lo habitual. Seguimos esperando…'
-                : elapsed >= 30
+            const message = elapsed >= 120
+                ? 'El límite de 120 segundos terminó. Estamos cerrando la solicitud…'
+                : elapsed >= 90
+                    ? 'La búsqueda está tardando más de lo habitual. Seguimos esperando…'
+                    : elapsed >= 30
                     ? 'Los proveedores siguen procesando el enlace…'
                     : 'Buscando enlaces con GenDownload y yt-dlp en paralelo…';
             status.textContent = message + ' ' + clock + ' restantes.';
@@ -569,7 +571,7 @@
                     const formatsController = new AbortController();
                     formatsAbortController = formatsController;
                     const formatsStartedAt = Date.now();
-                    const formatsTimeout = setTimeout(() => formatsController.abort(), 120000);
+                    const formatsTimeout = setTimeout(() => formatsController.abort(), 130000);
                     updateYoutubeFormatsStatus(formatsStartedAt);
                     stopYoutubeFormatsStatus();
                     youtubeFormatsStatusTimer = setInterval(() => updateYoutubeFormatsStatus(formatsStartedAt), 1000);
