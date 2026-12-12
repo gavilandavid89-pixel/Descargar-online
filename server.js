@@ -2296,12 +2296,16 @@ app.post('/api/creator/feed', async (req, res) => {
         const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
         const detail = String(error?.stderr || error?.message || error || '');
         const diagnosticId = crypto.randomBytes(6).toString('hex');
+        const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
+        const code = diagnosticCode(classified);
         console.warn('[creator feed failed]', JSON.stringify({
-            diagnosticId, diagnosticCode: UNKNOWN_DIAGNOSTIC_CODE, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
+            diagnosticId, diagnosticCode: code, platform, sort, cursor: cursor ? 'continuation' : 'first-page',
             statusCode, message: detail.slice(0, 1000)
         }));
-        res.status(statusCode).json({ diagnosticId, failureCode: UNKNOWN_DIAGNOSTIC_CODE,
-            error: 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'
+        res.status(statusCode).json({
+            diagnosticId, failureCode: code,
+            error: classified?.message || String(code),
+            ...(classified ? { availability: classified.availability } : {})
         });
     }
 });
@@ -2370,7 +2374,7 @@ app.post('/api/gallery', async (req, res) => {
         const classified = classifyExtractionFailure(platform, detail);
         console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: diagnosticCode(classified), detail: detail.slice(0, 1000) }));
         res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            error: classified?.message || String(diagnosticCode(classified)),
             diagnosticId, failureCode: diagnosticCode(classified),
             ...(classified ? { availability: classified.availability } : {})
         });
