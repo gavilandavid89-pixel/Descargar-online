@@ -23,7 +23,6 @@ async function isFragmentedMp4(filePath) {
             let headerSize = 8;
 
             if (boxIndex === 0 && boxType !== 'ftyp') return false;
-            if (boxType === 'moof') return true;
 
             if (boxSize === 1) {
                 const extended = await handle.read(header, 8, 8, offset + 8);
@@ -37,6 +36,7 @@ async function isFragmentedMp4(filePath) {
             }
 
             if (boxSize < headerSize || offset + boxSize > stat.size) return false;
+            if (boxType === 'moof') return true;
             offset += boxSize;
             boxIndex++;
         }
