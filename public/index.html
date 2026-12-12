@@ -509,13 +509,13 @@
                 ? labels.join(' · ') + (fresh ? ' · Actividad confirmada' : ' · Esperando actualización')
                 : 'Buscando enlaces de descarga…';
         }
-        async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl) {
+        async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
             if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || ''))) return;
             try {
                 const response = await fetch('/api/formats/status/' + encodeURIComponent(diagnosticId), { cache: 'no-store' });
-                if (!response.ok || currentUrl !== analyzedUrl) return;
+                if (!response.ok || currentUrl !== analyzedUrl || formatsAbortController !== formatsController) return;
                 const status = await response.json();
-                if (currentUrl === analyzedUrl) renderYoutubeProviderStatus(status);
+                if (currentUrl === analyzedUrl && formatsAbortController === formatsController) renderYoutubeProviderStatus(status);
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
@@ -598,8 +598,8 @@
                     const formatsController = new AbortController();
                     formatsAbortController = formatsController;
                     stopYoutubeFormatsStatus();
-                    pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl);
-                    youtubeFormatsPollTimer = setInterval(() => pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl), 2000);
+                    pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl, formatsController);
+                    youtubeFormatsPollTimer = setInterval(() => pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl, formatsController), 2000);
                     fetch('/api/formats', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
