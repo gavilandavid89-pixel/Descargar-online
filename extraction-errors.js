@@ -6,28 +6,28 @@ function classifyExtractionFailure(platform, detail) {
 
     // Errores locales y de transporte: deben ganar a los mensajes genéricos del extractor.
     if (/enospc|eacces|eperm|read-only file system|no space left|disk quota|storage.*(?:full|error)|failed to write|could not write/.test(text)) {
-        return result('STORAGE_ERROR', 'unknown', 'No se pudo guardar el archivo en el servidor. Inténtalo de nuevo más tarde.');
+        return result('STORAGE_ERROR', 'unknown', 'No se pudo guardar el archivo.');
     }
     if (/file too large|entity too large|payload too large|request entity too large|exceeds? (?:the )?(?:maximum|size) limit|archivo.*supera.*l[ií]mite/.test(text)) {
-        return result('FILE_TOO_LARGE', 'unknown', 'El archivo supera el límite permitido para esta descarga.');
+        return result('FILE_TOO_LARGE', 'unknown', 'El archivo supera el límite permitido.');
     }
     if (/unsupported format|format not supported|invalid format|unknown format|no suitable output format/.test(text)) {
-        return result('UNSUPPORTED_FORMAT', 'unknown', 'El formato de este contenido no es compatible con la descarga.');
+        return result('UNSUPPORTED_FORMAT', 'unknown', 'Formato de archivo no compatible.');
     }
     if (/drm|widevine|playready|fairplay|encrypted media|media is protected|protected media|content protection|encryption key/.test(text)) {
-        return result('MEDIA_PROTECTED', 'restricted', 'El contenido utiliza protección multimedia y no se puede descargar.');
+        return result('MEDIA_PROTECTED', 'restricted', 'Contenido protegido que no se puede descargar.');
     }
     if (/aborted|aborterror|epipe|socket hang up|client disconnected|connection closed|download interrupted|premature close|stream.*destroyed/.test(text)) {
-        return result('DOWNLOAD_INTERRUPTED', 'unknown', 'La descarga se interrumpió antes de terminar. Vuelve a intentarlo.');
+        return result('DOWNLOAD_INTERRUPTED', 'unknown', 'La descarga se interrumpió.');
     }
     if (/econnrefused|enotfound|eai_again|enetunreach|ehostunreach|fetch failed|network error|network is unreachable|connection refused|connection timed out|tls.*(?:error|handshake)|certificate.*(?:error|expired)/.test(text)) {
-        return result('NETWORK_ERROR', 'unknown', 'No se pudo establecer conexión con la plataforma. Comprueba tu conexión e inténtalo más tarde.');
+        return result('NETWORK_ERROR', 'unknown', 'Fallo de conexión con el servidor o la plataforma.');
     }
     if (/too many requests|rate.?limit|http error 429|status code 429|server returned 429|temporarily rate limited/.test(text)) {
-        return result('RATE_LIMITED', 'unknown', 'La plataforma recibió demasiadas solicitudes. Espera un momento y vuelve a intentarlo.');
+        return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
     if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión para acceder a este contenido.');
+        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
     }
 
     // Restricciones de disponibilidad confirmadas por la propia plataforma.
@@ -84,22 +84,22 @@ function classifyExtractionFailure(platform, detail) {
         return result('INVALID_URL', 'unknown', 'El enlace no parece válido o la plataforma no reconoce esta dirección. Copia la URL completa de la publicación.');
     }
     if (/unsupported url|unsupported platform|platform not supported|no extractor.*(?:suitable|found)|unsupported site|site is not supported/.test(text)) {
-        return result('UNSUPPORTED_PLATFORM', 'unknown', 'Esta plataforma todavía no es compatible con la descarga.');
+        return result('UNSUPPORTED_PLATFORM', 'unknown', 'Plataforma no compatible.');
     }
     if (/no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/.test(text)) {
         return result('NO_VIDEO_IN_POST', 'no_video', 'Esta publicación no contiene un vídeo descargable. Si es una publicación de X, se puede intentar recuperar su imagen.');
     }
     if (/no downloadable media|no downloadable formats|no media found|no media files|no video formats|no suitable formats|requested format is not available|format .* not available|does not pass filter|no hay una pista de v[ií]deo|no se encontr[oó].*(?:pista|archivo|contenido).*descargable/.test(text)) {
-        return result('NO_DOWNLOADABLE_MEDIA', 'unavailable', 'No se encontró contenido multimedia descargable en esta publicación.');
+        return result('NO_DOWNLOADABLE_MEDIA', 'unavailable', 'No se encontró contenido descargable.');
     }
     if (/invalid json|unexpected token|unexpected response|failed to parse json|unable to parse.*(?:response|json)|invalid provider response|empty provider response|missing.*(?:url|stream|formats)|malformed.*response/.test(text)) {
-        return result('INVALID_PROVIDER_RESPONSE', 'unknown', 'El proveedor devolvió una respuesta incompleta o no válida. Inténtalo de nuevo más tarde.');
+        return result('INVALID_PROVIDER_RESPONSE', 'unknown', 'Respuesta incompleta o incorrecta del proveedor.');
     }
     if (/provider.*(?:unavailable|offline|not responding)|service unavailable|bad gateway|gateway timeout|http error 502|http error 503|status code 502|status code 503/.test(text)) {
-        return result('PROVIDER_UNAVAILABLE', 'unknown', 'El proveedor de descarga no está disponible en este momento. Vuelve a intentarlo más tarde.');
+        return result('PROVIDER_UNAVAILABLE', 'unknown', 'El proveedor de descarga no responde.');
     }
     if (/provider.*(?:error|failed)|api error|internal provider error|provider returned|extraction provider/.test(text)) {
-        return result('PROVIDER_ERROR', 'unknown', 'El proveedor de descarga devolvió un error. Inténtalo de nuevo más tarde.');
+        return result('PROVIDER_ERROR', 'unknown', 'El proveedor devuelve un error interno.');
     }
     if (/http error 404|status code 404|page not found|url not found|no such video|video does not exist|this video is no longer available|video unavailable|tweet.*not found|post.*not found|status.*not found|no status found|no se encontr[oó] la publicaci[oó]n|enlace no existe|url no existe|el enlace no existe|no existe el enlace|not found|does not exist|has been removed|was deleted/.test(text)) {
         return result('CONTENT_NOT_FOUND', 'unavailable', platform === 'x'
@@ -109,10 +109,10 @@ function classifyExtractionFailure(platform, detail) {
                 : 'No se encontró el contenido en esa URL. Revisa el enlace; puede haber sido eliminado o haber dejado de estar disponible.');
     }
     if (/internal server error|server error|http error 500|status code 500|uncaught exception|unexpected server error/.test(text)) {
-        return result('SERVER_ERROR', 'unknown', 'Nuestra web encontró un error interno al procesar la solicitud. Inténtalo de nuevo más tarde.');
+        return result('SERVER_ERROR', 'unknown', 'Error interno del servidor de nuestra web.');
     }
     if (/unsupported url|no suitable extractor/.test(text)) {
-        return result('UNSUPPORTED_PLATFORM', 'unknown', 'Esta plataforma todavía no es compatible con la descarga.');
+        return result('UNSUPPORTED_PLATFORM', 'unknown', 'Plataforma no compatible.');
     }
     return null;
 }
