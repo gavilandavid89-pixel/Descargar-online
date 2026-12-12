@@ -5,16 +5,72 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+const TIKTOK_HOSTS = new Set(['tiktok.com', 'www.tiktok.com', 'vt.tiktok.com', 'vm.tiktok.com']);
+const CANONICAL_VIDEO_PATH = /\/@[A-Za-z0-9._-]+\/video\/\d+/i;
+
+function isAllowedTikTokHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    return TIKTOK_HOSTS.has(host) || host.endsWith('.tiktok.com');
+}
+
 function isTikTokVideoUrl(value) {
     try {
         const url = new URL(String(value || ''));
-        const host = url.hostname.toLowerCase().replace(/^www\./, '');
-        return url.protocol === 'https:' &&
-            (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
-            /\/@[A-Za-z0-9._-]+\/video\/\d+/i.test(url.pathname);
+        if (url.protocol !== 'https:' || !isAllowedTikTokHost(url.hostname)) return false;
+        if (CANONICAL_VIDEO_PATH.test(url.pathname)) return true;
+        const host = url.hostname.toLowerCase();
+        return (host === 'vt.tiktok.com' || host === 'vm.tiktok.com') &&
+            /^\/[A-Za-z0-9]+\/?$/.test(url.pathname);
     } catch {
         return false;
     }
+}
+
+async function resolveTikTokVideoUrl(sourceUrl, options = {}) {
+    if (!isTikTokVideoUrl(sourceUrl)) throw new Error('TikTok video URL is invalid');
+    const input = new URL(sourceUrl);
+    if (CANONICAL_VIDEO_PATH.test(input.pathname)) return input.toString();
+
+    const fetchImpl = options.fetch || globalThis.fetch;
+    const timeoutMs = Math.max(1000, Math.min(20000, Number(options.resolveTimeoutMs) || 12000));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let current = input.toString();
+    try {
+        for (let hop = 0; hop < 6; hop++) {
+            const parsed = new URL(current);
+            if (parsed.protocol !== 'https:' || !isAllowedTikTokHost(parsed.hostname)) {
+                throw new Error('TikTok short link redirected outside TikTok');
+            }
+            const response = await fetchImpl(current, {
+                method: 'GET',
+                redirect: 'manual',
+                signal: controller.signal,
+                headers: {
+                    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/145.0.0.0 Safari/537.36',
+                    accept: 'text/html,application/xhtml+xml'
+                }
+            });
+            if ([301, 302, 303, 307, 308].includes(response.status)) {
+                const location = response.headers.get('location');
+                await response.body?.cancel().catch(() => {});
+                if (!location || hop === 5) throw new Error('TikTok short link could not be resolved');
+                current = new URL(location, current).toString();
+                continue;
+            }
+            const finalUrl = new URL(response.url || current);
+            await response.body?.cancel().catch(() => {});
+            if (!response.ok || finalUrl.protocol !== 'https:' ||
+                !isAllowedTikTokHost(finalUrl.hostname) ||
+                !CANONICAL_VIDEO_PATH.test(finalUrl.pathname)) {
+                throw new Error('TikTok did not resolve the short link to a public video');
+            }
+            return finalUrl.toString();
+        }
+    } finally {
+        clearTimeout(timer);
+    }
+    throw new Error('TikTok short link could not be resolved');
 }
 
 function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
@@ -23,7 +79,6 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
     const timeoutMs = Math.max(1000, Math.min(60000, Number(options.timeoutMs) || 25000));
     return new Promise((resolve, reject) => {
         const child = spawn(python, [script, '--metadata', sourceUrl, outputPath], { stdio: ['ignore', 'ignore', 'pipe'] });
-        let stderr = '';
         let settled = false;
         const finish = (error) => {
             if (settled) return;
@@ -32,7 +87,7 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
             if (error) reject(error);
             else resolve();
         };
-        child.stderr.on('data', chunk => { if (stderr.length < 2048) stderr += chunk.toString().slice(0, 2048 - stderr.length); });
+        child.stderr.on('data', () => {});
         child.once('error', () => finish(new Error('TikTok metadata process unavailable')));
         child.once('close', code => code === 0 ? finish() : finish(new Error('TikTok metadata extraction failed')));
         const timer = setTimeout(() => {
@@ -42,46 +97,111 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
     });
 }
 
+function creatorFromMetadata(raw, fallback = {}) {
+    const author = raw.author || {};
+    const authorStats = raw.author_stats || {};
+    const handle = String(author.unique_id || fallback.id || '').replace(/^@/, '');
+    if (!/^[A-Za-z0-9._-]{1,64}$/.test(handle)) {
+        throw new Error('TikTok video did not expose a valid public creator handle');
+    }
+    return {
+        ...fallback,
+        id: handle,
+        url: 'https://www.tiktok.com/@' + encodeURIComponent(handle),
+        title: author.nickname || fallback.title || handle,
+        description: author.signature || fallback.description || '',
+        thumbnail: author.avatar_url || fallback.thumbnail || '',
+        subscribers: positiveNumber(authorStats.followers) || fallback.subscribers || null,
+        following: positiveNumber(authorStats.following),
+        likes: positiveNumber(authorStats.likes),
+        videos: positiveNumber(authorStats.videos),
+        verified: author.verified === true,
+        platform: 'tiktok'
+    };
+}
+
+async function readVideoMetadata(sourceUrl, options = {}) {
+    const canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-'));
+    const outputPath = path.join(directory, 'metadata.json');
+    try {
+        await (options.runExtractor || runMetadataExtractor)(canonicalUrl, outputPath, options);
+        const raw = JSON.parse(await fs.readFile(outputPath, 'utf8'));
+        return { raw, canonicalUrl };
+    } finally {
+        await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+    }
+}
+
+async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
+    const { raw, canonicalUrl } = await readVideoMetadata(sourceUrl, options);
+    return {
+        creator: creatorFromMetadata(raw),
+        video: {
+            url: canonicalUrl,
+            title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
+            views: positiveNumber(raw.stats?.plays) || 0,
+            publishedAt: raw.create_time || '',
+            duration: positiveNumber(raw.video?.duration_seconds) || 0,
+            thumbnail: raw.video?.cover_url || ''
+        }
+    };
+}
+
+function mergeTikTokVideoIntoEntries(entries, video) {
+    if (!Array.isArray(entries) || !video?.url) return entries;
+    let target;
+    try {
+        const parsed = new URL(video.url);
+        if (!isTikTokVideoUrl(video.url)) return entries;
+        target = parsed.hostname.toLowerCase() + parsed.pathname.replace(/\/+$/, '');
+    } catch {
+        return entries;
+    }
+    const index = entries.findIndex(entry => {
+        try {
+            if (!isTikTokVideoUrl(entry?.url)) return false;
+            const parsed = new URL(entry.url);
+            return parsed.hostname.toLowerCase() + parsed.pathname.replace(/\/+$/, '') === target;
+        } catch {
+            return false;
+        }
+    });
+    if (index < 0) return entries;
+    const next = entries.slice();
+    const current = next[index];
+    next[index] = {
+        ...current,
+        title: video.title && video.title !== 'Vídeo de TikTok' ? video.title : current.title,
+        views: positiveNumber(video.views) || current.views,
+        publishedAt: video.publishedAt || current.publishedAt,
+        duration: positiveNumber(video.duration) || current.duration,
+        thumbnail: video.thumbnail || current.thumbnail,
+        url: current.url
+    };
+    return next;
+}
+
 async function enrichTikTokCreatorPage(data, options = {}) {
     if (!data || !data.creator || !Array.isArray(data.entries) || !data.entries.length) return data;
     const first = data.entries[0];
     if (!isTikTokVideoUrl(first.url)) return data;
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-'));
-    const outputPath = path.join(directory, 'metadata.json');
     try {
-        await (options.runExtractor || runMetadataExtractor)(first.url, outputPath, options);
-        const raw = JSON.parse(await fs.readFile(outputPath, 'utf8'));
-        const author = raw.author || {};
-        const authorStats = raw.author_stats || {};
-        const stats = raw.stats || {};
-        const video = raw.video || {};
-        const creator = {
-            ...data.creator,
-            title: author.nickname || data.creator.title,
-            id: author.unique_id || data.creator.id,
-            description: author.signature || data.creator.description,
-            thumbnail: author.avatar_url || data.creator.thumbnail,
-            subscribers: positiveNumber(authorStats.followers) || data.creator.subscribers,
-            following: positiveNumber(authorStats.following),
-            likes: positiveNumber(authorStats.likes),
-            videos: positiveNumber(authorStats.videos),
-            verified: author.verified === true
-        };
+        const { raw } = await readVideoMetadata(first.url, options);
+        const creator = creatorFromMetadata(raw, data.creator);
         const entries = data.entries.slice();
         entries[0] = {
             ...first,
             title: first.title || raw.description || first.title,
-            views: positiveNumber(stats.plays) || first.views,
+            views: positiveNumber(raw.stats?.plays) || first.views,
             publishedAt: raw.create_time || first.publishedAt,
-            duration: positiveNumber(video.duration_seconds) || first.duration,
-            thumbnail: video.cover_url || first.thumbnail
+            duration: positiveNumber(raw.video?.duration_seconds) || first.duration,
+            thumbnail: raw.video?.cover_url || first.thumbnail
         };
         return { ...data, creator, entries, source: data.source || 'yt-dlp-flat-playlist+tiktok-native-profile' };
     } catch {
         // Creator feed remains usable if TikTok's public video metadata is unavailable.
         return data;
-    } finally {
-        await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
     }
 }
 
@@ -90,4 +210,10 @@ function positiveNumber(value) {
     return Number.isFinite(number) && number > 0 ? number : null;
 }
 
-module.exports = { enrichTikTokCreatorPage, isTikTokVideoUrl };
+module.exports = {
+    enrichTikTokCreatorPage,
+    getTikTokCreatorFromVideoUrl,
+    isTikTokVideoUrl,
+    mergeTikTokVideoIntoEntries,
+    resolveTikTokVideoUrl
+};
