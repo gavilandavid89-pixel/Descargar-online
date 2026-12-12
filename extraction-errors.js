@@ -17,7 +17,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/drm|widevine|playready|fairplay|encrypted media|media is protected|protected media|content protection|encryption key/.test(text)) {
         return result('MEDIA_PROTECTED', 'restricted', 'El contenido utiliza protección multimedia y no se puede descargar.');
     }
-    if (/aborted|aborterror|econnreset|epipe|socket hang up|client disconnected|connection closed|download interrupted|premature close|stream.*destroyed/.test(text)) {
+    if (/aborted|aborterror|epipe|socket hang up|client disconnected|connection closed|download interrupted|premature close|stream.*destroyed/.test(text)) {
         return result('DOWNLOAD_INTERRUPTED', 'unknown', 'La descarga se interrumpió antes de terminar. Vuelve a intentarlo.');
     }
     if (/econnrefused|enotfound|eai_again|enetunreach|ehostunreach|fetch failed|network error|network is unreachable|connection refused|connection timed out|tls.*(?:error|handshake)|certificate.*(?:error|expired)/.test(text)) {
