@@ -3107,7 +3107,7 @@ app.post('/api/download-audio', async (req, res) => {
         slot = await acquireDownloadSlot();
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo video', percent: 45 });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
         const info = await getInfo(url, platform, false, controller.signal);
         const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
@@ -3132,7 +3132,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         const sourceProbe = await probeMedia(sourcePath);
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
-        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando video', percent: 85 });
+        updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando audio', percent: 85 });
         await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
         const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
