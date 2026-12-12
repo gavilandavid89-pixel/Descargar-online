@@ -308,14 +308,11 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     assert.match(ui, /const details = \[\]/);
     assert.match(ui, /if \(width > 0 && height > 0\)/);
     assert.match(ui, /if \(rateLabel\) details\.push/);
-    assert.match(ui, /updateYoutubeFormatsStatus\(formatsStartedAt\)/);
-    assert.match(ui, /120 - elapsed/);
     assert.match(ui, /formatsController\.signal/);
-    assert.match(ui, /formatsTimeout = setTimeout\(\(\) => formatsController\.abort\(\), 130000\)/);
-    assert.match(ui, /El límite de 120 segundos terminó/);
-    assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
-    assert.match(ui, /Buscando enlaces con GenDownload y yt-dlp en paralelo/);
-    assert.match(ui, /formatsData\.failureCode === 'PROVIDER_RACE_TIMEOUT'/);
+    assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl\)/);
+    assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
+    assert.match(ui, /Actividad confirmada/);
+    assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout|updateYoutubeFormatsStatus/);
     assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
     assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
