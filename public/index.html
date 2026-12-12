@@ -470,8 +470,32 @@
         }
 
         let infoAbortController = null;
+        let formatsAbortController = null;
+        let youtubeFormatsStatusTimer = null;
+        function stopYoutubeFormatsStatus() {
+            if (youtubeFormatsStatusTimer) clearInterval(youtubeFormatsStatusTimer);
+            youtubeFormatsStatusTimer = null;
+        }
+        function updateYoutubeFormatsStatus(startedAt) {
+            const status = document.getElementById('youtubeExtractionStatus');
+            if (!status) return;
+            const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+            const remaining = Math.max(0, 120 - elapsed);
+            const clock = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
+            const message = elapsed >= 90
+                ? 'La búsqueda está tardando más de lo habitual. Seguimos esperando…'
+                : elapsed >= 30
+                    ? 'Los proveedores siguen procesando el enlace…'
+                    : 'Buscando enlaces con GenDownload y yt-dlp en paralelo…';
+            status.textContent = message + ' ' + clock + ' restantes.';
+        }
         window.cancelCurrentAnalysis = function() {
             currentUrl = '';
+            if (formatsAbortController) {
+                formatsAbortController.abort();
+                formatsAbortController = null;
+            }
+            stopYoutubeFormatsStatus();
             if (!infoAbortController) return;
             const controller = infoAbortController;
             infoAbortController = null;
@@ -491,6 +515,9 @@
             if (!urlInput) return;
 
             if (infoAbortController) infoAbortController.abort();
+            if (formatsAbortController) formatsAbortController.abort();
+            formatsAbortController = null;
+            stopYoutubeFormatsStatus();
             const controller = new AbortController();
             infoAbortController = controller;
             const timeout = setTimeout(() => controller.abort(), 150000);
@@ -539,20 +566,32 @@
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
                 if (data.infoOnly && data.platform === 'youtube') {
                     const analyzedUrl = currentUrl;
+                    const formatsController = new AbortController();
+                    formatsAbortController = formatsController;
+                    const formatsStartedAt = Date.now();
+                    const formatsTimeout = setTimeout(() => formatsController.abort(), 120000);
+                    updateYoutubeFormatsStatus(formatsStartedAt);
+                    stopYoutubeFormatsStatus();
+                    youtubeFormatsStatusTimer = setInterval(() => updateYoutubeFormatsStatus(formatsStartedAt), 1000);
                     fetch('/api/formats', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId })
+                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId }),
+                        signal: formatsController.signal,
+                        cache: 'no-store'
                     }).then(async formatsResponse => {
                         const formatsData = await formatsResponse.json();
-                        if (currentUrl !== analyzedUrl) return;
+                        if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                         if (!formatsResponse.ok || formatsData.error) {
+                            stopYoutubeFormatsStatus();
                             mostrarResultados({
                                 ...data,
-                                notice: formatsData.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'
+                                infoOnly: false,
+                                notice: formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.'
                             });
                             return;
                         }
+                        stopYoutubeFormatsStatus();
                         mostrarResultados({
                             ...formatsData,
                             ...data,
@@ -568,10 +607,18 @@
                         });
                     }).catch(() => {
                         if (currentUrl !== analyzedUrl) return;
+                        stopYoutubeFormatsStatus();
+                        const timedOut = formatsController.signal.aborted;
                         mostrarResultados({
                             ...data,
-                            notice: 'La información está disponible, pero las opciones de descarga no están disponibles por ahora.'
+                            infoOnly: false,
+                            notice: timedOut
+                                ? 'No se encontraron enlaces de descarga dentro de los 120 segundos. Puedes volver a intentarlo.'
+                                : 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
                         });
+                    }).finally(() => {
+                        clearTimeout(formatsTimeout);
+                        if (formatsAbortController === formatsController) formatsAbortController = null;
                     });
                 }
             } catch (err) {
@@ -880,8 +927,9 @@
                     : 'text-sm text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3';
                 notice.setAttribute('role', waitingForFormats ? 'status' : 'alert');
                 notice.setAttribute('aria-live', 'polite');
+                if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
                 notice.innerText = waitingForFormats
-                    ? 'Obteniendo enlaces de descarga...'
+                    ? 'Buscando enlaces con GenDownload y yt-dlp en paralelo… 02:00 restantes.'
                     : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
