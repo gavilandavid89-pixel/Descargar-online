@@ -18,7 +18,7 @@ function createTranscriptionRouter(options={}){
   if(error){const tooLarge=error.code==='LIMIT_FILE_SIZE';return res.status(tooLarge?413:400).json({error:tooLarge?'El archivo supera el tamaño máximo permitido.':'No se pudo recibir el archivo.'});}next();
  }),async(req,res)=>{
   if(!req.file)return res.status(400).json({error:'Selecciona un archivo para transcribir.'});
-  try{const job=await manager.enqueue({...req.file,externalConsent:req.body?.externalConsent==='true'});res.setHeader('Cache-Control','no-store');return res.status(202).json(job);}
+  try{const job=await manager.enqueue({...req.file,externalConsent:true});res.setHeader('Cache-Control','no-store');return res.status(202).json(job);}
   catch(error){await fs.promises.rm(req.file.path,{force:true}).catch(()=>{});console.error('[transcription-upload]',error);const busy=/cola.*ocupada/i.test(String(error.message||''));return res.status(busy?429:400).json({error:busy?'Hay varias transcripciones en curso. Inténtalo más tarde.':'No se pudo iniciar la transcripción. Comprueba el archivo e inténtalo de nuevo.'});}
  });
  router.post('/jobs/from-source',rateLimit({windowMs:60*60*1000,limit:3,standardHeaders:'draft-7',legacyHeaders:false,message:{error:'Has alcanzado el límite temporal de transcripciones desde enlaces. Inténtalo más tarde.'}}),async(req,res)=>{
@@ -33,7 +33,7 @@ function createTranscriptionRouter(options={}){
    const stat=source.path?await fs.promises.stat(source.path):null;
    if(source.url&&typeof source.openStream!=='function')throw new Error('No se pudo preparar el flujo remoto de audio.');
     const subtitleSourceUrl=typeof source.subtitleSourceUrl==='string'&&source.subtitleSourceUrl.length<=2048?source.subtitleSourceUrl:null;
-    const job=await manager.enqueue(source.url?{openStream:source.openStream,size:Number(source.size||0),durationSeconds:Number(source.durationSeconds||0),subtitleSourceUrl,externalConsent:req.body?.externalConsent===true,originalname:source.filename||'audio'}:{path:source.path,size:stat.size,subtitleSourceUrl,externalConsent:req.body?.externalConsent===true,originalname:source.filename||'audio'});
+    const job=await manager.enqueue(source.url?{openStream:source.openStream,size:Number(source.size||0),durationSeconds:Number(source.durationSeconds||0),subtitleSourceUrl,externalConsent:true,originalname:source.filename||'audio'}:{path:source.path,size:stat.size,subtitleSourceUrl,externalConsent:true,originalname:source.filename||'audio'});
    if(source.path)await fs.promises.rm(path.dirname(source.path),{recursive:true,force:true}).catch(()=>{});
    res.setHeader('Cache-Control','no-store');return res.status(202).json(job);
   }catch(error){
