@@ -30,6 +30,27 @@ test('TikTok format ordering puts highest resolution and bitrate first without m
     assert.equal(JSON.stringify(input), before, 'Sorting must not mutate the source array');
 });
 
+test('TikTok quality ordering uses the public rateBps field when internal bitrate fields are absent', async () => {
+    const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
+    const start = html.indexOf('function sortVideoFormatsByQuality(formats) {');
+    const end = html.indexOf('function setTranscriptionMode(mode) {', start);
+    assert.ok(start >= 0 && end > start);
+    const source = html.slice(start, end);
+    const input = [
+        { formatId: '720-low', width: 720, height: 1280, rateBps: 900000 },
+        { formatId: '1080-low', width: 1080, height: 1920, rateBps: 1400000 },
+        { formatId: '1080-high', width: 1080, height: 1920, rateBps: 3200000 },
+        { formatId: '720-high', width: 720, height: 1280, rateBps: 2200000 }
+    ];
+    const context = { input, result: null };
+    vm.runInNewContext(source + '\\nresult = sortVideoFormatsByQuality(input);', context);
+    assert.deepEqual(Array.from(context.result, item => item.formatId), [
+        '1080-high', '1080-low', '720-high', '720-low'
+    ]);
+    assert.match(html, /Number\\(f\\.rateBps\\) > 0 \\? Number\\(f\\.rateBps\\) \\/ 1000/);
+    assert.match(html, /f\\.rateApproximate \\? '≈ ' : ''/);
+});
+
 test('creator analyzer places download progress below creator name and above quality options', async () => {
     const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
     const uploader = html.indexOf('id="videoUploader"');
