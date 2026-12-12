@@ -3115,9 +3115,11 @@ app.post('/api/download-audio', async (req, res) => {
         await pipelineAsync(fs.createReadStream(outputPath),res);
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
-        console.error('[audio download failed]',JSON.stringify({platform,elapsedMs:Date.now()-startedAt,message:String(error?.stderr||error?.message||error).slice(0,800)}));
-        const message = controller.signal.aborted ? 'La descarga de audio se canceló.' : 'No se pudo preparar el MP3. Analiza el vídeo otra vez e inténtalo de nuevo.';
-        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message});
+        const detail = String(error?.stderr || error?.message || error || '');
+        const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
+        const message = classified?.message || String(diagnosticCode(classified));
+        console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:diagnosticCode(classified),elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
+        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
         if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
     } finally {
         if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
