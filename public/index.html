@@ -692,7 +692,12 @@
                 const height = Number(format.height) || 0;
                 return width > 0 ? width * height : height;
             };
-            const videoRate = format => Number(format.videoBitrateKbps || format.bitrateKbps || 0);
+            const videoRate = format => {
+                const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
+                if (directKbps > 0) return directKbps;
+                const publicBps = Number(format.rateBps || 0);
+                return publicBps > 0 ? publicBps / 1000 : 0;
+            };
             return ordered.sort((a, b) =>
                 pixelCount(b) - pixelCount(a) ||
                 videoRate(b) - videoRate(a) ||
@@ -839,9 +844,9 @@
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
                 if (codecName && codecName !== 'UNKNOWN') details.push(codecName);
                 if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
-                const bitrateKbps = Number(f.bitrateKbps || 0);
+                const bitrateKbps = Number(f.bitrateKbps || (Number(f.rateBps) > 0 ? Number(f.rateBps) / 1000 : 0));
                 const rateLabel = bitrateKbps > 0
-                    ? (bitrateKbps >= 1000 ? `${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${Math.round(bitrateKbps)} kbps`)
+                    ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
                     : '';
                 if (rateLabel) details.push(rateLabel);
                 if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
