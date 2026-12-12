@@ -2715,21 +2715,57 @@ async function getBrowserDirectUrl(url, platform, selected, signal) {
     }
 }
 
-async function probeMedia(filePath) {
+async function probeMedia(filePath, options = {}) {
     return new Promise((resolve, reject) => {
         const ffprobe = spawn('ffprobe', [
-            '-v', 'error',
-            '-show_entries', 'stream=codec_type,codec_name,width,height,bit_rate:format=duration,bit_rate,size',
-            '-of', 'json',
-            filePath
+            '-v', 'error', '-protocol_whitelist', 'file,pipe',
+            '-show_entries',
+            'stream=codec_type,codec_name,profile,level,width,height,pix_fmt,avg_frame_rate,r_frame_rate,sample_rate,channels,bit_rate:format=format_name,duration,bit_rate,size',
+            '-of', 'json', filePath
         ], { stdio: ['ignore', 'pipe', 'pipe'] });
-        let stdout = '';
-        let stderr = '';
-        ffprobe.stdout.on('data', d => stdout += d.toString());
-        ffprobe.stderr.on('data', d => stderr += d.toString());
-        ffprobe.on('error', reject);
+        let stdout = '', stderr = '', settled = false, timedOut = false, killHandle;
+        const timeoutMs = Number(options.timeoutMs) > 0 ? Math.min(60000, Number(options.timeoutMs)) : 20000;
+        const cleanup = () => {
+            clearTimeout(timer);
+            clearTimeout(killHandle);
+            options.signal?.removeEventListener('abort', abort);
+        };
+        const finish = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            fn(value);
+        };
+        const terminate = () => {
+            if (ffprobe.exitCode !== null || ffprobe.signalCode !== null) return;
+            try { ffprobe.kill('SIGTERM'); } catch {}
+            killHandle = setTimeout(() => {
+                if (ffprobe.exitCode === null && ffprobe.signalCode === null) {
+                    try { ffprobe.kill('SIGKILL'); } catch {}
+                }
+            }, 1500);
+            killHandle.unref?.();
+        };
+        const abort = () => terminate();
+        const timer = setTimeout(() => { timedOut = true; terminate(); }, timeoutMs);
+        timer.unref?.();
+        if (options.signal?.aborted) abort();
+        else options.signal?.addEventListener('abort', abort, { once: true });
+        ffprobe.stdout.on('data', d => {
+            if (stdout.length + d.length > 1024 * 1024) {
+                terminate();
+                return finish(reject, new Error('FFprobe devolvió demasiados metadatos.'));
+            }
+            stdout += d.toString();
+        });
+        ffprobe.stderr.on('data', d => {
+            if (stderr.length < 64 * 1024) stderr += d.toString().slice(0, 64 * 1024 - stderr.length);
+        });
+        ffprobe.on('error', error => finish(reject, error));
         ffprobe.on('close', code => {
-            if (code !== 0) return reject(new Error(stderr || 'No se pudo verificar el archivo multimedia.'));
+            if (timedOut) return finish(reject, new Error('FFprobe superó el tiempo máximo de inspección.'));
+            if (options.signal?.aborted) return finish(reject, new Error('La inspección del vídeo fue cancelada.'));
+            if (code !== 0) return finish(reject, new Error(stderr || 'No se pudo verificar el archivo multimedia.'));
             try {
                 const probe = JSON.parse(stdout);
                 const streams = probe.streams || [];
@@ -2743,7 +2779,14 @@ async function probeMedia(filePath) {
                     width: videoStream ? Number(videoStream.width || 0) : 0,
                     height: videoStream ? Number(videoStream.height || 0) : 0,
                     videoCodec: videoStream ? String(videoStream.codec_name || '') : '',
+                    videoProfile: videoStream ? String(videoStream.profile || '') : '',
+                    videoLevel: videoStream ? Number(videoStream.level || 0) : 0,
+                    pixelFormat: videoStream ? String(videoStream.pix_fmt || '') : '',
+                    frameRate: videoStream ? String(videoStream.avg_frame_rate || videoStream.r_frame_rate || '') : '',
                     audioCodec: audioStream ? String(audioStream.codec_name || '') : '',
+                    audioSampleRate: audioStream ? Number(audioStream.sample_rate || 0) : 0,
+                    audioChannels: audioStream ? Number(audioStream.channels || 0) : 0,
+                    formatName: String(probe.format?.format_name || ''),
                     bitrateKbps: (streamBitrate || formatBitrate) / 1000,
                     duration: Number(probe.format?.duration || 0)
                 });
@@ -2757,28 +2800,71 @@ async function probeMedia(filePath) {
 // Genera un MP4 reconocible por galerías Android: conserva los streams compatibles
 // y recodifica solo cuando el códec no es apropiado para MP4/galerías comunes.
 async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
-    const outputPath = path.join(tempDir, id + '-android-compatible.mp4');
-    await runFfmpeg([
-        '-hide_banner', '-loglevel', 'error', '-y',
-        '-i', inputPath,
-        '-map', '0:v:0', '-map', '0:a?',
-        '-map_metadata', '0', '-map_chapters', '0',
-        '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4',
-        outputPath
-    ], { timeoutMs: 4 * 60 * 1000, signal });
+    const root = await fs.promises.realpath(tempDir);
+    const inputRealPath = await fs.promises.realpath(inputPath);
+    const relativeInput = path.relative(root, inputRealPath);
+    if (!relativeInput || relativeInput.startsWith('..' + path.sep) || path.isAbsolute(relativeInput)) {
+        throw new Error('El archivo de origen está fuera del directorio temporal de esta descarga.');
+    }
+    const inputStat = await fs.promises.lstat(inputRealPath);
+    if (!inputStat.isFile() || inputStat.isSymbolicLink() || inputStat.size <= 0 || inputStat.size > 512 * 1024 * 1024) {
+        throw new Error('El archivo de origen no es un vídeo regular o supera el límite permitido.');
+    }
+    if (!sourceProbe?.video || !sourceProbe?.audio || !Number.isInteger(sourceProbe.width) ||
+        !Number.isInteger(sourceProbe.height) || sourceProbe.width < 1 || sourceProbe.height < 1) {
+        throw new Error('El vídeo de origen no superó la validación de pistas y dimensiones.');
+    }
 
-    const outputProbe = await probeMedia(outputPath);
-    const stat = await fs.promises.stat(outputPath);
-    if (!stat.size || !outputProbe.video || !outputProbe.audio) {
-        throw new Error('El reempaquetado MP4 no produjo un archivo completo.');
+    const outputPath = path.join(root, id + '-android-compatible.mp4');
+    const partialPath = outputPath + '.partial';
+    await fs.promises.rm(partialPath, { force: true }).catch(() => {});
+    try {
+        await runFfmpeg([
+            '-hide_banner', '-loglevel', 'error', '-y',
+            '-protocol_whitelist', 'file,pipe',
+            '-i', inputRealPath,
+            '-map', '0:v:0', '-map', '0:a?',
+            '-map_metadata', '0', '-map_chapters', '0',
+            '-sn', '-dn',
+            '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4',
+            partialPath
+        ], { timeoutMs: 4 * 60 * 1000, killGraceMs: 2500, signal });
+
+        const partialStat = await fs.promises.lstat(partialPath);
+        if (!partialStat.isFile() || partialStat.isSymbolicLink() || partialStat.size <= 0 ||
+            partialStat.size > 512 * 1024 * 1024) {
+            throw new Error('El MP4 reempaquetado está vacío o supera el límite permitido.');
+        }
+        const outputProbe = await probeMedia(partialPath, { timeoutMs: 20000, signal });
+        if (!outputProbe.video || !outputProbe.audio || outputProbe.formatName.split(',').every(name => name !== 'mp4')) {
+            throw new Error('El resultado no es un MP4 completo con audio y vídeo.');
+        }
+        if (outputProbe.width !== sourceProbe.width || outputProbe.height !== sourceProbe.height ||
+            outputProbe.videoCodec !== sourceProbe.videoCodec ||
+            outputProbe.videoProfile !== sourceProbe.videoProfile ||
+            outputProbe.videoLevel !== sourceProbe.videoLevel ||
+            outputProbe.pixelFormat !== sourceProbe.pixelFormat ||
+            outputProbe.frameRate !== sourceProbe.frameRate ||
+            outputProbe.audioCodec !== sourceProbe.audioCodec ||
+            outputProbe.audioSampleRate !== sourceProbe.audioSampleRate ||
+            outputProbe.audioChannels !== sourceProbe.audioChannels) {
+            throw new Error('El reempaquetado no conservó exactamente las propiedades de audio y vídeo.');
+        }
+        if (sourceProbe.duration > 0 && outputProbe.duration > 0 &&
+            Math.abs(outputProbe.duration - sourceProbe.duration) > Math.max(0.5, sourceProbe.duration * 0.01)) {
+            throw new Error('La duración del resultado no coincide con la del archivo original.');
+        }
+        if (await isFragmentedMp4(partialPath)) {
+            throw new Error('El resultado sigue siendo un MP4 fragmentado.');
+        }
+        await fs.promises.rename(partialPath, outputPath);
+        const finalStat = await fs.promises.lstat(outputPath);
+        return { path: outputPath, probe: outputProbe, bytes: finalStat.size };
+    } catch (error) {
+        await fs.promises.rm(partialPath, { force: true }).catch(() => {});
+        await fs.promises.rm(outputPath, { force: true }).catch(() => {});
+        throw error;
     }
-    // Protección explícita: no aceptar una salida que cambie dimensiones o códecs.
-    if (outputProbe.width !== sourceProbe.width || outputProbe.height !== sourceProbe.height ||
-        outputProbe.videoCodec !== sourceProbe.videoCodec ||
-        outputProbe.audioCodec !== sourceProbe.audioCodec) {
-        throw new Error('El reempaquetado MP4 no conservó exactamente resolución y códecs originales.');
-    }
-    return { path: outputPath, probe: outputProbe, bytes: stat.size };
 }
 
 async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '') {
@@ -2984,22 +3070,113 @@ async function downloadGenDownloadAudio(url, destination, signal) {
     throw new Error('No se pudo resolver el enlace de audio del proveedor.');
 }
 
+async function downloadGenDownloadVideo(url, destination, signal) {
+    // Solo se acepta la URL firmada que genera nuestro extractor GenDownload.
+    // No seguimos redirecciones: así no convertimos una URL externa en un proxy SSRF.
+    if (!isAllowedGenDownloadStreamUrl(url)) {
+        throw new Error('El enlace de vídeo del proveedor no superó la validación.');
+    }
+    await assertPublicHttpsUrl(url);
+    const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
+    const maxBytes = 512 * 1024 * 1024;
+    try {
+        const response = await fetch(url, {
+            method: 'GET',
+            redirect: 'error',
+            signal: timeout.signal,
+            headers: {
+                'User-Agent': 'MediaGrabPro/1.0',
+                Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
+                'Accept-Encoding': 'identity'
+            }
+        });
+        if (!response.ok || !response.body) {
+            await response.body?.cancel().catch(() => {});
+            throw new Error('GenDownload no pudo entregar el vídeo (HTTP ' + response.status + ').');
+        }
+        const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        if (contentType && !['video/mp4', 'video/webm', 'application/octet-stream', 'binary/octet-stream'].includes(contentType)) {
+            await response.body.cancel().catch(() => {});
+            throw new Error('GenDownload devolvió un tipo de contenido inesperado.');
+        }
+        const declaredSize = Number(response.headers.get('content-length') || 0);
+        if (declaredSize > maxBytes) {
+            await response.body.cancel().catch(() => {});
+            throw new Error('El vídeo supera el límite de tamaño permitido.');
+        }
+        let received = 0;
+        const limiter = new Transform({
+            transform(chunk, encoding, callback) {
+                received += chunk.length;
+                callback(received > maxBytes
+                    ? new Error('El vídeo supera el límite de tamaño permitido.')
+                    : null, received > maxBytes ? undefined : chunk);
+            }
+        });
+        try {
+            await pipelineAsync(
+                Readable.fromWeb(response.body),
+                limiter,
+                fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 })
+            );
+        } catch (error) {
+            await fs.promises.rm(destination, { force: true }).catch(() => {});
+            throw error;
+        }
+        if (!received || (declaredSize > 0 && received !== declaredSize)) {
+            await fs.promises.rm(destination, { force: true }).catch(() => {});
+            throw new Error('El tamaño del vídeo recibido no coincide con la respuesta del proveedor.');
+        }
+        return { bytes: received, sourceHost: new URL(url).hostname };
+    } finally {
+        timeout.cleanup();
+    }
+}
+
 async function runFfmpeg(args, options = {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-        let stderr = '', settled = false, timedOut = false;
+        const child = spawn('ffmpeg', ['-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let stderr = '', settled = false, timedOut = false, killHandle;
         const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12 * 60 * 1000;
-        const finish = (fn, value) => { if (settled) return; settled = true; clearTimeout(timer); options.signal?.removeEventListener('abort', abort); fn(value); };
-        const abort = () => { if (child.exitCode === null && !child.killed) child.kill('SIGTERM'); };
-        const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 2500).unref?.(); }, timeoutMs);
+        const killGraceMs = Number.isFinite(Number(options.killGraceMs)) ? Math.max(250, Math.min(10000, Number(options.killGraceMs))) : 2500;
+        const cleanup = () => {
+            clearTimeout(timer);
+            clearTimeout(killHandle);
+            options.signal?.removeEventListener('abort', abort);
+        };
+        const finish = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            fn(value);
+        };
+        const terminate = () => {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            try { child.kill('SIGTERM'); } catch {}
+            clearTimeout(killHandle);
+            killHandle = setTimeout(() => {
+                if (child.exitCode === null && child.signalCode === null) {
+                    try { child.kill('SIGKILL'); } catch {}
+                }
+            }, killGraceMs);
+            killHandle.unref?.();
+        };
+        const abort = () => terminate();
+        const timer = setTimeout(() => {
+            timedOut = true;
+            terminate();
+        }, timeoutMs);
         timer.unref?.();
-        if (options.signal?.aborted) abort(); else options.signal?.addEventListener('abort', abort, { once: true });
-        child.stderr.on('data', chunk => { if (stderr.length < 128 * 1024) stderr += chunk.toString(); });
+        if (options.signal?.aborted) abort();
+        else options.signal?.addEventListener('abort', abort, { once: true });
+        child.stderr.on('data', chunk => {
+            if (stderr.length < 128 * 1024) stderr += chunk.toString().slice(0, 128 * 1024 - stderr.length);
+        });
         child.on('error', error => finish(reject, error));
         child.on('close', code => {
-            if (timedOut) return finish(reject, new Error('FFmpeg superó el límite de procesamiento de audio.'));
-            if (options.signal?.aborted) return finish(reject, new Error('La conversión de audio fue cancelada.'));
-            if (code !== 0) return finish(reject, new Error(stderr || 'FFmpeg no pudo convertir el audio a MP3.'));
+            if (timedOut) return finish(reject, new Error('FFmpeg superó el límite de procesamiento.'));
+            if (options.signal?.aborted) return finish(reject, new Error('El procesamiento FFmpeg fue cancelado.'));
+            if (code !== 0) return finish(reject, new Error(stderr || 'FFmpeg no pudo procesar el archivo.'));
             finish(resolve, {});
         });
     });
