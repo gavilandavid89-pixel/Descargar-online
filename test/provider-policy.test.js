@@ -60,13 +60,18 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
 test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor perdedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
-    assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal\)/g) || []).length, 1);
+    assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{ timeoutMs: options\.timeoutMs \}\)/g) || []).length, 1);
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?raceProviders\(\[/);
     assert.match(source, /name: 'gendownload'[\s\S]*?name: 'yt-dlp'/);
     assert.match(source, /normalizeFormats\(parsed, platform\)/);
-    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal\)/);
+    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{ timeoutMs: 15000 \}\)/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
+    assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
+    assert.match(source, /payload\.formats\.length > 100/);
+    assert.match(source, /probeProviderFileSize\(format\.url, controller\.signal/);
+    assert.match(source, /deferCache: true/);
+    assert.match(source, /Solo el ganador puede publicar datos de proveedor en la caché/);
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
