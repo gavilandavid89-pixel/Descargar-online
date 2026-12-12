@@ -5,53 +5,110 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { enrichTikTokCreatorPage, isTikTokVideoUrl } = require('../transcription/tiktok_creator');
+const {
+    enrichTikTokCreatorPage,
+    getTikTokCreatorFromVideoUrl,
+    isTikTokVideoUrl,
+    resolveTikTokVideoUrl
+} = require('../transcription/tiktok_creator');
 
 const page = () => ({
     creator: { title: 'old title', description: '', thumbnail: '', subscribers: null, platform: 'tiktok' },
     entries: [{ url: 'https://www.tiktok.com/@creator/video/123456789', title: '', views: null }]
 });
 
-test('TikTok creator metadata accepts only canonical public video URLs', () => {
+const metadata = () => ({
+    description: 'latest post',
+    create_time: '2026-12-01T10:00:00+00:00',
+    author: {
+        unique_id: 'creator',
+        nickname: 'Creator Name',
+        verified: true,
+        signature: 'Creator bio',
+        avatar_url: 'https://p16.tiktokcdn.com/avatar.jpeg'
+    },
+    author_stats: { followers: 125000, following: 80, likes: 2400000, videos: 310 },
+    stats: { plays: 75000 },
+    video: { duration_seconds: 42, cover_url: 'https://p16.tiktokcdn.com/cover.jpeg' }
+});
+
+test('TikTok creator metadata recognizes canonical and supported short video URLs only', () => {
     assert.equal(isTikTokVideoUrl('https://www.tiktok.com/@creator/video/123456789'), true);
+    assert.equal(isTikTokVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/'), true);
+    assert.equal(isTikTokVideoUrl('https://vm.tiktok.com/ZMabc123/'), true);
     assert.equal(isTikTokVideoUrl('https://example.com/@creator/video/123456789'), false);
     assert.equal(isTikTokVideoUrl('https://www.tiktok.com/@creator'), false);
-    assert.equal(isTikTokVideoUrl('http://www.tiktok.com/@creator/video/123456789'), false);
+    assert.equal(isTikTokVideoUrl('http://vt.tiktok.com/ZSG1kJyxA/'), false);
+    assert.equal(isTikTokVideoUrl('https://vt.tiktok.com.evil.example/abc'), false);
+});
+
+test('short TikTok links resolve only to canonical TikTok video URLs', async () => {
+    const calls = [];
+    const fetch = async (url) => {
+        calls.push(url);
+        return {
+            status: 302,
+            headers: { get: name => name.toLowerCase() === 'location' ? 'https://www.tiktok.com/@creator/video/123456789' : null },
+            body: { cancel: async () => {} }
+        };
+    };
+    const result = await resolveTikTokVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', { fetch });
+    assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
+    assert.equal(calls.length, 1);
+});
+
+test('short-link redirects to other hosts are rejected', async () => {
+    const fetch = async () => ({
+        status: 302,
+        headers: { get: () => 'https://example.com/redirect' },
+        body: { cancel: async () => {} }
+    });
+    await assert.rejects(
+        resolveTikTokVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', { fetch }),
+        /outside TikTok/
+    );
+});
+
+test('video URL identifies the author independently from the creator feed', async () => {
+    const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', {
+        resolveVideoUrl: async () => 'https://www.tiktok.com/@creator/video/123456789',
+        runExtractor: async (_url, outputPath) => fs.writeFile(outputPath, JSON.stringify(metadata()))
+    });
+    assert.equal(result.creator.title, 'Creator Name');
+    assert.equal(result.creator.id, 'creator');
+    assert.equal(result.creator.url, 'https://www.tiktok.com/@creator');
+    assert.equal(result.creator.description, 'Creator bio');
+    assert.equal(result.creator.subscribers, 125000);
+    assert.equal(result.creator.following, 80);
+    assert.equal(result.creator.likes, 2400000);
+    assert.equal(result.creator.videos, 310);
+    assert.equal(result.creator.verified, true);
+    assert.equal(result.video.views, 75000);
+    assert.equal(result.video.duration, 42);
 });
 
 test('creator page is enriched with author profile and audience statistics', async () => {
-    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-test-'));
-    try {
-        const data = page();
-        const result = await enrichTikTokCreatorPage(data, {
-            runExtractor: async (_url, outputPath) => fs.writeFile(outputPath, JSON.stringify({
-                description: 'latest post',
-                create_time: '2026-12-01T10:00:00+00:00',
-                author: { unique_id: 'creator', nickname: 'Creator Name', verified: true, signature: 'Creator bio', avatar_url: 'https://p16.tiktokcdn.com/avatar.jpeg' },
-                author_stats: { followers: 125000, following: 80, likes: 2400000, videos: 310 },
-                stats: { plays: 75000 },
-                video: { duration_seconds: 42, cover_url: 'https://p16.tiktokcdn.com/cover.jpeg' }
-            }))
-        });
-        assert.equal(result.creator.title, 'Creator Name');
-        assert.equal(result.creator.id, 'creator');
-        assert.equal(result.creator.description, 'Creator bio');
-        assert.equal(result.creator.subscribers, 125000);
-        assert.equal(result.creator.following, 80);
-        assert.equal(result.creator.likes, 2400000);
-        assert.equal(result.creator.videos, 310);
-        assert.equal(result.creator.verified, true);
-        assert.equal(result.entries[0].views, 75000);
-        assert.equal(result.entries[0].duration, 42);
-        assert.equal(result.entries[0].thumbnail, 'https://p16.tiktokcdn.com/cover.jpeg');
-    } finally {
-        await fs.rm(directory, { recursive: true, force: true });
-    }
+    const result = await enrichTikTokCreatorPage(page(), {
+        resolveVideoUrl: async url => url,
+        runExtractor: async (_url, outputPath) => fs.writeFile(outputPath, JSON.stringify(metadata()))
+    });
+    assert.equal(result.creator.title, 'Creator Name');
+    assert.equal(result.creator.id, 'creator');
+    assert.equal(result.creator.description, 'Creator bio');
+    assert.equal(result.creator.subscribers, 125000);
+    assert.equal(result.creator.following, 80);
+    assert.equal(result.creator.likes, 2400000);
+    assert.equal(result.creator.videos, 310);
+    assert.equal(result.creator.verified, true);
+    assert.equal(result.entries[0].views, 75000);
+    assert.equal(result.entries[0].duration, 42);
+    assert.equal(result.entries[0].thumbnail, 'https://p16.tiktokcdn.com/cover.jpeg');
 });
 
 test('profile enrichment failure preserves the existing creator feed', async () => {
     const data = page();
     const result = await enrichTikTokCreatorPage(data, {
+        resolveVideoUrl: async url => url,
         runExtractor: async () => { throw new Error('TikTok unavailable'); }
     });
     assert.deepEqual(result, data);
@@ -65,5 +122,3 @@ test('non-TikTok or missing feed data does not invoke the metadata extractor', a
     assert.equal(result, data);
     assert.equal(called, false);
 });
-
-// CI regression coverage for TikTok creator metadata enrichment.

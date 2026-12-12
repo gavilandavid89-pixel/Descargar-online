@@ -10,7 +10,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { createTranscriptionRouter } = require('./transcription/router');
-const { enrichTikTokCreatorPage } = require('./transcription/tiktok_creator');
+const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl } = require('./transcription/tiktok_creator');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -2252,29 +2252,63 @@ app.post('/api/creator/feed', async (req, res) => {
             }
             let creatorUrl = url;
             const parsedCreatorInput = new URL(url);
+            const isTikTokVideoInput = platform === 'tiktok' && isTikTokVideoUrl(url);
             const isSinglePost = Boolean(getYouTubeVideoId(url)) ||
+                isTikTokVideoInput ||
                 /\/(?:videos?|reel|p|shorts|status|photo|posts?)(?:\/|$)/i.test(parsedCreatorInput.pathname) ||
                 /\/watch\/?$/i.test(parsedCreatorInput.pathname) || parsedCreatorInput.searchParams.has('v');
-            if (isSinglePost) {
-                const base = buildBaseArgs(platform);
-                const infoArgs = [
-                    ...cookieFileArgs(platform), '--no-warnings', '--skip-download', '--no-playlist', '--dump-single-json'
-                ];
-                if (base.jsRuntimes) infoArgs.push('--js-runtimes', base.jsRuntimes);
-                if (base.extractorArgs) infoArgs.push('--extractor-args', base.extractorArgs);
-                if (base.userAgent) infoArgs.push('--user-agent', base.userAgent);
-                infoArgs.push('--', url);
-                const infoTimeoutMs = platform === 'youtube' ? 10000 : 90000;
-                const infoResult = await runBinary(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
-                const info = JSON.parse(infoResult.stdout);
-                creatorUrl = String(info.channel_url || info.uploader_url || info.playlist_webpage_url || '');
-                if (!creatorUrl) throw new Error('La plataforma no reveló una URL pública de perfil para este vídeo.');
+
+            if (isTikTokVideoInput) {
+                // El autor se obtiene directamente desde la página pública del vídeo.
+                // El feed es una consulta independiente: un bloqueo del feed no debe
+                // borrar el perfil que ya se pudo identificar.
+                const authorData = await getTikTokCreatorFromVideoUrl(url);
+                creatorUrl = authorData.creator.url;
+                await assertPublicHttpUrl(creatorUrl);
+                try {
+                    data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit);
+                } catch (feedError) {
+                    console.warn('[tiktok creator feed unavailable]', JSON.stringify({
+                        message: String(feedError?.message || feedError).slice(0, 250)
+                    }));
+                    data = {
+                        creator: authorData.creator,
+                        entries: [],
+                        nextCursor: null,
+                        hasMore: false,
+                        sort: 'recent',
+                        source: 'tiktok-video-author-metadata',
+                        supportedSorts: ['recent'],
+                        notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
+                    };
+                }
+                data.creator = { ...(data.creator || {}), ...authorData.creator };
+                data.creator.url = authorData.creator.url;
+                if (Array.isArray(data.entries) && data.entries.length) {
+                    data.entries[0] = { ...data.entries[0], ...authorData.video };
+                }
+            } else {
+                if (isSinglePost) {
+                    const base = buildBaseArgs(platform);
+                    const infoArgs = [
+                        ...cookieFileArgs(platform), '--no-warnings', '--skip-download', '--no-playlist', '--dump-single-json'
+                    ];
+                    if (base.jsRuntimes) infoArgs.push('--js-runtimes', base.jsRuntimes);
+                    if (base.extractorArgs) infoArgs.push('--extractor-args', base.extractorArgs);
+                    if (base.userAgent) infoArgs.push('--user-agent', base.userAgent);
+                    infoArgs.push('--', url);
+                    const infoTimeoutMs = platform === 'youtube' ? 10000 : 90000;
+                    const infoResult = await runBinary(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+                    const info = JSON.parse(infoResult.stdout);
+                    creatorUrl = String(info.channel_url || info.uploader_url || info.playlist_webpage_url || '');
+                    if (!creatorUrl) throw new Error('La plataforma no reveló una URL pública de perfil para este vídeo.');
+                }
+                await assertPublicHttpUrl(creatorUrl);
+                const creatorPlatform = detectPlatform(creatorUrl);
+                data = await getFlatCreatorPage(creatorUrl, creatorPlatform === 'generic' ? platform : creatorPlatform, cursor, limit);
+                if (creatorPlatform === 'tiktok' && data) data = await enrichTikTokCreatorPage(data);
+                if (data.creator && (!data.creator.url || data.creator.url === creatorUrl)) data.creator.url = creatorUrl;
             }
-            await assertPublicHttpUrl(creatorUrl);
-            const creatorPlatform = detectPlatform(creatorUrl);
-            data = await getFlatCreatorPage(creatorUrl, creatorPlatform === 'generic' ? platform : creatorPlatform, cursor, limit);
-            if (creatorPlatform === 'tiktok' && data) data = await enrichTikTokCreatorPage(data);
-            if (data.creator && (!data.creator.url || data.creator.url === creatorUrl)) data.creator.url = creatorUrl;
         }
         if (!data) throw new Error('No se pudo consultar el perfil desde la fuente original.');
         const response = { ...data, diagnosticId: crypto.randomBytes(6).toString('hex'), diagnosticStatus: 'recognized' };
