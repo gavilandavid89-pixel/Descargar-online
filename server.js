@@ -28,6 +28,16 @@ const CREATOR_FEED_CACHE_TTL = 60 * 1000;
 const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
 const tiktokDirectCache = new Map();
+// Estado efímero de extracción para informar actividad real de cada proveedor.
+const youtubeExtractionStatuses = new Map();
+const YOUTUBE_STATUS_TTL = 5 * 60 * 1000;
+function setYoutubeExtractionStatus(id, patch) {
+    if (!/^[a-f0-9]{12}$/i.test(String(id || ''))) return;
+    const now = Date.now();
+    for (const [key, value] of youtubeExtractionStatuses) if (now - value.updatedAt > YOUTUBE_STATUS_TTL) youtubeExtractionStatuses.delete(key);
+    const current = youtubeExtractionStatuses.get(id) || { status: 'starting', providers: {}, createdAt: now };
+    youtubeExtractionStatuses.set(id, { ...current, ...patch, updatedAt: now });
+}
 
 // Concurrencia controlada: todas las solicitudes se encolan; no se rechazan por cantidad.
 const configuredMaxActiveDownloads = Number.parseInt(process.env.MAX_ACTIVE_DOWNLOADS || '2', 10);
@@ -1403,15 +1413,28 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         return parsed;
                     }
                 }
-                ], signal, { timeoutMs: 120000 });
+                ], signal, { timeoutMs: 120000, onTick: providers => {
+                    setYoutubeExtractionStatus(diagnosticId, {
+                        status: 'processing', providers,
+                        tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
+                    });
+                } });
             } catch (raceError) {
                 // Promise.any conserva los errores en el mismo orden de los proveedores.
                 // Propagamos el error real de yt-dlp para mantener el manejo de bot-challenge.
+                setYoutubeExtractionStatus(diagnosticId, {
+                    status: raceError?.code === 'PROVIDER_RACE_TIMEOUT' ? 'timeout' : 'failed',
+                    tickAt: Date.now()
+                });
                 const providerErrors = Array.isArray(raceError?.errors) ? raceError.errors : [];
                 const ytDlpError = providerErrors[1] || raceError;
                 ytDlpError.providerRaceErrors = providerErrors.map(error => String(error?.message || error).slice(0, 300));
                 throw ytDlpError;
             }
+            setYoutubeExtractionStatus(diagnosticId, {
+                status: 'completed', winner: winner.provider, providers: undefined,
+                tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
+            });
             console.info('[youtube provider race winner]', JSON.stringify({
                 diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
             }));
@@ -2626,6 +2649,15 @@ function toPublicFormat(format, _duration, sourceUrl) {
     };
 }
 
+app.get('/api/formats/status/:diagnosticId', (req, res) => {
+    const id = String(req.params.diagnosticId || '');
+    if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de estado no válido.' });
+    const status = youtubeExtractionStatuses.get(id);
+    if (!status || Date.now() - status.updatedAt > YOUTUBE_STATUS_TTL) return res.status(404).json({ error: 'Estado de extracción no disponible.' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ diagnosticId: id, ...status });
+});
+
 app.post('/api/formats', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -2637,6 +2669,7 @@ app.post('/api/formats', async (req, res) => {
     let host = 'invalid';
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
+    if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
     try {
         const data = await getInfo(url, platform, true, undefined, diagnosticId);
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
