@@ -133,19 +133,82 @@ async function readVideoMetadata(sourceUrl, options = {}) {
     }
 }
 
-async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
-    const { raw, canonicalUrl } = await readVideoMetadata(sourceUrl, options);
-    return {
-        creator: creatorFromMetadata(raw),
-        video: {
-            url: canonicalUrl,
-            title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
-            views: positiveNumber(raw.stats?.plays) || 0,
-            publishedAt: raw.create_time || '',
-            duration: positiveNumber(raw.video?.duration_seconds) || 0,
-            thumbnail: raw.video?.cover_url || ''
+async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
+    const fetchImpl = options.fetch || globalThis.fetch;
+    const timeoutMs = Math.max(1000, Math.min(12000, Number(options.oembedTimeoutMs) || 8000));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const endpoint = new URL('https://www.tiktok.com/oembed');
+        endpoint.searchParams.set('url', sourceUrl);
+        const response = await fetchImpl(endpoint.toString(), {
+            method: 'GET',
+            redirect: 'follow',
+            signal: controller.signal,
+            headers: {
+                'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/145.0.0.0 Safari/537.36',
+                accept: 'application/json'
+            }
+        });
+        if (!response.ok) throw new Error('TikTok oEmbed request failed');
+        const payload = await response.json();
+        const authorUrl = new URL(String(payload.author_url || ''));
+        const handleMatch = authorUrl.pathname.match(/^\/@([A-Za-z0-9._-]{1,64})\/?$/);
+        if (authorUrl.protocol !== 'https:' || !isAllowedTikTokHost(authorUrl.hostname) || !handleMatch) {
+            throw new Error('TikTok oEmbed returned an invalid author profile');
         }
-    };
+        const handle = handleMatch[1];
+        return {
+            creator: {
+                id: handle,
+                url: 'https://www.tiktok.com/@' + encodeURIComponent(handle),
+                title: String(payload.author_name || handle).slice(0, 200),
+                description: '',
+                thumbnail: '',
+                subscribers: null,
+                platform: 'tiktok'
+            },
+            video: {
+                url: sourceUrl,
+                title: String(payload.title || 'Vídeo de TikTok').slice(0, 300),
+                views: 0,
+                publishedAt: '',
+                duration: 0,
+                thumbnail: ''
+            }
+        };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
+    // oEmbed está diseñado para resolver la autoría de un vídeo público y no
+    // depende de que la página HTML entregue el JSON interno de TikTok.
+    // Si TikTok bloquea o retira oEmbed, conservamos el extractor nativo como respaldo.
+    try {
+        return await getTikTokCreatorFromOEmbed(sourceUrl, options);
+    } catch (oembedError) {
+        try {
+            const { raw, canonicalUrl } = await readVideoMetadata(sourceUrl, options);
+            return {
+                creator: creatorFromMetadata(raw),
+                video: {
+                    url: canonicalUrl,
+                    title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
+                    views: positiveNumber(raw.stats?.plays) || 0,
+                    publishedAt: raw.create_time || '',
+                    duration: positiveNumber(raw.video?.duration_seconds) || 0,
+                    thumbnail: raw.video?.cover_url || ''
+                }
+            };
+        } catch (nativeError) {
+            const error = new Error('TikTok no permitió identificar al autor con las fuentes públicas disponibles.');
+            error.code = 'TIKTOK_AUTHOR_UNAVAILABLE';
+            error.cause = nativeError || oembedError;
+            throw error;
+        }
+    }
 }
 
 function mergeTikTokVideoIntoEntries(entries, video) {
