@@ -4,6 +4,7 @@ const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE } = r
 
 const cases = [
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
+    ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
     ['RATE_LIMITED', 'HTTP Error 429: Too Many Requests'],
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
