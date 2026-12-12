@@ -82,7 +82,7 @@ def main() -> int:
             )
             # Do not expose signed media download URLs in profile metadata.
             result.get("video", {}).pop("download_url", None)
-        else:
+        elif not oembed_mode:
             result = {"transcript": None, "transcript_lang": None}
             caption = extract_caption_url(item)
             if caption:
