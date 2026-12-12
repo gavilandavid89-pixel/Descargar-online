@@ -99,7 +99,7 @@ jobs:
             -d '{"url":"https://vt.tiktok.com/ZSG1kJyxA/","limit":1}' \
             http://127.0.0.1:3000/api/creator/feed \
             -o /tmp/transcription-e2e/creator-from-short-video.json
-          jq -e '.creator.platform == "tiktok" and (.creator.url | test("^https://www\\.tiktok\\.com/@[^/]+$")) and (.creator.title | length > 0) and (.creator.subscribers // 0) > 0' /tmp/transcription-e2e/creator-from-short-video.json
+          jq -e '.creator.platform == "tiktok" and (.creator.url | test("^https://www\\.tiktok\\.com/@[^/]+$")) and (.creator.title | length > 0)' /tmp/transcription-e2e/creator-from-short-video.json
           jq -r '"Short video author: " + .creator.title + " (" + .creator.url + "); followers=" + (.creator.subscribers|tostring)'
 
       - name: Create an MP4 fixture containing the speech sample

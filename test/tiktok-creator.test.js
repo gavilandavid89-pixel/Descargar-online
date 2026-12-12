@@ -81,6 +81,7 @@ test('short-link redirects to other hosts are rejected', async () => {
 
 test('video URL identifies the author independently from the creator feed', async () => {
     const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', {
+        fetch: async () => ({ ok: false, status: 503 }),
         resolveVideoUrl: async () => 'https://www.tiktok.com/@creator/video/123456789',
         runExtractor: async (_url, outputPath) => fs.writeFile(outputPath, JSON.stringify(metadata()))
     });
@@ -95,6 +96,58 @@ test('video URL identifies the author independently from the creator feed', asyn
     assert.equal(result.creator.verified, true);
     assert.equal(result.video.views, 75000);
     assert.equal(result.video.duration, 42);
+});
+
+test('TikTok oEmbed identifies the creator when native page metadata is blocked', async () => {
+    let requestedUrl = '';
+    const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', {
+        fetch: async url => {
+            requestedUrl = url;
+            return {
+                ok: true,
+                json: async () => ({
+                    author_name: 'Creator Name',
+                    author_url: 'https://www.tiktok.com/@creator',
+                    title: 'Public video title',
+                    thumbnail_url: 'https://p16.tiktokcdn.com/video-cover.jpeg'
+                })
+            };
+        },
+        resolveVideoUrl: async () => { throw new Error('native fallback must not run'); }
+    });
+    assert.match(requestedUrl, /^https:\/\/www\.tiktok\.com\/oembed\?/);
+    assert.equal(result.creator.id, 'creator');
+    assert.equal(result.creator.title, 'Creator Name');
+    assert.equal(result.creator.url, 'https://www.tiktok.com/@creator');
+    assert.equal(result.creator.platform, 'tiktok');
+    assert.equal(result.creator.subscribers, null);
+    assert.equal(result.video.title, 'Public video title');
+});
+
+test('TikTok short links retry oEmbed with the resolved canonical video URL', async () => {
+    const requested = [];
+    const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', {
+        fetch: async url => {
+            requested.push(new URL(url).searchParams.get('url'));
+            if (requested.length === 1) return { ok: false, status: 400 };
+            return {
+                ok: true,
+                json: async () => ({
+                    author_name: 'Resolved Creator',
+                    author_url: 'https://www.tiktok.com/@resolved_creator',
+                    title: 'Resolved public video'
+                })
+            };
+        },
+        resolveVideoUrl: async () => 'https://www.tiktok.com/@resolved_creator/video/123456789',
+        runExtractor: async () => { throw new Error('native extractor must not run'); }
+    });
+    assert.deepEqual(requested, [
+        'https://vt.tiktok.com/ZSG1kJyxA/',
+        'https://www.tiktok.com/@resolved_creator/video/123456789'
+    ]);
+    assert.equal(result.creator.id, 'resolved_creator');
+    assert.equal(result.creator.url, 'https://www.tiktok.com/@resolved_creator');
 });
 
 test('creator page is enriched with author profile and audience statistics', async () => {

@@ -87,12 +87,51 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
             if (error) reject(error);
             else resolve();
         };
-        child.stderr.on('data', () => {});
+        let stderr = '';
+        child.stderr.on('data', chunk => {
+            if (stderr.length < 512) stderr += chunk.toString().slice(0, 512 - stderr.length);
+        });
         child.once('error', () => finish(new Error('TikTok metadata process unavailable')));
-        child.once('close', code => code === 0 ? finish() : finish(new Error('TikTok metadata extraction failed')));
+        child.once('close', code => {
+            if (code === 0) return finish();
+            // tiktok_native.py emits only the exception class, never response bodies or signed URLs.
+            const reason = stderr.trim().split(/\\r?\\n/)[0].replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80);
+            finish(new Error(reason ? 'TikTok metadata extraction failed (' + reason + ')' : 'TikTok metadata extraction failed (exit ' + code + ')'));
+        });
         const timer = setTimeout(() => {
             child.kill('SIGTERM');
             finish(new Error('TikTok metadata extraction timed out'));
+        }, timeoutMs);
+    });
+}
+
+function runOEmbedExtractor(sourceUrl, outputPath, options = {}) {
+    const python = options.pythonBinary || process.env.TIKTOK_TRANSCRIPT_PYTHON || '/opt/tiktok-transcript-venv/bin/python';
+    const script = options.scriptPath || path.join(__dirname, 'tiktok_native.py');
+    const timeoutMs = Math.max(1000, Math.min(20000, Number(options.oembedTimeoutMs) || 15000));
+    return new Promise((resolve, reject) => {
+        const child = spawn(python, [script, '--oembed', sourceUrl, outputPath], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let settled = false;
+        let stderr = '';
+        const finish = error => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (error) reject(error);
+            else resolve();
+        };
+        child.stderr.on('data', chunk => {
+            if (stderr.length < 256) stderr += chunk.toString().slice(0, 256 - stderr.length);
+        });
+        child.once('error', () => finish(new Error('TikTok oEmbed process unavailable')));
+        child.once('close', code => {
+            if (code === 0) return finish();
+            const reason = stderr.trim().split(/\r?\n/)[0].replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 60);
+            finish(new Error(reason ? 'TikTok oEmbed failed (' + reason + ')' : 'TikTok oEmbed failed (exit ' + code + ')'));
+        });
+        const timer = setTimeout(() => {
+            child.kill('SIGTERM');
+            finish(new Error('TikTok oEmbed timed out'));
         }, timeoutMs);
     });
 }
@@ -133,19 +172,107 @@ async function readVideoMetadata(sourceUrl, options = {}) {
     }
 }
 
-async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
-    const { raw, canonicalUrl } = await readVideoMetadata(sourceUrl, options);
+async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
+    let payload;
+    if (options.fetch) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(12000, Number(options.oembedTimeoutMs) || 8000)));
+        try {
+            const endpoint = new URL('https://www.tiktok.com/oembed');
+            endpoint.searchParams.set('url', sourceUrl);
+            const response = await options.fetch(endpoint.toString(), {
+                method: 'GET',
+                redirect: 'follow',
+                signal: controller.signal,
+                headers: { accept: 'application/json' }
+            });
+            if (!response.ok) throw new Error('TikTok oEmbed request failed (HTTP ' + response.status + ')');
+            payload = await response.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    } else {
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-oembed-'));
+        const outputPath = path.join(directory, 'oembed.json');
+        try {
+            await (options.runOEmbedExtractor || runOEmbedExtractor)(sourceUrl, outputPath, options);
+            payload = JSON.parse(await fs.readFile(outputPath, 'utf8'));
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+        }
+    }
+    const authorUrl = new URL(String(payload.author_url || ''));
+    const handleMatch = authorUrl.pathname.match(/^\/@([A-Za-z0-9._-]{1,64})\/?$/);
+    if (authorUrl.protocol !== 'https:' || !isAllowedTikTokHost(authorUrl.hostname) || !handleMatch) {
+        throw new Error('TikTok oEmbed returned an invalid author profile');
+    }
+    const handle = handleMatch[1];
     return {
-        creator: creatorFromMetadata(raw),
+        creator: {
+            id: handle,
+            url: 'https://www.tiktok.com/@' + encodeURIComponent(handle),
+            title: String(payload.author_name || handle).slice(0, 200),
+            description: '',
+            thumbnail: '',
+            subscribers: null,
+            platform: 'tiktok'
+        },
         video: {
-            url: canonicalUrl,
-            title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
-            views: positiveNumber(raw.stats?.plays) || 0,
-            publishedAt: raw.create_time || '',
-            duration: positiveNumber(raw.video?.duration_seconds) || 0,
-            thumbnail: raw.video?.cover_url || ''
+            url: sourceUrl,
+            title: String(payload.title || 'Vídeo de TikTok').slice(0, 300),
+            views: 0,
+            publishedAt: '',
+            duration: 0,
+            thumbnail: ''
         }
     };
+}
+async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
+    // oEmbed está diseñado para resolver la autoría de un vídeo público y no
+    // depende de que la página HTML entregue el JSON interno de TikTok.
+    // Algunos enlaces cortos no son aceptados por oEmbed: resolvemos y reintentamos.
+    let oembedError;
+    try {
+        return await getTikTokCreatorFromOEmbed(sourceUrl, options);
+    } catch (error) {
+        oembedError = error;
+    }
+
+    let canonicalUrl = '';
+    try {
+        canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+        return await getTikTokCreatorFromOEmbed(canonicalUrl, options);
+    } catch (error) {
+        oembedError = error;
+    }
+
+    try {
+        const resolvedUrl = canonicalUrl || await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-'));
+        const outputPath = path.join(directory, 'metadata.json');
+        try {
+            await (options.runExtractor || runMetadataExtractor)(resolvedUrl, outputPath, options);
+            const raw = JSON.parse(await fs.readFile(outputPath, 'utf8'));
+            return {
+                creator: creatorFromMetadata(raw),
+                video: {
+                    url: resolvedUrl,
+                    title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
+                    views: positiveNumber(raw.stats?.plays) || 0,
+                    publishedAt: raw.create_time || '',
+                    duration: positiveNumber(raw.video?.duration_seconds) || 0,
+                    thumbnail: raw.video?.cover_url || ''
+                }
+            };
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+        }
+    } catch (nativeError) {
+        const error = new Error('TikTok no permitió identificar al autor con las fuentes públicas disponibles.');
+        error.code = 'TIKTOK_AUTHOR_UNAVAILABLE';
+        error.cause = nativeError || oembedError;
+        throw error;
+    }
 }
 
 function mergeTikTokVideoIntoEntries(entries, video) {

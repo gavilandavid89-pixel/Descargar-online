@@ -2282,8 +2282,15 @@ app.post('/api/creator/feed', async (req, res) => {
                         notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
                     };
                 }
-                data.creator = { ...(data.creator || {}), ...authorData.creator };
-                data.creator.url = authorData.creator.url;
+                const feedCreator = data.creator || {};
+                const discoveredCreator = authorData.creator || {};
+                // oEmbed supplies identity but not audience statistics or biography.
+                // Do not let its null/empty fields erase richer feed metadata.
+                data.creator = {
+                    ...feedCreator,
+                    ...Object.fromEntries(Object.entries(discoveredCreator).filter(([, value]) => value !== null && value !== ''))
+                };
+                data.creator.url = discoveredCreator.url || feedCreator.url || creatorUrl;
                 if (Array.isArray(data.entries) && data.entries.length) {
                     data.entries = mergeTikTokVideoIntoEntries(data.entries, authorData.video);
                 }

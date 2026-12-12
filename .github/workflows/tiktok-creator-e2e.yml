@@ -1,0 +1,93 @@
+name: TikTok creator profile E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'transcription/tiktok_creator.js'
+      - 'transcription/tiktok_native.py'
+      - 'test/tiktok-creator.test.js'
+      - 'server.js'
+      - '.github/workflows/tiktok-creator-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'transcription/tiktok_creator.js'
+      - 'transcription/tiktok_native.py'
+      - 'test/tiktok-creator.test.js'
+      - 'server.js'
+      - '.github/workflows/tiktok-creator-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  creator-profile:
+    name: Unit tests and live TikTok author lookup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the pinned TikTok public metadata helper
+        run: |
+          python -m venv /tmp/tiktok-creator-venv
+          /tmp/tiktok-creator-venv/bin/pip install --no-cache-dir \
+            https://github.com/smnmxn/tiktok-transcript/archive/95e3985ee4ed08478af3de24fcf22f0c4aef7572.zip
+          echo "TIKTOK_TRANSCRIPT_PYTHON=/tmp/tiktok-creator-venv/bin/python" >> "$GITHUB_ENV"
+
+      - name: Run focused creator tests
+        run: node --test test/tiktok-creator.test.js
+        env:
+          TIKTOK_TRANSCRIPT_PYTHON: /tmp/tiktok-creator-venv/bin/python
+
+      - name: Resolve the creator from both supplied public TikTok short links
+        env:
+          TIKTOK_TEST_VIDEO_URLS: |
+            https://vt.tiktok.com/ZSG8e9ovP/
+            https://vt.tiktok.com/ZSG1kJyxA/
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { getTikTokCreatorFromVideoUrl } = require('./transcription/tiktok_creator');
+
+          (async () => {
+            const urls = process.env.TIKTOK_TEST_VIDEO_URLS.split('\n').map(value => value.trim()).filter(Boolean);
+            const failures = [];
+            for (const url of urls) {
+              try {
+                const result = await getTikTokCreatorFromVideoUrl(url, {
+                  oembedTimeoutMs: 10000,
+                  resolveTimeoutMs: 10000,
+                  timeoutMs: 25000
+                });
+                assert.equal(result.creator.platform, 'tiktok');
+                const profileUrl = new URL(result.creator.url);
+                assert.equal(profileUrl.hostname, 'www.tiktok.com');
+                assert.ok(profileUrl.pathname.startsWith('/@'));
+                assert.match(profileUrl.pathname.slice(2), /^[A-Za-z0-9._-]+$/);
+                assert.ok(result.creator.title);
+                console.log('TikTok author resolved:', result.creator.title, result.creator.url);
+              } catch (error) {
+                failures.push({ url, error: error.message });
+                console.error('TikTok creator lookup failed for', url, ':', error.message);
+              }
+            }
+            assert.equal(failures.length, 0, 'One or more TikTok creator lookups failed');
+          })().catch(error => {
+            console.error('TikTok creator E2E failed:', error.message);
+            process.exitCode = 1;
+          });
+          NODE
