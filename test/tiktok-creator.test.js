@@ -146,8 +146,7 @@ test('video metadata does not modify any feed entry when the video is absent', (
         title: 'Input video',
         views: 75000
     });
-    assert.deepEqual(result, entries);
-    assert.notEqual(result, entries);
+    assert.strictEqual(result, entries);
 });
 
 test('profile enrichment failure preserves the existing creator feed', async () => {
