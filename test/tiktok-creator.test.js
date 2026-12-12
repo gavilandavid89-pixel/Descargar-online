@@ -219,3 +219,15 @@ test('non-TikTok or missing feed data does not invoke the metadata extractor', a
     assert.equal(result, data);
     assert.equal(called, false);
 });
+
+test('TikTok creator UI keeps the source video URL for creator lookup and retries', async () => {
+    const frontend = await fs.readFile(path.join(__dirname, '..', 'public', 'creator-feed.js'), 'utf8');
+    assert.match(frontend, /const creatorLookupUrl = data\.platform === 'tiktok'\s*\?\s*fallbackUrl/);
+    assert.match(frontend, /url: state\.platform === 'tiktok' && state\.sourceUrl \? state\.sourceUrl : state\.url/);
+    assert.match(frontend, /if \(state\.platform !== 'tiktok' && data\.creator && data\.creator\.url\)/);
+});
+
+test('media analysis UI does not abort TikTok extraction after a short wait', async () => {
+    const frontend = await fs.readFile(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(frontend, /setTimeout\(\(\) => controller\.abort\(\), 150000\)/);
+});

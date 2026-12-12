@@ -10,6 +10,7 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
     const PAGE_SIZE = 24;
     const state = {
         url: '',
+        sourceUrl: '',
         label: '',
         platform: '',
         sort: 'recent',
@@ -328,7 +329,10 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
                 cache: 'no-store',
                 signal: controller.signal,
                 body: JSON.stringify({
-                    url: state.url,
+                    // Para TikTok conservar el enlace del vídeo como fuente de autoría.
+                    // La URL del perfil se muestra en la cabecera, pero no sustituye al vídeo
+                    // que permite volver a resolver al creador mediante oEmbed.
+                    url: state.platform === 'tiktok' && state.sourceUrl ? state.sourceUrl : state.url,
                     sort: state.sort,
                     cursor: cursor || '',
                     limit: PAGE_SIZE,
@@ -340,7 +344,9 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
             if (!response.ok) {
             throw new Error(mensajeAmigable(data.error, 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.'));
         }
-            state.url = data.creator && data.creator.url ? data.creator.url : state.url;
+            if (state.platform !== 'tiktok' && data.creator && data.creator.url) {
+                state.url = data.creator.url;
+            }
             renderPage(data, key);
             status().textContent = '';
         } catch (error) {
@@ -368,6 +374,7 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
         state.controller = null;
         state.loading = false;
         state.url = String(url).trim();
+        state.sourceUrl = state.url;
         state.label = label || '';
         state.platform = platform || '';
         state.sort = 'recent';
@@ -440,7 +447,10 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
             button.classList.toggle('hidden', !canHaveCreator);
             button.onclick = () => {
                 const fallbackUrl = $('videoUrl').value.trim();
-                openCreator(data.creatorUrl || data.channelUrl || fallbackUrl, data.uploader || '', data.platform || '');
+                const creatorLookupUrl = data.platform === 'tiktok'
+                    ? fallbackUrl
+                    : (data.creatorUrl || data.channelUrl || fallbackUrl);
+                openCreator(creatorLookupUrl, data.uploader || '', data.platform || '');
             };
         };
     }

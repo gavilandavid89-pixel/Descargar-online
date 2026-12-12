@@ -32,7 +32,7 @@ async function resolveTikTokVideoUrl(sourceUrl, options = {}) {
     if (CANONICAL_VIDEO_PATH.test(input.pathname)) return input.toString();
 
     const fetchImpl = options.fetch || globalThis.fetch;
-    const timeoutMs = Math.max(1000, Math.min(20000, Number(options.resolveTimeoutMs) || 12000));
+    const timeoutMs = Math.max(1000, Math.min(30000, Number(options.resolveTimeoutMs) || 25000));
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let current = input.toString();
@@ -76,7 +76,7 @@ async function resolveTikTokVideoUrl(sourceUrl, options = {}) {
 function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
     const python = options.pythonBinary || process.env.TIKTOK_TRANSCRIPT_PYTHON || '/opt/tiktok-transcript-venv/bin/python';
     const script = options.scriptPath || path.join(__dirname, 'tiktok_native.py');
-    const timeoutMs = Math.max(1000, Math.min(60000, Number(options.timeoutMs) || 25000));
+    const timeoutMs = Math.max(1000, Math.min(90000, Number(options.timeoutMs) || 45000));
     return new Promise((resolve, reject) => {
         const child = spawn(python, [script, '--metadata', sourceUrl, outputPath], { stdio: ['ignore', 'ignore', 'pipe'] });
         let settled = false;
@@ -108,7 +108,7 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
 function runOEmbedExtractor(sourceUrl, outputPath, options = {}) {
     const python = options.pythonBinary || process.env.TIKTOK_TRANSCRIPT_PYTHON || '/opt/tiktok-transcript-venv/bin/python';
     const script = options.scriptPath || path.join(__dirname, 'tiktok_native.py');
-    const timeoutMs = Math.max(1000, Math.min(20000, Number(options.oembedTimeoutMs) || 15000));
+    const timeoutMs = Math.max(1000, Math.min(45000, Number(options.oembedTimeoutMs) || 30000));
     return new Promise((resolve, reject) => {
         const child = spawn(python, [script, '--oembed', sourceUrl, outputPath], { stdio: ['ignore', 'ignore', 'pipe'] });
         let settled = false;
@@ -176,7 +176,7 @@ async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
     let payload;
     if (options.fetch) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(12000, Number(options.oembedTimeoutMs) || 8000)));
+        const timer = setTimeout(() => controller.abort(), Math.max(1000, Math.min(30000, Number(options.oembedTimeoutMs) || 25000)));
         try {
             const endpoint = new URL('https://www.tiktok.com/oembed');
             endpoint.searchParams.set('url', sourceUrl);
