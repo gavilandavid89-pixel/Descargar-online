@@ -63,7 +63,7 @@ test('short TikTok links resolve only to canonical TikTok video URLs', async () 
     };
     const result = await resolveTikTokVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', { fetch });
     assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
 });
 
 test('short-link redirects to other hosts are rejected', async () => {
