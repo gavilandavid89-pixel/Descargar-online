@@ -56,3 +56,12 @@ test('un enlace inválido no se confunde con contenido inexistente', () => {
 test('un bloqueo de inicio de sesión no se etiqueta como contenido privado', () => {
     assert.equal(classifyExtractionFailure('youtube', 'Sign in to confirm your age').code, 'LOGIN_REQUIRED');
 });
+
+test('las rutas públicas muestran el mensaje catalogado o literalmente 137', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /error: classified\?\.message \|\| String\(diagnosticCode\(classified\)\)/);
+    assert.doesNotMatch(server, /Ha ocurrido un error inesperado\. Inténtalo de nuevo más tarde\./);
+    assert.equal(String(diagnosticCode(null)), '137');
+});
