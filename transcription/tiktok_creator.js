@@ -148,6 +148,40 @@ async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
     };
 }
 
+function mergeTikTokVideoIntoEntries(entries, video) {
+    if (!Array.isArray(entries) || !video?.url) return entries;
+    let target;
+    try {
+        const parsed = new URL(video.url);
+        if (!isTikTokVideoUrl(video.url)) return entries;
+        target = parsed.hostname.toLowerCase() + parsed.pathname.replace(/\/+$/, '');
+    } catch {
+        return entries;
+    }
+    const index = entries.findIndex(entry => {
+        try {
+            if (!isTikTokVideoUrl(entry?.url)) return false;
+            const parsed = new URL(entry.url);
+            return parsed.hostname.toLowerCase() + parsed.pathname.replace(/\/+$/, '') === target;
+        } catch {
+            return false;
+        }
+    });
+    if (index < 0) return entries;
+    const next = entries.slice();
+    const current = next[index];
+    next[index] = {
+        ...current,
+        title: video.title && video.title !== 'Vídeo de TikTok' ? video.title : current.title,
+        views: positiveNumber(video.views) || current.views,
+        publishedAt: video.publishedAt || current.publishedAt,
+        duration: positiveNumber(video.duration) || current.duration,
+        thumbnail: video.thumbnail || current.thumbnail,
+        url: current.url
+    };
+    return next;
+}
+
 async function enrichTikTokCreatorPage(data, options = {}) {
     if (!data || !data.creator || !Array.isArray(data.entries) || !data.entries.length) return data;
     const first = data.entries[0];
@@ -180,5 +214,6 @@ module.exports = {
     enrichTikTokCreatorPage,
     getTikTokCreatorFromVideoUrl,
     isTikTokVideoUrl,
+    mergeTikTokVideoIntoEntries,
     resolveTikTokVideoUrl
 };
