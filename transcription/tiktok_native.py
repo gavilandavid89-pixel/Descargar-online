@@ -65,7 +65,7 @@ def main() -> int:
                     "Accept-Language": "en-US,en;q=0.9",
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/145.0.0.0 Safari/537.36",
                 },
-                timeout=12,
+                timeout=25,
             )
             if response.status_code != 200:
                 raise TikTokError(f"oEmbed HTTP {response.status_code}")
