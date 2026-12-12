@@ -69,7 +69,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|not available in your region/.test(text)) {
         return result('REGION_RESTRICTED', 'restricted', 'Este contenido está restringido por región o país.');
     }
-    if (/sensitive content|content warning|members.?only|join this channel|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|requires? authentication/.test(text)) {
+    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|forbidden|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|requires? authentication/.test(text)) {
         return result('ACCESS_RESTRICTED', 'restricted', platform === 'youtube'
             ? 'YouTube exige completar una verificación o restringe el acceso. Esto no demuestra que el vídeo sea privado.'
             : 'La plataforma restringe el acceso desde este servidor. No se puede confirmar que el contenido sea privado.');
@@ -80,10 +80,10 @@ function classifyExtractionFailure(platform, detail) {
             ? 'YouTube sí entregó los metadatos, pero la búsqueda de calidades agotó el tiempo de espera. No significa que el vídeo sea privado; vuelve a intentarlo.'
             : 'La plataforma tardó demasiado en responder. No se pudo confirmar si el contenido existe o está disponible.');
     }
-    if (/could not find.*url|unsupported url|not a valid url|invalid url|url.*malformed|malformed url/.test(text)) {
+    if (/could not find.*url|not a valid url|invalid url|url.*malformed|malformed url/.test(text)) {
         return result('INVALID_URL', 'unknown', 'El enlace no parece válido o la plataforma no reconoce esta dirección. Copia la URL completa de la publicación.');
     }
-    if (/unsupported platform|platform not supported|no extractor.*(?:suitable|found)|unsupported site|site is not supported/.test(text)) {
+    if (/unsupported url|unsupported platform|platform not supported|no extractor.*(?:suitable|found)|unsupported site|site is not supported/.test(text)) {
         return result('UNSUPPORTED_PLATFORM', 'unknown', 'Esta plataforma todavía no es compatible con la descarga.');
     }
     if (/no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/.test(text)) {
