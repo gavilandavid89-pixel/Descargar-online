@@ -121,4 +121,14 @@ function diagnosticCode(classified) {
     return classified?.code || UNKNOWN_DIAGNOSTIC_CODE;
 }
 
-module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, diagnosticCode };
+function buildPublicError(platform, detail) {
+    const classified = classifyExtractionFailure(platform, detail);
+    const code = diagnosticCode(classified);
+    return {
+        error: classified?.message || String(code),
+        failureCode: code,
+        ...(classified ? { availability: classified.availability } : {})
+    };
+}
+
+module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, diagnosticCode, buildPublicError };
