@@ -268,7 +268,11 @@ async function main() {
     writeReports();
     console.log('\nSUMMARY ' + JSON.stringify(report.summary));
     console.log('Artifacts: ' + OUTPUT_DIR);
-    const minimumAuthors = Math.min(4, INPUT_URLS.length);\n    if (!report.summary.downloadsOk || report.summary.authorResolved < minimumAuthors) {\n        console.error('PROFILE_VALIDATION_FAILED authors=' + report.summary.authorResolved + '/' + INPUT_URLS.length + ' minimum=' + minimumAuthors);\n        process.exitCode = 1;\n    }
+    const minimumAuthors = Math.min(4, INPUT_URLS.length);
+    if (!report.summary.downloadsOk || report.summary.authorResolved < minimumAuthors) {
+        console.error('PROFILE_VALIDATION_FAILED authors=' + report.summary.authorResolved + '/' + INPUT_URLS.length + ' minimum=' + minimumAuthors);
+        process.exitCode = 1;
+    }
 }
 main().catch(error => {
     report.fatalError = String(error?.message || error);
