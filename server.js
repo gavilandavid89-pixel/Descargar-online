@@ -2217,7 +2217,7 @@ async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
     const isCanonical = candidate => {
         try {
             const parsed = new URL(candidate);
-            const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+            const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
             return parsed.protocol === 'https:' &&
                 (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
                 isTikTokVideoUrl(parsed.toString()) &&
@@ -2240,7 +2240,7 @@ async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
     if (base.userAgent) args.push('--user-agent', base.userAgent);
     args.push('--', sourceUrl);
     const result = await runBinary(args, { timeoutMs: 45000 });
-    const output = result.stdout.trim().split(/\\r?\\n/).filter(Boolean).at(-1);
+    const output = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
     if (!output) throw new Error('yt-dlp no devolvió metadatos para resolver el enlace corto.');
     const info = JSON.parse(output);
     const canonicalUrl = [info.webpage_url, info.original_url, info.url]
