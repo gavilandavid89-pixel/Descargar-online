@@ -2683,36 +2683,10 @@ function isAllowedBrowserDirectUrl(value, platform) {
     }
 }
 
-// Entrega al navegador una pista ya combinada cuando la plataforma ofrece
-// un archivo directo desde un CDN conocido. Si no se puede verificar, se usa// la ruta normal de Render/FFmpeg. YouTube queda fuera mientras sus enlaces
-// requieran verificaciones adicionales.
-async function getBrowserDirectUrl(url, platform, selected, signal) {
-    if (!['instagram', 'facebook', 'x'].includes(platform)) return null;
-    if (!selected?.hasAudio || String(selected.ext || '').toLowerCase() !== 'mp4') return null;
-    const formatId = String(selected.formatId || '');
-    if (!formatId || !/^[\w.-]{1,200}$/.test(formatId)) return null;
-
-    const base = buildBaseArgs(platform);
-    const args = [
-        ...cookieFileArgs(platform),
-        '--no-warnings', '--no-playlist', '--get-url',
-        '--format', formatId,
-        ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
-        ...(base.userAgent ? ['--user-agent', base.userAgent] : []),
-        '--', url
-    ];
-    try {
-        const result = await runBinary(args, { timeoutMs: 10000, signal });
-        const urls = result.stdout.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-        if (urls.length !== 1 || !isAllowedBrowserDirectUrl(urls[0], platform)) return null;
-        return urls[0];
-    } catch (error) {
-        console.warn('[browser direct unavailable]', JSON.stringify({
-            platform,
-            message: String(error?.stderr || error?.message || error).slice(0, 250)
-        }));
-        return null;
-    }
+// La entrega directa al navegador queda deshabilitada para que todas las
+// descargas pasen por inspección, límites y normalización del servidor.
+async function getBrowserDirectUrl() {
+    return null;
 }
 
 async function probeMedia(filePath, options = {}) {
@@ -3462,7 +3436,7 @@ app.post('/api/download-best', async (req, res) => {
             }));
         }
 
-        const browserDirectUrl = await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal);
+        const browserDirectUrl = providerDownloadResult ? null : await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal);
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;
             updateDownloadJob(jobId, {
