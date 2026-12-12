@@ -72,7 +72,7 @@ Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el REA
 
 ## Reconocimiento de voz externo (opt-in)
 
-El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
+El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Al iniciar una transcripción, se muestra un aviso breve junto a la acción; al iniciar el trabajo, el audio se envía al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
 
 ### Proveedor integrado
 
