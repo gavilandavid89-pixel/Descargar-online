@@ -35,7 +35,6 @@ async function raceProviders(providers, parentSignal, options = {}) {
                 controller.abort(error);
                 reject(error);
             }, timeoutMs);
-            timer.unref?.();
         }
     });
 
