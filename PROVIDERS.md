@@ -38,7 +38,6 @@ Fuentes:
 
 Los proveedores externos pueden fallar por cambios en sus plataformas, límites, verificación, región o permisos. No se debe intentar eludir controles de acceso. Usa únicamente contenido al que tengas derecho de acceso y descarga.
 
-
 ## Galerías y carruseles
 
 - El endpoint `POST /api/gallery` intenta extraer elementos separados con yt-dlp para publicaciones compatibles (Instagram, Facebook, X, YouTube y TikTok).
@@ -58,14 +57,54 @@ La vista de creador usa un flujo de fuentes escalonado, independiente del provee
 ### Presupuesto de yt-dlp para YouTube
 
 Todas las llamadas de yt-dlp usadas para analizar un vídeo de YouTube y consultar su feed de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Esto solo limita yt-dlp en YouTube: no cambia los tiempos de otras plataformas, GenDownload, Cobalt ni YouTube Data API. Si se agota, el sistema pasa a las fuentes de respaldo disponibles y conserva los metadatos oficiales si los obtuvo.
+
 ## Subtítulos nativos de TikTok
 
 El flujo de transcripción conserva yt-dlp como primer intento de subtítulos. Si no encuentra una pista utilizable y la fuente es un vídeo público de TikTok, ejecuta el extractor `tiktok-transcript` upstream fijado en el commit `95e3985ee4ed08478af3de24fcf22f0c4aef7572`.
 
 El extractor consulta la página pública del vídeo, lee `__UNIVERSAL_DATA_FOR_REHYDRATION__`, localiza `video.claInfo.captionInfos` (también acepta las variantes snake_case), descarga la pista WebVTT y la normaliza a texto. No descarga el vídeo ni consume Whisper cuando encuentra subtítulos. El wrapper local `transcription/tiktok_native.py` devuelve solo el texto y el idioma a un archivo temporal privado; los ticks identifican el proceso como `tiktok-native` sin exponer URLs firmadas ni identificadores internos.
 
-El upstream usa `yt-dlp` para descubrir publicaciones de perfiles y `curl_cffi` con impersonación Chrome para solicitar páginas públicas. En MediaGrab, el wrapper de transcripción opera sobre la URL de vídeo seleccionada, no consulta perfiles completos. La dependencia se instala en un entorno virtual aislado para no mezclar sus paquetes con el Python del sistema.
+El upstream usa `yt-dlp` para descubrir publicaciones de perfiles y `curl_cffi` con impersonación Chrome para solicitar páginas públicas. En MediaGrab, el wrapper de transcripción opera sobre la URL de vídeo seleccionada, no consulta perfiles completos. La dependencia se instala en un entorno virtual aislado para no mezclar sus paquetes con los de Python del sistema.
 
 **Límites:** depende del HTML/JSON público y del esquema de captions de TikTok; puede dejar de funcionar por cambios de estructura, ausencia de subtítulos, bloqueos o límites de frecuencia. Si falla, el motor continúa con la descarga de audio y Whisper. No se realizan reintentos ilimitados ni se debe tratar una respuesta 403/429 o una verificación como autorización para acceder a contenido restringido.
 
 Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el README del proyecto).
+
+## Reconocimiento de voz externo (opt-in)
+
+El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
+
+### Proveedor integrado
+
+- **Speechmatics Batch API** — recibe el audio WAV preparado por FFmpeg, crea un trabajo, consulta su estado y recupera el resultado TXT cuando el proveedor lo marca como completado.
+- La aplicación usa por defecto la región `eu1`, el idioma `es` y el modelo `standard`. Se pueden ajustar mediante variables de entorno sin modificar el código.
+- Si la clave falta, el trabajo externo falla, el proveedor rechaza el audio o vence el tiempo máximo, el flujo continúa con Whisper local. No se entrega una transcripción externa vacía ni un trabajo incompleto.
+- La consulta de estado respeta un intervalo de 1,5 segundos para no saturar la API. El tiempo máximo de espera es de 12 horas por trabajo, configurable a un valor menor.
+- No se configura facturación, recarga automática ni sobreconsumo. El nivel de cuenta y la cuota gratuita deben verificarse en el portal; la aplicación no intenta elevar el plan ni eludir los límites.
+
+### Variables privadas del servidor
+
+- `SPEECHMATICS_API_KEY` (obligatoria)
+- `SPEECHMATICS_REGION` (opcional: `eu1`, `us1` o `au1`; por defecto `eu1`)
+- `SPEECHMATICS_LANGUAGE` (opcional; por defecto `es`)
+- `SPEECHMATICS_MODEL` (opcional: modelo habilitado en la cuenta; por defecto `standard`)
+- `SPEECHMATICS_JOB_TIMEOUT_MS` (opcional; máximo 12 horas)
+
+El adaptador usa el endpoint Batch v2 y autenticación Bearer. Nunca registres ni publiques la clave. Si una clave se expone, revócala y crea otra. Las cuentas y la aceptación de sus condiciones deben gestionarse por una persona con autoridad legal para hacerlo.
+
+### Proveedores retirados
+
+Se retiraron IBM Watson, Azure, Gemini, Cloudflare Workers AI, Cartesia, YouTubeTranscript.dev, Groq y ElevenLabs según la selección y los requisitos de elegibilidad y coste. No se deben crear cuentas ni aceptar términos que no correspondan a la persona responsable de la cuenta.
+
+### Subtítulos de YouTube: situación actual
+
+La API oficial de YouTube permite descargar subtítulos únicamente cuando la cuenta autenticada tiene permiso para editar el vídeo; no es una solución general para transcripciones de vídeos públicos ajenos. Supadata queda como candidato de investigación, no está integrado ni tiene clave configurada. Su plan gratuito ofrece 100 créditos mensuales, sin tarjeta y con límite de 1 solicitud por segundo; cada transcripción nativa consume 1 crédito y la generación con IA consume 2 créditos por minuto. La cuota se reinicia mensualmente y no se acumula. La documentación legal exige que quien use el servicio tenga capacidad legal y autoridad para vincular a la entidad en cuyo nombre actúe; antes de habilitarlo debe revisarlo y gestionarlo una persona adulta autorizada.
+
+Fuentes:
+- Speechmatics authentication: https://docs.speechmatics.com/get-started/authentication
+- Speechmatics Batch API create job: https://docs.speechmatics.com/api-ref/batch/create-a-new-job
+- Speechmatics Batch API get job: https://docs.speechmatics.com/api-ref/batch/get-job-details
+- Speechmatics Batch API transcript: https://docs.speechmatics.com/api-ref/batch/get-the-transcript-for-a-transcription-job
+- Supadata pricing: https://supadata.ai/pricing
+- Supadata terms: https://supadata.ai/legal/terms
+- YouTube captions API: https://developers.google.com/youtube/v3/docs/captions/download
