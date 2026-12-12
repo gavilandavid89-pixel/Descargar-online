@@ -65,3 +65,42 @@ test('las rutas públicas muestran el mensaje catalogado o literalmente 137', ()
     assert.doesNotMatch(server, /Ha ocurrido un error inesperado\. Inténtalo de nuevo más tarde\./);
     assert.equal(String(diagnosticCode(null)), '137');
 });
+
+test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => {
+    const messages = {
+        UNSUPPORTED_PLATFORM: 'Plataforma no compatible.',
+        LOGIN_REQUIRED: 'La plataforma exige iniciar sesión.',
+        RATE_LIMITED: 'Demasiadas solicitudes; bloqueo temporal.',
+        PROVIDER_UNAVAILABLE: 'El proveedor de descarga no responde.',
+        PROVIDER_ERROR: 'El proveedor devuelve un error interno.',
+        NO_DOWNLOADABLE_MEDIA: 'No se encontró contenido descargable.',
+        MEDIA_PROTECTED: 'Contenido protegido que no se puede descargar.',
+        INVALID_PROVIDER_RESPONSE: 'Respuesta incompleta o incorrecta del proveedor.',
+        DOWNLOAD_INTERRUPTED: 'La descarga se interrumpió.',
+        FILE_TOO_LARGE: 'El archivo supera el límite permitido.',
+        UNSUPPORTED_FORMAT: 'Formato de archivo no compatible.',
+        STORAGE_ERROR: 'No se pudo guardar el archivo.',
+        NETWORK_ERROR: 'Fallo de conexión con el servidor o la plataforma.',
+        SERVER_ERROR: 'Error interno del servidor de nuestra web.'
+    };
+    const examples = {
+        UNSUPPORTED_PLATFORM: 'Unsupported URL',
+        LOGIN_REQUIRED: 'Login required',
+        RATE_LIMITED: 'HTTP Error 429',
+        PROVIDER_UNAVAILABLE: 'Provider unavailable',
+        PROVIDER_ERROR: 'Provider returned error',
+        NO_DOWNLOADABLE_MEDIA: 'No video formats found',
+        MEDIA_PROTECTED: 'DRM protected media',
+        INVALID_PROVIDER_RESPONSE: 'Unexpected response JSON',
+        DOWNLOAD_INTERRUPTED: 'Download interrupted: Premature close',
+        FILE_TOO_LARGE: 'File too large',
+        UNSUPPORTED_FORMAT: 'Unsupported format',
+        STORAGE_ERROR: 'ENOSPC: no space left on device',
+        NETWORK_ERROR: 'ECONNRESET: network error',
+        SERVER_ERROR: 'Internal server error HTTP Error 500'
+    };
+    for (const [code, message] of Object.entries(messages)) {
+        assert.equal(classifyExtractionFailure('youtube', examples[code]).code, code);
+        assert.equal(classifyExtractionFailure('youtube', examples[code]).message, message);
+    }
+});
