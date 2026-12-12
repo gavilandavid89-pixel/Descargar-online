@@ -1,0 +1,64 @@
+name: TikTok creator profile E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'transcription/tiktok_creator.js'
+      - 'transcription/tiktok_native.py'
+      - 'test/tiktok-creator.test.js'
+      - 'server.js'
+      - '.github/workflows/tiktok-creator-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'transcription/tiktok_creator.js'
+      - 'transcription/tiktok_native.py'
+      - 'test/tiktok-creator.test.js'
+      - 'server.js'
+      - '.github/workflows/tiktok-creator-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  creator-profile:
+    name: Unit tests and live TikTok author lookup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run focused creator tests
+        run: node --test test/tiktok-creator.test.js
+
+      - name: Resolve the creator from the supplied public TikTok short link
+        env:
+          TIKTOK_TEST_VIDEO_URL: https://vt.tiktok.com/ZSG1kJyxA/
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { getTikTokCreatorFromVideoUrl } = require('./transcription/tiktok_creator');
+
+          (async () => {
+            const result = await getTikTokCreatorFromVideoUrl(process.env.TIKTOK_TEST_VIDEO_URL, {
+              oembedTimeoutMs: 10000,
+              resolveTimeoutMs: 10000,
+              timeoutMs: 10000
+            });
+            assert.equal(result.creator.platform, 'tiktok');
+            assert.match(result.creator.url, /^https:\/\/www\.tiktok\.com\/@[A-Za-z0-9._-]+$/);
+            assert.ok(result.creator.title);
+            console.log('TikTok author resolved:', result.creator.title, result.creator.url);
+          })().catch(error => {
+            console.error('TikTok creator E2E failed:', error.message);
+            process.exitCode = 1;
+          });
+          NODE
