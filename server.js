@@ -9,7 +9,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
-const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE } = require('./extraction-errors');
+const { classifyExtractionFailure, diagnosticCode, buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
@@ -1763,11 +1763,9 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const classified = classifyExtractionFailure(platform, detail);
         res.status(502).json({
-            error: classified?.message || String(diagnosticCode(classified)),
-            platform, diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
+            ...buildPublicError(platform, detail),
+            platform, diagnosticId
         });
     }
 });
@@ -2371,13 +2369,9 @@ app.post('/api/gallery', async (req, res) => {
         res.json({ diagnosticId, title: String(parsedJson.title || 'Galería'), count: entries.length, entries, limited: entries.length >= 20 });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
-        const classified = classifyExtractionFailure(platform, detail);
-        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: diagnosticCode(classified), detail: detail.slice(0, 1000) }));
-        res.status(502).json({
-            error: classified?.message || String(diagnosticCode(classified)),
-            diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
-        });
+        const publicError = buildPublicError(platform, detail);
+        console.warn('[gallery extraction failed]', JSON.stringify({ diagnosticId, platform, diagnosticCode: publicError.failureCode, detail: detail.slice(0, 1000) }));
+        res.status(502).json({ ...publicError, diagnosticId });
     }
 });
 
@@ -2570,11 +2564,9 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({
-            error: classified?.message || String(diagnosticCode(classified)),
-            platform, diagnosticId, failureCode: diagnosticCode(classified),
-            ...(classified ? { availability: classified.availability } : {})
+            ...buildPublicError(platform, detail + ' ' + String(error?.code || '')),
+            platform, diagnosticId
         });
     }
 });
@@ -3116,9 +3108,9 @@ app.post('/api/download-audio', async (req, res) => {
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         const detail = String(error?.stderr || error?.message || error || '');
-        const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
-        const message = classified?.message || String(diagnosticCode(classified));
-        console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:diagnosticCode(classified),elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
+        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+        const message = publicError.error;
+        console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:publicError.failureCode,elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
         updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
         if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
     } finally {
@@ -3358,8 +3350,7 @@ app.post('/api/download-best', async (req, res) => {
 
         if (!res.headersSent) {
             const detail = String(error?.stderr || error?.message || error || '');
-            const classified = classifyExtractionFailure(platform, detail);
-            const publicMessage = classified?.message || String(diagnosticCode(classified));
+            const publicMessage = buildPublicError(platform, detail).error;
             updateDownloadJob(jobId, { status: 'error', phase: 'error', message: publicMessage });
             if (req.accepts('html')) {
                 res.status(500).type('html').send(
