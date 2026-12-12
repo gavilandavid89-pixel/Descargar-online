@@ -9,6 +9,7 @@ const {
     enrichTikTokCreatorPage,
     getTikTokCreatorFromVideoUrl,
     isTikTokVideoUrl,
+    mergeTikTokVideoIntoEntries,
     resolveTikTokVideoUrl
 } = require('../transcription/tiktok_creator');
 
@@ -112,6 +113,41 @@ test('creator page is enriched with author profile and audience statistics', asy
     assert.equal(result.entries[0].views, 75000);
     assert.equal(result.entries[0].duration, 42);
     assert.equal(result.entries[0].thumbnail, 'https://p16.tiktokcdn.com/cover.jpeg');
+});
+
+test('video metadata updates only the matching creator feed entry, not the first entry', () => {
+    const entries = [
+        { url: 'https://www.tiktok.com/@creator/video/111111111', title: 'First post', views: 10 },
+        { url: 'https://www.tiktok.com/@creator/video/123456789?is_from_webapp=1', title: 'Target post', views: 20 }
+    ];
+    const result = mergeTikTokVideoIntoEntries(entries, {
+        url: 'https://www.tiktok.com/@creator/video/123456789',
+        title: 'Target metadata',
+        views: 75000,
+        publishedAt: '2026-12-01T10:00:00+00:00',
+        duration: 42,
+        thumbnail: 'https://p16.tiktokcdn.com/cover.jpeg'
+    });
+    assert.equal(result[0].title, 'First post');
+    assert.equal(result[0].views, 10);
+    assert.equal(result[1].title, 'Target metadata');
+    assert.equal(result[1].views, 75000);
+    assert.equal(result[1].duration, 42);
+    assert.equal(result[1].url, entries[1].url);
+});
+
+test('video metadata does not modify any feed entry when the video is absent', () => {
+    const entries = [
+        { url: 'https://www.tiktok.com/@creator/video/111111111', title: 'First post', views: 10 },
+        { url: 'https://www.tiktok.com/@creator/video/222222222', title: 'Second post', views: 20 }
+    ];
+    const result = mergeTikTokVideoIntoEntries(entries, {
+        url: 'https://www.tiktok.com/@creator/video/123456789',
+        title: 'Input video',
+        views: 75000
+    });
+    assert.deepEqual(result, entries);
+    assert.notEqual(result, entries);
 });
 
 test('profile enrichment failure preserves the existing creator feed', async () => {
