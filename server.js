@@ -3457,11 +3457,13 @@ app.post('/api/download-best', async (req, res) => {
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
 
         let finalPath;
+        let finalProbe;
         let agentDecision = 'archivo_original_passthrough_sin_conversion';
         if (videoFile.audio) {
-            // Los MP4 normales pasan byte por byte. Solo los MP4 fragmentados
-            // se reempaquetan; -c copy conserva los streams sin recodificar.
+            // El probe inicial ya verificó ambas pistas. Reutilizamos sus metadatos
+            // cuando el archivo pasa intacto, evitando una segunda inspección.
             finalPath = videoFile.path;
+            finalProbe = videoFile;
             const extension = path.extname(videoFile.path).toLowerCase();
             if (extension === '.mp4' || extension === '.m4v') {
                 const fragmented = await isFragmentedMp4(videoFile.path);
@@ -3474,6 +3476,8 @@ app.post('/api/download-best', async (req, res) => {
                         videoFile.path, tempDir, id, videoFile, downloadAbortController.signal
                     );
                     finalPath = remuxed.path;
+                    // remuxFragmentedMp4 ya inspeccionó y validó el archivo de salida.
+                    finalProbe = remuxed.probe;
                     agentDecision = 'remux_mp4_fragmentado_stream_copy_sin_recodificar';
                     console.info('[fragmented mp4 remuxed]', JSON.stringify({
                         platform, sourceWidth: videoFile.width, sourceHeight: videoFile.height,
@@ -3489,13 +3493,13 @@ app.post('/api/download-best', async (req, res) => {
             // Solo cambia el contenedor a Matroska para alojar ambas pistas;
             // -c copy evita cualquier recodificación de audio o vídeo.
             finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId);
+            finalProbe = await probeMedia(finalPath);
             agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
-        const finalProbe = await probeMedia(finalPath);
-        if (!finalProbe.video) throw new Error('El archivo final no contiene vídeo.');
-        if (!finalProbe.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
+        if (!finalProbe?.video) throw new Error('El archivo final no contiene vídeo.');
+        if (!finalProbe?.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
         // La altura real se informa desde ffprobe; no se reescala ni se rechaza
         // el original por diferir de la altura solicitada en la interfaz.
 
