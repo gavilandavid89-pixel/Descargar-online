@@ -76,7 +76,8 @@ jobs:
                 assert.equal(result.creator.platform, 'tiktok');
                 const profileUrl = new URL(result.creator.url);
                 assert.equal(profileUrl.hostname, 'www.tiktok.com');
-                assert.match(profileUrl.pathname, /^\\/@[A-Za-z0-9._-]+$/);
+                assert.ok(profileUrl.pathname.startsWith('/@'));
+                assert.match(profileUrl.pathname.slice(2), /^[A-Za-z0-9._-]+$/);
                 assert.ok(result.creator.title);
                 console.log('TikTok author resolved:', result.creator.title, result.creator.url);
               } catch (error) {
