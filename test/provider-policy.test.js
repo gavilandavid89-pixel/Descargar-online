@@ -1,0 +1,444 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {
+    PLATFORM_PROVIDER_POLICIES,
+    getPlatformProviderPolicy,
+    canUseFallback
+} = require('../platform-provider-policy');
+
+test('cada plataforma pública tiene un extractor principal explícito', () => {
+    for (const [platform, policy] of Object.entries(PLATFORM_PROVIDER_POLICIES)) {
+        assert.ok(['yt-dlp', 'gendownload'].includes(policy.primary), platform);
+        assert.ok(Array.isArray(policy.fallbacks), platform);
+    }
+});
+
+test('TikTok prioriza su extractor dedicado y no llama a GenDownload', () => {
+    const policy = getPlatformProviderPolicy('tiktok');
+    assert.equal(policy.primary, 'yt-dlp');
+    assert.deepEqual(policy.fallbacks, ['tiktok-web']);
+    assert.equal(canUseFallback('tiktok', 'gendownload'), false);
+    assert.equal(canUseFallback('tiktok', 'cobalt'), false);
+});
+
+test('YouTube separa metadatos oficiales de extracción de formatos', () => {
+    const policy = getPlatformProviderPolicy('youtube');
+    assert.equal(policy.metadataProvider, 'youtube-data-api');
+    assert.equal(policy.primary, 'gendownload');
+    assert.deepEqual(policy.fallbacks, ['yt-dlp', 'cobalt']);
+    assert.equal(canUseFallback('youtube', 'gendownload'), false);
+});
+
+test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
+    for (const platform of ['instagram', 'facebook', 'x', 'douyin']) {
+        assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
+    }
+    assert.equal(canUseFallback('youtube', 'gendownload'), false, 'YouTube usa GenDownload como proveedor principal');
+    assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
+    assert.equal(canUseFallback('reddit', 'gendownload'), false);
+    assert.equal(canUseFallback('generic', 'gendownload'), false);
+    assert.equal(canUseFallback('unknown', 'cobalt'), false);
+});
+
+test('server.js conserva la API de YouTube como fuente de metadatos y no como fuente de formatos', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const getInfoStart = source.indexOf('async function getInfo(');
+    assert.notEqual(getInfoStart, -1);
+    const apiCall = source.indexOf('youtubeApiInfo = await getYouTubeApiInfo(url)', getInfoStart);
+    const extractorCall = source.indexOf('runBinary(extractArgs', getInfoStart);
+    assert.ok(apiCall > getInfoStart, 'la API debe consultarse dentro de getInfo');
+    assert.ok(extractorCall > apiCall, 'la extracción de formatos debe ejecutarse después de la API');
+    assert.match(source, /formats:\s*\[\]/);
+    assert.match(source, /infoOnly:\s*true/);
+});
+
+test('GenDownload se invoca únicamente según la política de proveedor principal o respaldo', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
+    assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
+    assert.match(source, /if \(providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'\)/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
+    assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
+    assert.ok(source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube')") < source.indexOf('youtubeExtractorDeadline = Date.now() + 10000'), 'el presupuesto de yt-dlp debe empezar después del intento de GenDownload');
+});
+
+test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function normalizeFormats(');
+    const end = source.indexOf('\\nfunction isAllowedGenDownloadStreamUrl', start);
+    const block = source.slice(start, end);
+    assert.match(block, /\(height > 0 && width > 0\)/);
+    assert.match(block, /_normalizedWidth: width/);
+    assert.match(block, /vcodec: String\(f\._normalizedVcodec \|\| 'unknown'\)/);
+});
+
+test('los metadatos de audio desconocidos no se presentan como ausencia de audio', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /hasAudio: f\.acodec === 'none' \? false : \(f\.acodec \? true : null\)/);
+    assert.match(source, /selected\.hasAudio === false/);
+    assert.match(source, /else if \(formatId\) \{[\s\S]*?selectors\.push\(formatId\);/);
+});
+
+test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
+    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| \(Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000 : 0\)\)/);
+});
+
+
+test('TikTok creator feeds retry the public profile through the native sec_uid identifier', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /getTikTokCreatorFromVideoUrl\(url, \{ forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(source, /addCandidate\('tiktokuser:' \+ internalChannelId\)/);
+    assert.match(source, /channelId: authorData\.internal\?\.channelId/);
+    assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
+});
+
+test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public URL', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function resolveTikTokVideoUrlForMetadata(sourceUrl) {');
+    const end = source.indexOf("app.post('/api/creator/feed'", start);
+    assert.ok(start >= 0 && end > start);
+    const resolverSource = source.slice(start, end);
+    let capturedArgs = [];
+    let capturedOptions = null;
+    const context = {
+        URL,
+        isTikTokVideoUrl: value => {
+            try {
+                const parsed = new URL(value);
+                return parsed.protocol === 'https:' &&
+                    (parsed.hostname === 'tiktok.com' || parsed.hostname.endsWith('.tiktok.com')) &&
+                    (/^\/@[A-Za-z0-9._-]+\/(?:video|photo)\/\d+/.test(parsed.pathname) ||
+                     ['vt.tiktok.com', 'vm.tiktok.com'].includes(parsed.hostname));
+            } catch { return false; }
+        },
+        buildBaseArgs: () => ({ jsRuntimes: 'deno', userAgent: 'TikTok test UA' }),
+        runBinary: async (args, options) => {
+            capturedArgs = args;
+            capturedOptions = options;
+            return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
+        }
+    };
+    const resolve = vm.runInNewContext(resolverSource + '\nresolveTikTokVideoUrlForMetadata;', context);
+    const result = await resolve('https://vt.tiktok.com/ZSG1kJyxA/');
+    assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
+    assert.equal(capturedOptions.timeoutMs, 45000);
+    assert.ok(capturedArgs.includes('--dump-single-json'));
+    assert.ok(capturedArgs.includes('deno'));
+    assert.ok(capturedArgs.includes('TikTok test UA'));
+    assert.ok(!capturedArgs.includes('--cookies'));
+    const routeStart = source.indexOf("app.post('/api/creator/feed'");
+    const route = source.slice(routeStart);
+    assert.match(route, /getTikTokCreatorFromVideoUrl\(url, \{ resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(route, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
+});
+
+test('TikTok audience-gated posts receive a restricted classification', () => {
+    const { classifyExtractionFailure } = require('../extraction-errors');
+    const classified = classifyExtractionFailure('tiktok', 'This post may not be comfortable for some audiences');
+    assert.equal(classified.code, 'AUDIENCE_RESTRICTED');
+    assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
+});
+
+test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push\('🔇'\)/);
+    assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
+    const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')");
+    const alternatePlayer = serverSource.indexOf("youtube:player_client=ios,web_safari");
+    assert.ok(challenge >= 0 && alternatePlayer > challenge, 'GenDownload debe probarse antes del segundo intento de yt-dlp cuando YouTube bloquea la extracción');
+});
+
+test('la interfaz no marca como sin audio los formatos cuyo estado es desconocido', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(source, /f\.hasAudio === false/);
+    assert.doesNotMatch(source, /!f\.hasAudio|!Boolean\(f\.hasAudio\)/);
+});
+
+
+test('los proveedores alternativos no inventan que una calidad tiene audio', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const tiktokStart = source.indexOf('async function getTikTokWebInfo(');
+    const tiktokEnd = source.indexOf('async function downloadTikTokDirect(', tiktokStart);
+    const tiktokBlock = source.slice(tiktokStart, tiktokEnd);
+    assert.match(tiktokBlock, /hasAudio: typeof video\.hasAudio === 'boolean' \? video\.hasAudio : null/);
+    const genStart = source.indexOf('async function getGenDownloadInfo(');
+    const genEnd = source.indexOf('async function ', genStart + 10);
+    const genBlock = source.slice(genStart, genEnd);
+    assert.match(genBlock, /format\?\.hasAudio === false/);
+    assert.match(genBlock, /format\?\.hasAudio === true \? true : null/);
+    const cobaltStart = source.indexOf("extractionProvider: 'cobalt'");
+    const cobaltBlock = source.slice(Math.max(0, cobaltStart - 700), cobaltStart);
+    assert.match(cobaltBlock, /hasAudio: typeof payload\.hasAudio === 'boolean' \? payload\.hasAudio : null/);
+    assert.doesNotMatch(tiktokBlock, /hasAudio: true/);
+    assert.doesNotMatch(genBlock, /hasAudio: true/);
+    assert.doesNotMatch(cobaltBlock, /hasAudio: true/);
+});
+
+
+test('solo muestra el símbolo de silencio cuando no hay audio integrado ni pista separada', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
+    assert.match(server, /canCombineAudio: f\.canCombineAudio/);
+    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push/);
+    assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
+});
+
+test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const normalizeStart = source.indexOf('function normalizeFormats(');
+    const normalizeEnd = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', normalizeStart);
+    assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
+    const normalizeBlock = source.slice(normalizeStart, normalizeEnd);
+    assert.match(normalizeBlock, /return candidates\.map\(f =>/);
+    assert.doesNotMatch(normalizeBlock, /group\.sort|selected\.sort|visualBitrate/);
+    const genStart = source.indexOf('async function getGenDownloadInfo(');
+    const genEnd = source.indexOf('\nasync function ', genStart + 10);
+    assert.ok(genStart >= 0 && genEnd > genStart);
+    const genBlock = source.slice(genStart, genEnd);
+    assert.match(genBlock, /\}\)\.filter\(Boolean\);/);
+    assert.doesNotMatch(genBlock, /\}\)\.filter\(Boolean\)\.sort/);
+});
+
+
+test('las descargas con audio integrado conservan el archivo original sin transcodificar', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /agentDecision = 'archivo_original_passthrough_sin_conversion'/);
+    assert.match(source, /if \(videoFile\.audio\) \{[\s\S]*?finalPath = videoFile\.path;/);
+    assert.doesNotMatch(source, /libx264|libx265|videoNeedsTranscode|audioNeedsTranscode|shouldDownscale/);
+    assert.doesNotMatch(source, /scale=-2:/);
+});
+
+test('las pistas separadas se unen mediante copia directa en Matroska', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function finalizeOriginalStreams(');
+    const end = source.indexOf('\napp.post(', start);
+    assert.ok(start >= 0 && end > start);
+    const block = source.slice(start, end);
+    assert.match(block, /'-c', 'copy'/);
+    assert.match(block, /'-f', 'matroska'/);
+    assert.doesNotMatch(block, /libx264|libx265|aac|scale=/);
+});
+
+test('la respuesta conserva el MIME y la extensión del archivo final', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /mimeByExtension\[finalExtension\] \|\| 'application\/octet-stream'/);
+    assert.match(source, /contentDisposition\(info\.title, finalProbe\.height, finalExtension\)/);
+});
+
+
+test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /const details = \[\]/);
+    assert.match(ui, /if \(width > 0 && height > 0\)/);
+    assert.match(ui, /if \(rateLabel\) details\.push/);
+    assert.match(ui, /if \(extLabel\) details\.push/);
+    assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
+    assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
+});
+
+test('normalizar formatos no inventa resolución, códec ni extensión cuando faltan', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /quality: f\.width && f\.height \? String\(f\.width\) \+ '×' \+ String\(f\.height\) : ''/);
+    assert.match(source, /ext: f\.ext \|\| ''/);
+    assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
+});
+
+test('la lista de formatos clasifica todos los proveedores sin referencias globales inexistentes', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    assert.ok(start >= 0 && end > start, 'debe existir el renderizador de formatos');
+    const renderer = ui.slice(start, end);
+    assert.match(renderer, /const isProviderFormat = isGenDownloadFormat \|\| Boolean\(f\.directDownload\)/);
+    assert.match(renderer, /formatId\.startsWith\('cobalt-direct'\)/);
+    assert.match(renderer, /formatId\.startsWith\('tiktok-direct-'\)/);
+    assert.match(renderer, /!isProviderFormat/);
+});
+
+test('GenDownload muestra la etiqueta de calidad sin presentarla como alto en píxeles', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /const isGenDownloadFormat = String\(f\.formatId \|\| ''\)\.startsWith\('gendownload-'\)/);
+    assert.match(ui, /\(f\.directDownload \|\| isGenDownloadFormat\).*f\.quality/);
+});
+
+test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
+    assert.match(workflow, /pull_request:\s*\n\s*branches:\s*\n\s*- main/);
+    assert.match(workflow, /github\.event_name == 'pull_request'/);
+    assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+    for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
+        assert.match(workflow, new RegExp('TEST_' + platform + '_URL:'));
+    }
+});
+
+test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor solo dé un nivel de calidad', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(source, /verifiedByFfprobe:\s*true/);
+    assert.match(source, /qualityTier:\s*String\(selected\.quality\s*\|\|\s*''\)/);
+    assert.match(source, /FFprobe verificó/);
+    assert.match(source, /no pudo verificar las dimensiones reales/);
+});
+
+test('la interfaz oculta solo variantes técnicas duplicadas y conserva las diferencias reales', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('const fingerprint = value => {');
+    const end = ui.indexOf('availableFormats.forEach((f, index) => {', start);
+    assert.ok(start >= 0 && end > start, 'debe deduplicar antes de renderizar cada formato');
+    const key = ui.slice(start, end);
+    assert.match(key, /Object\.keys\(value\)/);
+    assert.match(key, /filter\(key => key !== 'formatId'\)/);
+    assert.match(key, /receivedFormats\.filter\(format =>/);
+    assert.match(key, /seenFormatVariants\.has\(key\)/);
+    assert.match(key, /seenFormatVariants\.add\(key\)/);
+    assert.doesNotMatch(key, /f\.formatId/, 'formatId no debe impedir colapsar duplicados exactos');
+});
+
+test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 2, 'el timeout real y el límite informado deben usar 120 segundos');
+    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
+});
+
+test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const resultStart = ui.indexOf('<div id="resultContainer"');
+    const actionRow = ui.indexOf('<div id="mediaActionRow"');
+    const resultEnd = ui.indexOf('<!-- Guía de uso: separada del descargador', resultStart);
+    const audioButton = ui.indexOf('id="downloadAudioButton"');
+    const transcriptionButton = ui.indexOf('id="openTranscriptionButton"');
+    const guide = ui.indexOf('<section id="howToUse"');
+    assert.ok(resultStart >= 0 && actionRow > resultStart && actionRow < resultEnd);
+    assert.ok(audioButton > actionRow && audioButton < resultEnd);
+    assert.ok(transcriptionButton > actionRow && transcriptionButton < resultEnd);
+    assert.ok(transcriptionButton < guide, 'el botón de transcripción no debe quedar en la guía');
+    assert.match(ui, /audioButton\.dataset\.mode = availableAudioFormats\.length > 1 \? 'menu' : 'direct'/);
+    assert.match(ui, /transcriptionActionWrap'\)\.hidden = isImage/);
+    assert.ok(ui.indexOf('id="mediaActionRow"') > ui.indexOf('id="formatsList"'));
+    assert.ok(ui.indexOf('id="mediaActionRow"') < ui.indexOf('id="commentsSection"'));
+    assert.match(ui, /id="downloadProgressBar"/);
+    assert.match(ui, /id="downloadProgressPercent"/);
+    assert.doesNotMatch(ui, /Trabajando en ello/);
+});
+
+test('las opciones de audio se deduplican con una huella técnica que ignora solo formatId', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function audioFormatFingerprint(');
+    const end = source.indexOf('function deduplicateAudioFormats(', start);
+    const block = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.ok(block.includes(".filter(key =>") && block.includes("key !== 'formatId'"));
+    assert.ok(block.includes('Object.keys(value)'));
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.ok(ui.includes('function deduplicateAudioChoices(formats)'));
+    assert.ok(ui.includes("Object.keys(value).filter(key => key !== 'formatId')"));
+});
+test('los menús de audio y transcripción solo muestran atributos técnicos existentes', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(ui, /audioTechnicalLabel\(format/);
+    assert.match(ui, /format\.audioCodec/);
+    assert.match(ui, /format\.bitrateKbps/);
+    assert.match(ui, /format\.sampleRateHz/);
+    assert.match(ui, /format\.bitDepth/);
+    assert.match(ui, /format\.channels/);
+    assert.doesNotMatch(ui, /format\.quality/);
+    assert.doesNotMatch(ui, /calidad alta|calidad media|calidad baja/i);
+    assert.match(ui, /sourceTab\.hidden = !available/);
+    assert.match(server, /sampleRateHz:/);
+    assert.match(server, /bitDepth:/);
+    assert.match(server, /channels:/);
+    assert.doesNotMatch(server.slice(server.indexOf('function normalizeAudioFormats'), server.indexOf('function isAllowedGenDownloadStreamUrl')), /quality:/);
+});
+
+test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs del cliente', () => {
+    const router = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(router, /router\.post\('\/jobs\/from-source'/);
+    assert.match(router, /options\.resolveSource\(formatId\)/);
+    assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
+    assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
+    assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
+    assert.match(server, /findSelectedAudio/);
+    assert.match(server, /await assertPublicHttpUrl\(url\)/);
+    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription \}\)\)/);
+});
+
+test('la normalización de pistas de audio conserva únicamente metadatos técnicos reales', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function normalizeAudioFormats(');
+    const end = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', start);
+    const normalize = new Function(source.slice(start, end) + '; return normalizeAudioFormats;')();
+    const formats = normalize({ formats: [
+        { format_id: 'aac-a', vcodec: 'none', acodec: 'aac', abr: 128, asr: 44100, audio_channels: 2, bits_per_sample: 16, ext: 'm4a' },
+        { format_id: 'opus-a', vcodec: 'none', acodec: 'opus', abr: 160, asr: 48000, audio_channels: 2, ext: 'webm' },
+        { format_id: 'video', vcodec: 'avc1', acodec: 'none', ext: 'mp4' }
+    ] });
+    assert.equal(formats.length, 2);
+    assert.equal(formats[0].bitrateKbps, 128);
+    assert.equal(formats[0].sampleRateHz, 44100);
+    assert.equal(formats[0].bitDepth, 16);
+    assert.equal(formats[0].channels, 2);
+    assert.equal(Object.hasOwn(formats[0], 'quality'), false);
+    assert.equal(formats[1].sampleRateHz, 48000);
+    assert.equal(formats[1].bitDepth, null);
+});
+
+
+test('solo el trabajo de transcripción activo puede actualizar el estado visible', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = html.indexOf('function pollTranscription(jobId, runToken) {');
+    const end = html.indexOf("document.getElementById('startTranscriptionButton')", start);
+    const poll = html.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.ok(poll.includes('const isCurrentRun = () => runToken === transcriptionRunToken && jobId === transcriptionJobId'));
+    assert.ok(poll.split('if (!isCurrentRun()) return;').length - 1 >= 2,
+        'debe descartar respuestas viejas antes y después de consultar el servidor');
+    assert.ok(poll.includes('if (isCurrentRun()) transcriptionPollTimer = setTimeout(check, 2000);'));
+    const startHandler = html.slice(end, html.indexOf("transcriptionDownload?.addEventListener", end));
+    assert.ok(startHandler.includes('const runToken = ++transcriptionRunToken'));
+    assert.ok(startHandler.includes("transcriptionJobId = ''"));
+    assert.ok(startHandler.includes('if (runToken !== transcriptionRunToken) return'));
+    assert.ok(!html.includes('Whisper recibirá esta pista directamente. FFmpeg preparará el audio internamente'));
+    assert.ok(!html.includes('No se convierte previamente a MP3'));
+});
+
+test('audio y vídeo informan etapas específicas y marcan 100% al iniciar la descarga', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const audioStart = server.indexOf("app.post('/api/download-audio'");
+    const audioEnd = server.indexOf("\napp.post('/api/download-best'", audioStart);
+    const videoStart = server.indexOf("app.post('/api/download-best'");
+    const videoEnd = server.indexOf("\napp.get('*'", videoStart);
+    assert.ok(audioStart >= 0 && audioEnd > audioStart);
+    assert.ok(videoStart >= 0 && videoEnd > videoStart);
+    const audio = server.slice(audioStart, audioEnd);
+    const video = server.slice(videoStart, videoEnd);
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo audio', 'preparando audio']) {
+        assert.ok(audio.includes(stage), 'audio debe incluir ' + stage);
+    }
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
+        assert.ok(video.includes(stage), 'vídeo debe incluir ' + stage);
+    }
+    assert.match(audio, /status:'completed',phase:'descarga iniciada',percent:100/);
+    assert.match(video, /status: 'completed', phase: 'descarga iniciada', percent: 100/);
+    assert.match(html, /'preparando descarga': isAudio \? 'Preparando audio' : 'Preparando descarga'/);
+    assert.match(html, /'conectando al servidor': isAudio \? 'Conectando para obtener audio' : 'Conectando al servidor'/);
+    assert.match(html, /'esperando proveedor': isAudio \? 'Esperando fuente de audio' : 'Esperando proveedor'/);
+    assert.match(html, /'obteniendo audio': 'Obteniendo audio'/);
+    assert.match(html, /'preparando audio': 'Preparando audio'/);
+    assert.match(html, /'obteniendo video': isAudio \? 'Obteniendo audio' : 'Obteniendo vídeo'/);
+    assert.match(html, /'preparando video': isAudio \? 'Preparando audio' : 'Preparando vídeo'/);
+    assert.match(html, /'descarga iniciada': isAudio \? 'Descarga de audio iniciada' : 'Descarga iniciada'/);
+    assert.doesNotMatch(html, /Enviando MP3 al dispositivo|Convirtiendo a MP3/);
+    assert.doesNotMatch(audio, /audioProgressStream|enviando MP3/);
+    assert.doesNotMatch(video, /progressStream|enviando al dispositivo/);
+});
