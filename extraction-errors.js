@@ -125,7 +125,7 @@ function buildPublicError(platform, detail) {
     const classified = classifyExtractionFailure(platform, detail);
     const code = diagnosticCode(classified);
     return {
-        error: classified?.message || String(code),
+        error: classified?.message || `Error ${code}`,
         failureCode: code,
         ...(classified ? { availability: classified.availability } : {})
     };
