@@ -124,6 +124,32 @@ test('TikTok oEmbed identifies the creator when native page metadata is blocked'
     assert.equal(result.video.title, 'Public video title');
 });
 
+test('TikTok short links retry oEmbed with the resolved canonical video URL', async () => {
+    const requested = [];
+    const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSG1kJyxA/', {
+        fetch: async url => {
+            requested.push(new URL(url).searchParams.get('url'));
+            if (requested.length === 1) return { ok: false, status: 400 };
+            return {
+                ok: true,
+                json: async () => ({
+                    author_name: 'Resolved Creator',
+                    author_url: 'https://www.tiktok.com/@resolved_creator',
+                    title: 'Resolved public video'
+                })
+            };
+        },
+        resolveVideoUrl: async () => 'https://www.tiktok.com/@resolved_creator/video/123456789',
+        runExtractor: async () => { throw new Error('native extractor must not run'); }
+    });
+    assert.deepEqual(requested, [
+        'https://vt.tiktok.com/ZSG1kJyxA/',
+        'https://www.tiktok.com/@resolved_creator/video/123456789'
+    ]);
+    assert.equal(result.creator.id, 'resolved_creator');
+    assert.equal(result.creator.url, 'https://www.tiktok.com/@resolved_creator');
+});
+
 test('creator page is enriched with author profile and audience statistics', async () => {
     const result = await enrichTikTokCreatorPage(page(), {
         resolveVideoUrl: async url => url,
