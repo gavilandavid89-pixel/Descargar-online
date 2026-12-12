@@ -51,5 +51,25 @@ test('raceProviders propagates cancellation from the parent signal', async () =>
         { name: 'two', run: signal => new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })) }
     ], parent.signal);
     parent.abort();
-    await assert.rejects(pending, AggregateError);
+    await assert.rejects(pending, error => error.name === 'AbortError');
+});
+
+test('raceProviders enforces a global deadline and aborts every provider', async () => {
+    let cancelled = 0;
+    const run = signal => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => {
+            cancelled++;
+            reject(new Error('cancelled'));
+        }, { once: true });
+    });
+    await assert.rejects(
+        raceProviders([{ name: 'one', run }, { name: 'two', run }], undefined, { timeoutMs: 1000 }),
+        error => error.code === 'PROVIDER_RACE_TIMEOUT'
+    );
+    assert.equal(cancelled, 2);
+});
+
+test('raceProviders rejects invalid provider definitions before starting work', async () => {
+    await assert.rejects(raceProviders([{ name: 'missing-run' }, { name: 'valid', run: async () => true }]), TypeError);
+    await assert.rejects(raceProviders([{ name: 'one', run: async () => true }, { name: 'two', run: async () => true }], undefined, { timeoutMs: 50 }), RangeError);
 });
