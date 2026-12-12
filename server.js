@@ -2211,6 +2211,45 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
     };
 }
 
+async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
+    if (!isTikTokVideoUrl(sourceUrl)) throw new Error('El enlace no es un vídeo público de TikTok válido.');
+    const input = new URL(sourceUrl);
+    const isCanonical = candidate => {
+        try {
+            const parsed = new URL(candidate);
+            const host = parsed.hostname.toLowerCase().replace(/^www\\./, '');
+            return parsed.protocol === 'https:' &&
+                (host === 'tiktok.com' || host.endsWith('.tiktok.com')) &&
+                isTikTokVideoUrl(parsed.toString()) &&
+                !['vt.tiktok.com', 'vm.tiktok.com'].includes(host);
+        } catch {
+            return false;
+        }
+    };
+    if (isCanonical(input.toString())) return input.toString();
+
+    // Node fetch no siempre completa los enlaces cortos de TikTok en el entorno
+    // del servidor. Usamos yt-dlp únicamente para resolver la URL canónica; la
+    // autoría y sec_uid siguen viniendo del extractor tiktok-transcript.
+    const base = buildBaseArgs('tiktok');
+    const args = [
+        '--no-warnings', '--skip-download', '--no-playlist', '--dump-single-json',
+        '--socket-timeout', '20', '--retries', '1'
+    ];
+    if (base.jsRuntimes) args.push('--js-runtimes', base.jsRuntimes);
+    if (base.userAgent) args.push('--user-agent', base.userAgent);
+    args.push('--', sourceUrl);
+    const result = await runBinary(args, { timeoutMs: 45000 });
+    const output = result.stdout.trim().split(/\\r?\\n/).filter(Boolean).at(-1);
+    if (!output) throw new Error('yt-dlp no devolvió metadatos para resolver el enlace corto.');
+    const info = JSON.parse(output);
+    const canonicalUrl = [info.webpage_url, info.original_url, info.url]
+        .map(value => String(value || '').trim())
+        .find(isCanonical);
+    if (!canonicalUrl) throw new Error('No se pudo obtener una URL canónica pública de TikTok.');
+    return canonicalUrl;
+}
+
 app.post('/api/creator/feed', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const sort = ['recent', 'oldest', 'popular'].includes(String(req.body?.sort || '')) ? String(req.body.sort) : 'recent';
@@ -2272,7 +2311,7 @@ app.post('/api/creator/feed', async (req, res) => {
                 // El autor se obtiene directamente desde la página pública del vídeo.
                 // El feed es una consulta independiente: un bloqueo del feed no debe
                 // borrar el perfil que ya se pudo identificar.
-                const authorData = await getTikTokCreatorFromVideoUrl(url);
+                const authorData = await getTikTokCreatorFromVideoUrl(url, { resolveVideoUrl: resolveTikTokVideoUrlForMetadata });
                 creatorUrl = authorData.creator.url;
                 await assertPublicHttpUrl(creatorUrl);
                 let discoveredCreator = authorData.creator || {};
@@ -2287,7 +2326,7 @@ app.post('/api/creator/feed', async (req, res) => {
                         try {
                             // oEmbed solo aporta el @handle. El metadata público del
                             // vídeo puede aportar sec_uid para el extractor de perfil.
-                            nativeAuthorData = await getTikTokCreatorFromVideoUrl(url, { forceNative: true });
+                            nativeAuthorData = await getTikTokCreatorFromVideoUrl(url, { forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata });
                             channelId = String(nativeAuthorData.internal?.channelId || '');
                             if (nativeAuthorData.creator) {
                                 discoveredCreator = {
