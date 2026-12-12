@@ -10,28 +10,28 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     }),
     youtube: Object.freeze({
         metadataProvider: 'youtube-data-api',
-        primary: 'gendownload',
-        fallbacks: Object.freeze(['yt-dlp', 'cobalt'])
+        primary: 'yt-dlp',
+        fallbacks: Object.freeze(['gendownload'])
     }),
     instagram: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze(['gendownload', 'cobalt'])
+        fallbacks: Object.freeze(['gendownload'])
     }),
     facebook: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze(['gendownload', 'cobalt'])
+        fallbacks: Object.freeze(['gendownload'])
     }),
     x: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze(['gendownload', 'cobalt'])
+        fallbacks: Object.freeze(['gendownload'])
     }),
     douyin: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze(['gendownload', 'cobalt'])
+        fallbacks: Object.freeze(['gendownload'])
     }),
     reddit: Object.freeze({
         metadataProvider: 'yt-dlp',
