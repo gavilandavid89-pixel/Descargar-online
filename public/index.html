@@ -801,10 +801,11 @@
                 seenFormatVariants.add(key);
                 return true;
             });
-            const orderedFormats = data.platform === 'tiktok'
-                ? sortVideoFormatsByQuality(availableFormats)
-                : availableFormats;
-            orderedFormats.forEach((f, index) => {
+            if (data.platform === 'tiktok') {
+                const ordered = sortVideoFormatsByQuality(availableFormats);
+                availableFormats.splice(0, availableFormats.length, ...ordered);
+            }
+            availableFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
                 btn.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
