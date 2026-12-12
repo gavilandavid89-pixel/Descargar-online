@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {
     PLATFORM_PROVIDER_POLICIES,
     getPlatformProviderPolicy,
@@ -98,18 +99,44 @@ test('TikTok creator feeds retry the public profile through the native sec_uid i
     assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
 });
 
-test('TikTok creator lookup resolves short URLs with yt-dlp before calling the native metadata helper', () => {
+test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public URL', async () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('async function resolveTikTokVideoUrlForMetadata(sourceUrl) {');
     const end = source.indexOf("app.post('/api/creator/feed'", start);
     assert.ok(start >= 0 && end > start);
-    const resolver = source.slice(start, end);
-    assert.match(resolver, /'--dump-single-json'/);
-    assert.match(resolver, /runBinary\(args, \{ timeoutMs: 45000 \}\)/);
-    assert.match(resolver, /info\.webpage_url, info\.original_url, info\.url/);
-    assert.match(resolver, /const authorData = await getTikTokCreatorFromVideoUrl\(url, \{ resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
-    assert.match(resolver, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
-    assert.doesNotMatch(resolver, /cookieFileArgs/);
+    const resolverSource = source.slice(start, end);
+    let capturedArgs = [];
+    let capturedOptions = null;
+    const context = {
+        URL,
+        isTikTokVideoUrl: value => {
+            try {
+                const parsed = new URL(value);
+                return parsed.protocol === 'https:' &&
+                    (parsed.hostname === 'tiktok.com' || parsed.hostname.endsWith('.tiktok.com')) &&
+                    (/^\/@[A-Za-z0-9._-]+\/(?:video|photo)\/\d+/.test(parsed.pathname) ||
+                     ['vt.tiktok.com', 'vm.tiktok.com'].includes(parsed.hostname));
+            } catch { return false; }
+        },
+        buildBaseArgs: () => ({ jsRuntimes: 'deno', userAgent: 'TikTok test UA' }),
+        runBinary: async (args, options) => {
+            capturedArgs = args;
+            capturedOptions = options;
+            return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
+        }
+    };
+    const resolve = vm.runInNewContext(resolverSource + '\\nresolveTikTokVideoUrlForMetadata;', context);
+    const result = await resolve('https://vt.tiktok.com/ZSG1kJyxA/');
+    assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
+    assert.equal(capturedOptions.timeoutMs, 45000);
+    assert.ok(capturedArgs.includes('--dump-single-json'));
+    assert.ok(capturedArgs.includes('deno'));
+    assert.ok(capturedArgs.includes('TikTok test UA'));
+    assert.ok(!capturedArgs.includes('--cookies'));
+    const routeStart = source.indexOf("app.post('/api/creator/feed'");
+    const route = source.slice(routeStart);
+    assert.match(route, /getTikTokCreatorFromVideoUrl\(url, \{ resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(route, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
 });
 
 test('TikTok audience-gated posts stop before external fallback and get a restricted classification', () => {
