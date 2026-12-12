@@ -30,7 +30,7 @@ test('YouTube separa metadatos oficiales de extracción de formatos', () => {
     const policy = getPlatformProviderPolicy('youtube');
     assert.equal(policy.metadataProvider, 'youtube-data-api');
     assert.equal(policy.primary, 'gendownload');
-    assert.deepEqual(policy.fallbacks, ['yt-dlp', 'cobalt']);
+    assert.deepEqual(policy.fallbacks, ['yt-dlp']);
     assert.equal(canUseFallback('youtube', 'gendownload'), false);
 });
 
@@ -65,6 +65,52 @@ test('GenDownload se invoca únicamente según la política de proveedor princip
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
     assert.ok(source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube')") < source.indexOf('youtubeExtractorDeadline = Date.now() + 10000'), 'el presupuesto de yt-dlp debe empezar después del intento de GenDownload');
+});
+
+test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal\)/);
+    assert.match(source, /redirect: 'error'/);
+    assert.match(source, /const maxBytes = 512 \* 1024 \* 1024/);
+    assert.match(source, /gendownload-secure-server-download/);
+    assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
+    const providerBlock = source.slice(
+        source.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))"),
+        source.indexOf('const browserDirectUrl', source.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))"))
+    );
+    assert.doesNotMatch(providerBlock, /res\.redirect/);
+});
+
+test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia de streams', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function remuxFragmentedMp4(');
+    const end = source.indexOf('async function finalizeOriginalStreams(', start);
+    const block = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(block, /path\.relative\(root, inputRealPath\)/);
+    assert.match(block, /512 \* 1024 \* 1024/);
+    assert.match(block, /'-protocol_whitelist', 'file,pipe'/);
+    assert.match(block, /'-c', 'copy'/);
+    assert.match(block, /\.partial/);
+    assert.match(block, /await fs\.promises\.rename\(partialPath, outputPath\)/);
+    assert.match(block, /isFragmentedMp4\(partialPath\)/);
+    assert.match(block, /outputProbe\.videoLevel !== sourceProbe\.videoLevel/);
+});
+
+test('FFmpeg y FFprobe tienen cancelación, terminación forzada y límites de salida', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ffmpegStart = source.indexOf('function runFfmpeg(');
+    const ffmpegEnd = source.indexOf('async function resolveAudioSourceForTranscription', ffmpegStart);
+    const ffmpeg = source.slice(ffmpegStart, ffmpegEnd);
+    assert.match(ffmpeg, /child\.kill\('SIGTERM'\)/);
+    assert.match(ffmpeg, /child\.kill\('SIGKILL'\)/);
+    assert.match(ffmpeg, /options\.signal\?\.removeEventListener/);
+    const probeStart = source.indexOf('async function probeMedia(');
+    const probeEnd = source.indexOf('async function remuxFragmentedMp4(', probeStart);
+    const probe = source.slice(probeStart, probeEnd);
+    assert.match(probe, /timeoutMs/);
+    assert.match(probe, /1024 \* 1024/);
+    assert.match(probe, /protocol_whitelist/);
 });
 
 test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
