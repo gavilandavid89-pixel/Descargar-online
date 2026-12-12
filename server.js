@@ -1329,7 +1329,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
             youtubeExtractorDeadline = Date.now() + 10000;
             const raceStartedAt = Date.now();
-            const winner = await raceProviders([
+            let winner;
+            try {
+                winner = await raceProviders([
                 {
                     name: 'gendownload',
                     run: async raceSignal => {
@@ -1365,7 +1367,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         return parsed;
                     }
                 }
-            ], signal);
+                ], signal);
+            } catch (raceError) {
+                // Promise.any conserva los errores en el mismo orden de los proveedores.
+                // Propagamos el error real de yt-dlp para mantener el manejo de bot-challenge.
+                const providerErrors = Array.isArray(raceError?.errors) ? raceError.errors : [];
+                const ytDlpError = providerErrors[1] || raceError;
+                ytDlpError.providerRaceErrors = providerErrors.map(error => String(error?.message || error).slice(0, 300));
+                throw ytDlpError;
+            }
             console.info('[youtube provider race winner]', JSON.stringify({
                 diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
             }));
