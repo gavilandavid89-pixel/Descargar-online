@@ -98,6 +98,20 @@ test('TikTok creator feeds retry the public profile through the native sec_uid i
     assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
 });
 
+test('TikTok creator lookup resolves short URLs with yt-dlp before calling the native metadata helper', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function resolveTikTokVideoUrlForMetadata(sourceUrl) {');
+    const end = source.indexOf("app.post('/api/creator/feed'", start);
+    assert.ok(start >= 0 && end > start);
+    const resolver = source.slice(start, end);
+    assert.match(resolver, /'--dump-single-json'/);
+    assert.match(resolver, /runBinary\(args, \{ timeoutMs: 45000 \}\)/);
+    assert.match(resolver, /info\.webpage_url, info\.original_url, info\.url/);
+    assert.match(resolver, /const authorData = await getTikTokCreatorFromVideoUrl\(url, \{ resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
+    assert.match(resolver, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
+    assert.doesNotMatch(resolver, /cookieFileArgs/);
+});
+
 test('TikTok audience-gated posts stop before external fallback and get a restricted classification', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /platform === 'tiktok'.*not be comfortable for some audiences/s);
