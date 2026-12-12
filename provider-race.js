@@ -24,8 +24,8 @@ async function raceProviders(providers, parentSignal, options = {}) {
         if (parentSignal) {
             onParentAbort = () => {
                 const error = abortError(parentSignal.reason);
-                controller.abort(error);
                 reject(error);
+                controller.abort(error);
             };
             parentSignal.addEventListener('abort', onParentAbort, { once: true });
         }
