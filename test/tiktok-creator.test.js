@@ -46,9 +46,18 @@ test('short TikTok links resolve only to canonical TikTok video URLs', async () 
     const calls = [];
     const fetch = async (url) => {
         calls.push(url);
+        if (calls.length === 1) {
+            return {
+                status: 302,
+                headers: { get: name => name.toLowerCase() === 'location' ? 'https://www.tiktok.com/@creator/video/123456789' : null },
+                body: { cancel: async () => {} }
+            };
+        }
         return {
-            status: 302,
-            headers: { get: name => name.toLowerCase() === 'location' ? 'https://www.tiktok.com/@creator/video/123456789' : null },
+            status: 200,
+            ok: true,
+            url: 'https://www.tiktok.com/@creator/video/123456789',
+            headers: { get: () => null },
             body: { cancel: async () => {} }
         };
     };
