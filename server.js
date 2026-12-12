@@ -9,6 +9,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { classifyExtractionFailure, diagnosticCode } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
@@ -1659,128 +1660,6 @@ app.get('/api/health', (req, res) => {
     res.json({ ok: true });
 });
 
-const UNKNOWN_DIAGNOSTIC_CODE = 137;
-function diagnosticCode(classified) { return classified?.code || UNKNOWN_DIAGNOSTIC_CODE; }
-
-function classifyExtractionFailure(platform, detail) {
-    const text = String(detail || '').toLowerCase();
-
-    // Priorizar mensajes explícitos de la plataforma para no confundir un bloqueo
-    // técnico del extractor con un vídeo privado o eliminado.
-    if (/this (?:video|post|photo|picture|story|reel|image|content|media) is private|(?:video|post|photo|picture|image|media) is private|private (?:video|post|photo|picture|image|media)|private video|video is private|this tweet is protected|protected tweet|protected account|private account|account is private|this account is private|this content is private|marcado como privado|est[aá] en privado|v[ií]deo.*privad|video.*privad|foto.*privad|imagen.*privad|publicaci[oó]n.*privad|publicaci[oó]n.*protegida|contenido.*privado/.test(text)) {
-        return {
-            code: 'PRIVATE_CONTENT',
-            availability: 'private',
-            message: platform === 'x'
-                ? 'La publicación o cuenta de X es privada/protegida.'
-                : platform === 'instagram'
-                    ? 'La publicación, foto o cuenta de Instagram es privada.'
-                    : platform === 'youtube'
-                        ? 'YouTube indica que este vídeo es privado.'
-                        : 'La publicación o el contenido está marcado como privado.'
-        };
-    }
-
-    if (/suspended|account.*suspend|user has been suspended|account suspended|cuenta.*suspendid/.test(text)) {
-        return {
-            code: 'ACCOUNT_SUSPENDED',
-            availability: 'unavailable',
-            message: platform === 'x' ? 'La cuenta de X fue suspendida.' : 'La plataforma indica que la cuenta de origen fue suspendida.'
-        };
-    }
-
-    if (/account has been deleted|user has been deleted|account no longer exists|user not found|account does not exist|profile.*does not exist|account.*deleted|user.*deleted|cuenta.*eliminada|cuenta.*ya no existe/.test(text)) {
-        return {
-            code: 'ACCOUNT_DELETED',
-            availability: 'unavailable',
-            message: platform === 'x' ? 'La cuenta de X fue eliminada o ya no existe.' : 'La plataforma indica que la cuenta fue eliminada o ya no existe.'
-        };
-    }
-
-    if (/this (?:video|post|photo|picture|tweet|publication|reel|story) (?:has been|was) (?:removed|deleted)|(?:video|post|photo|picture|tweet|publication|reel|story) (?:has been|was) (?:removed|deleted)|removed by the uploader|deleted by the user|content has been removed|media has been deleted|publicaci[oó]n.*(?:eliminad|borrad|retirad)|foto.*(?:eliminad|borrad|retirad)|video.*(?:eliminad|borrad|retirad)|v[ií]deo.*(?:eliminad|borrad|retirad)|imagen.*(?:eliminad|borrad|retirad)/.test(text)) {
-        return {
-            code: 'CONTENT_DELETED',
-            availability: 'unavailable',
-            message: platform === 'x'
-                ? 'La publicación de X fue eliminada.'
-                : platform === 'instagram'
-                    ? 'La publicación o foto de Instagram fue eliminada.'
-                    : platform === 'youtube'
-                        ? 'El vídeo de YouTube fue eliminado o retirado.'
-                        : 'La plataforma indica que el contenido fue eliminado o retirado.'
-        };
-    }
-
-    if (/image (?:was |has been )?(?:not found|removed|deleted)|no image found|could not find (?:the )?image|image does not exist|imagen no encontrada|no se encontr[oó] la imagen|imagen.*no existe/.test(text)) {
-        return {
-            code: 'IMAGE_NOT_FOUND',
-            availability: 'unavailable',
-            message: 'No se encontró la imagen: el enlace puede estar roto o el archivo pudo ser eliminado.'
-        };
-    }
-
-    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication|this content isn't available to everyone|can't be seen by certain audiences|not available to everyone|this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/.test(text)) {
-        const tiktokAudienceRestricted = platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/.test(text);
-        const audienceRestricted = tiktokAudienceRestricted || /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text);
-        const ageRestricted = /age.?restricted/.test(text);
-        const geoRestricted = /geo.?restricted|unavailable in your country|blocked in your country|region.?restricted/.test(text);
-        return {
-            code: audienceRestricted ? 'AUDIENCE_RESTRICTED' : ageRestricted ? 'AGE_RESTRICTED' : geoRestricted ? 'REGION_RESTRICTED' : 'ACCESS_RESTRICTED',
-            availability: 'restricted',
-            message: audienceRestricted
-                ? (platform === 'tiktok'
-                    ? 'TikTok indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.'
-                    : 'Instagram indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.')
-                : ageRestricted
-                    ? 'La plataforma restringe este contenido por edad.'
-                    : geoRestricted
-                        ? 'Este contenido está restringido por región o país.'
-                        : platform === 'youtube'
-                            ? 'YouTube exige iniciar sesión o completar una verificación. Esto no demuestra que el vídeo sea privado.'
-                            : 'La plataforma exige iniciar sesión o bloqueó el acceso desde este servidor. No se puede confirmar que el contenido sea privado.'
-        };
-    }
-
-    if (/no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/.test(text)) {
-        return {
-            code: 'NO_VIDEO_IN_POST',
-            availability: 'no_video',
-            message: 'Esta publicación no contiene un vídeo descargable. Si es una publicación de X, se puede intentar recuperar su imagen.'
-        };
-    }
-
-    if (/etimedout|extractor_timeout|super[oó].*(?:l[ií]mite|tiempo)|timed out|timeout/.test(text)) {
-        return {
-            code: 'EXTRACTOR_TIMEOUT',
-            availability: 'unknown',
-            message: platform === 'youtube'
-                ? 'YouTube sí entregó los metadatos, pero la búsqueda de calidades agotó el tiempo de espera. No significa que el vídeo sea privado; vuelve a intentarlo.'
-                : 'La plataforma tardó demasiado en responder. No se pudo confirmar si el contenido existe o está disponible.'
-        };
-    }
-
-    if (/http error 404|status code 404|page not found|url not found|invalid url|no such video|video does not exist|this video is no longer available|video unavailable|tweet.*not found|post.*not found|status.*not found|no status found|no se encontr[oó] la publicaci[oó]n|enlace no existe|url no existe|el enlace no existe|no existe el enlace|not found|does not exist|has been removed|was deleted/.test(text)) {
-        return {
-            code: 'CONTENT_NOT_FOUND',
-            availability: 'unavailable',
-            message: platform === 'x'
-                ? 'No se encontró la publicación de X. El enlace puede ser incorrecto o la publicación ya no existir.'
-                : platform === 'youtube'
-                    ? 'YouTube no encontró un vídeo disponible para ese enlace. Puede estar eliminado, privado o no listado; la API pública no siempre permite distinguir esos casos.'
-                    : 'No se encontró el contenido en esa URL. Revisa el enlace; puede haber sido eliminado o haber dejado de estar disponible.'
-        };
-    }
-
-    if (/could not find.*url|unsupported url|not a valid url|invalid url|url.*malformed/.test(text)) {
-        return {
-            code: 'INVALID_URL',
-            availability: 'unknown',
-            message: 'El enlace no parece válido o la plataforma no reconoce esta dirección. Copia la URL completa de la publicación.'
-        };
-    }
-    return null;
-}
-
 app.post('/api/info', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -1886,7 +1765,7 @@ app.post('/api/info', async (req, res) => {
         }));
         const classified = classifyExtractionFailure(platform, detail);
         res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            error: classified?.message || String(diagnosticCode(classified)),
             platform, diagnosticId, failureCode: diagnosticCode(classified),
             ...(classified ? { availability: classified.availability } : {})
         });
@@ -3472,19 +3351,9 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: clientDisconnected ? 'cancelled' : 'error', phase: clientDisconnected ? 'cancelado' : 'error', percent: 0, message: clientDisconnected ? 'La descarga se canceló al cerrar la conexión.' : 'No se pudo completar la descarga.' });
 
         if (!res.headersSent) {
-            const detail = String(error?.stderr || error?.message || '');
-            let publicMessage;
-            if (/sign in to confirm|not a bot|login required|private video|HTTP Error 403|403 Forbidden/i.test(detail)) {
-                publicMessage = 'La plataforma bloqueó el acceso o exige verificación. Comprueba que el enlace sea público y accesible desde el navegador.';
-            } else if (platform === 'tiktok' && /Unexpected response|TikTok|fetch.fail|multimedia/i.test(detail)) {
-                publicMessage = 'TikTok cambió o bloqueó la respuesta multimedia. El respaldo directo tampoco pudo validar un archivo; prueba otra publicación pública más tarde.';
-            } else if (/requested format is not available|no suitable formats|no video formats|format .* not available|does not pass filter/i.test(detail)) {
-                publicMessage = `La plataforma cambió los formatos disponibles y no se pudo obtener ${height}p. Vuelve a analizar el enlace para actualizar las calidades.`;
-            } else if (/ffmpeg|ffprobe|mux|codec|moov atom|invalid data/i.test(detail)) {
-                publicMessage = 'Se encontró contenido, pero falló la validación o conversión del vídeo. El sistema no entregó un archivo incompleto; vuelve a intentarlo.';
-            } else {
-                publicMessage = `No se pudo completar la descarga en ${height}p después de probar alternativas. Vuelve a analizar el enlace o prueba otra calidad disponible.`;
-            }
+            const detail = String(error?.stderr || error?.message || error || '');
+            const classified = classifyExtractionFailure(platform, detail);
+            const publicMessage = classified?.message || String(diagnosticCode(classified));
             updateDownloadJob(jobId, { status: 'error', phase: 'error', message: publicMessage });
             if (req.accepts('html')) {
                 res.status(500).type('html').send(
