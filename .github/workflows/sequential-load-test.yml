@@ -1,0 +1,85 @@
+name: Sequential production capacity check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/sequential-load-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sequential-health-load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Wait for production health endpoint
+        env:
+          BASE_URL: https://descargar-online.onrender.com
+        run: |
+          for i in $(seq 1 60); do
+            code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 20 "$BASE_URL/api/health" || true)
+            if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json; then
+              echo "Production health endpoint is ready."
+              exit 0
+            fi
+            echo "Waiting for production ($i/60, HTTP $code)..."
+            sleep 5
+          done
+          echo "Production did not become healthy in time."
+          exit 1
+
+      - name: Send 1,000 sequential requests (2 requests/second)
+        env:
+          BASE_URL: https://descargar-online.onrender.com
+          REQUESTS: "1000"
+          DELAY_MS: "500"
+        run: |
+          node <<'NODE'
+          const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+          const base = process.env.BASE_URL;
+          const total = Number(process.env.REQUESTS);
+          const delay = Number(process.env.DELAY_MS);
+          const times = [];
+          const failures = [];
+          let ok = 0;
+          for (let i = 1; i <= total; i++) {
+            const started = performance.now();
+            try {
+              const response = await fetch(base + '/api/health', {
+                headers: { 'cache-control': 'no-cache' },
+                signal: AbortSignal.timeout(15000)
+              });
+              const body = await response.json();
+              const elapsed = performance.now() - started;
+              times.push(elapsed);
+              if (response.status === 200 && body.ok === true) ok++;
+              else failures.push({ request: i, status: response.status, elapsedMs: Math.round(elapsed) });
+            } catch (error) {
+              failures.push({ request: i, error: String(error).slice(0, 180) });
+            }
+            if (i % 100 === 0) {
+              console.log(JSON.stringify({ completed: i, total, successful: ok, failures: failures.length }));
+            }
+            if (i < total) await sleep(delay);
+          }
+          const percentile = p => {
+            if (!times.length) return null;
+            const sorted = [...times].sort((a, b) => a - b);
+            return Math.round(sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]);
+          };
+          const summary = {
+            totalRequests: total,
+            successful: ok,
+            failed: failures.length,
+            successRatePercent: Number((ok / total * 100).toFixed(2)),
+            latencyMs: { p50: percentile(0.50), p95: percentile(0.95), p99: percentile(0.99), max: times.length ? Math.round(Math.max(...times)) : null },
+            sequential: true,
+            delayBetweenRequestsMs: delay,
+            failures: failures.slice(0, 20)
+          };
+          console.log('LOAD_TEST_SUMMARY ' + JSON.stringify(summary));
+          if (failures.length > Math.max(2, Math.floor(total * 0.01))) process.exit(1);
+          NODE
