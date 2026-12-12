@@ -183,16 +183,7 @@
                 <!-- Miniatura -->
                 <div class="w-full md:w-5/12 flex-shrink-0">
                     <img id="thumbImg" src="" alt="Miniatura del contenido" class="w-full h-auto rounded-xl object-cover shadow-lg border border-slate-700">
-                    <div id="downloadProgress" class="hidden mt-3 rounded-xl border border-white/10 bg-slate-900/70 px-3 py-3" role="status" aria-live="polite">
-                        <div class="flex items-center justify-between gap-3">
-                            <p id="downloadStatusText" class="text-sm font-semibold text-slate-100">Preparando descarga</p>
-                            <span id="downloadProgressPercent" class="shrink-0 text-xs font-semibold tabular-nums text-amber-200">0%</span>
-                        </div>
-                        <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-700/80" role="progressbar" aria-label="Progreso de preparación y descarga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                            <div id="downloadProgressBar" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-400 to-amber-200 transition-[width] duration-300 ease-out"></div>
-                        </div>
-                        <p id="downloadStatusHint" class="mt-2 text-xs text-slate-400">La descarga comenzará cuando el archivo esté listo.</p>
-                    </div>
+
                 </div>
 
                 <!-- Info y Metadatos -->
@@ -200,6 +191,16 @@
                     <div>
                         <h3 id="videoTitle" class="text-xl font-bold mb-2 line-clamp-2 text-white"></h3>
                         <p id="videoUploader" class="text-sm text-indigo-400 font-medium mb-4"></p>
+                        <div id="downloadProgress" class="hidden mt-3 rounded-xl border border-white/10 bg-slate-900/70 px-3 py-3" role="status" aria-live="polite">
+                            <div class="flex items-center justify-between gap-3">
+                                <p id="downloadStatusText" class="text-sm font-semibold text-slate-100">Preparando descarga</p>
+                                <span id="downloadProgressPercent" class="shrink-0 text-xs font-semibold tabular-nums text-amber-200">0%</span>
+                            </div>
+                            <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-700/80" role="progressbar" aria-label="Progreso de preparación y descarga" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                                <div id="downloadProgressBar" class="h-full w-0 rounded-full bg-gradient-to-r from-amber-400 to-amber-200 transition-[width] duration-300 ease-out"></div>
+                            </div>
+                            <p id="downloadStatusHint" class="mt-2 text-xs text-slate-400">La descarga comenzará cuando el archivo esté listo.</p>
+                        </div>
                         <button id="viewCreatorButton" type="button" class="hidden mb-4 rounded-xl border border-amber-300/50 bg-slate-900/80 px-4 py-2 text-sm font-semibold text-amber-200 transition hover:bg-slate-800">
                             <i class="fa-solid fa-user-group mr-2"></i>Ver perfil del creador
                         </button>
@@ -368,7 +369,7 @@
         <p>&copy; 2026 MediaGrab Pro. Todos los derechos reservados.</p>
     </footer>
 
-    <div id="transcriptionModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="transcriptionTitle">
+    <div id="transcriptionModal" class="hidden fixed inset-0 z-[1400] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="transcriptionTitle">
         <section class="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-amber-300/25 bg-slate-900 p-5 shadow-2xl">
             <header class="mb-4 flex items-center justify-between gap-3">
                 <div><h2 id="transcriptionTitle" class="text-lg font-bold text-white">Transcribir audio</h2><p class="mt-1 text-xs text-slate-400">Elige la fuente. El procesamiento se realiza en segundo plano.</p></div>
@@ -784,6 +785,21 @@
                 seenFormatVariants.add(key);
                 return true;
             });
+            if (data.platform === 'tiktok') {
+                const pixelCount = format => {
+                    const width = Number(format.width) || 0;
+                    const height = Number(format.height) || 0;
+                    return width > 0 ? width * height : height;
+                };
+                const videoRate = format => Number(format.videoBitrateKbps || format.bitrateKbps || 0);
+                availableFormats.sort((a, b) =>
+                    pixelCount(b) - pixelCount(a) ||
+                    videoRate(b) - videoRate(a) ||
+                    Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
+                    Number(b.fps || 0) - Number(a.fps || 0) ||
+                    Number(b.filesize || 0) - Number(a.filesize || 0)
+                );
+            }
             availableFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
@@ -922,32 +938,37 @@
             const percentLabel = document.getElementById('downloadProgressPercent');
             const progressbar = bar?.parentElement;
             const percent = Math.max(0, Math.min(100, Number(data.percent) || 0));
+            const isAudio = data.kind === 'audio';
             const failed = data.status === 'error' || data.status === 'cancelled';
             const completed = data.status === 'completed' || data.phase === 'descarga iniciada';
             const phaseLabels = {
-                'preparando descarga': 'Preparando descarga',
-                'conectando al servidor': 'Conectando al servidor',
-                'esperando proveedor': 'Esperando proveedor',
-                'obteniendo video': 'Obteniendo vídeo',
-                'preparando video': 'Preparando vídeo',
-                'descarga iniciada': 'Descarga iniciada',
+                'preparando descarga': isAudio ? 'Preparando audio' : 'Preparando descarga',
+                'conectando al servidor': isAudio ? 'Conectando para obtener audio' : 'Conectando al servidor',
+                'esperando proveedor': isAudio ? 'Esperando fuente de audio' : 'Esperando proveedor',
+                'obteniendo audio': 'Obteniendo audio',
+                'obteniendo video': isAudio ? 'Obteniendo audio' : 'Obteniendo vídeo',
+                'preparando audio': 'Preparando audio',
+                'preparando video': isAudio ? 'Preparando audio' : 'Preparando vídeo',
+                'descarga iniciada': isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada',
                 // Compatibilidad con estados que aún puedan llegar de una petición anterior.
-                'en cola': 'Esperando proveedor',
-                'analizando': 'Conectando al servidor',
-                'analizando audio': 'Conectando al servidor',
-                'descargando desde la plataforma': 'Obteniendo vídeo',
-                'convirtiendo a MP3': 'Preparando vídeo',
-                'validando archivo original': 'Preparando vídeo',
+                'en cola': isAudio ? 'Esperando fuente de audio' : 'Esperando proveedor',
+                'analizando': isAudio ? 'Conectando para obtener audio' : 'Conectando al servidor',
+                'analizando audio': 'Conectando para obtener audio',
+                'descargando desde la plataforma': isAudio ? 'Obteniendo audio' : 'Obteniendo vídeo',
+                'convirtiendo a MP3': 'Preparando audio',
+                'validando archivo original': isAudio ? 'Preparando audio' : 'Preparando vídeo',
                 'uniendo pistas sin recodificar': 'Preparando vídeo',
                 'enviando al dispositivo': 'Descarga iniciada',
-                'enviando MP3': 'Descarga iniciada',
-                'completado': 'Descarga iniciada',
-                'error': 'No se pudo iniciar la descarga'
+                'enviando MP3': 'Descarga de audio iniciada',
+                'completado': isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada',
+                'error': isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga'
             };
-            status.textContent = failed ? 'No se pudo iniciar la descarga'
-                : completed ? 'Descarga iniciada'
-                : phaseLabels[data.phase] || 'Preparando descarga';
-            hint.textContent = failed ? 'Vuelve a intentarlo.' : completed ? 'El navegador ya recibió la descarga. Comprueba las descargas.' : 'Estamos preparando el archivo.';
+            status.textContent = failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
+                : completed ? (isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada')
+                : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
+            hint.textContent = failed ? 'Vuelve a intentarlo.'
+                : completed ? (isAudio ? 'El navegador ya recibió el MP3. Comprueba las descargas.' : 'El navegador ya recibió la descarga. Comprueba las descargas.')
+                : (isAudio ? 'Estamos preparando el MP3.' : 'Estamos preparando el archivo.');
             if (bar) bar.style.width = percent + '%';
             if (percentLabel) percentLabel.textContent = Math.round(percent) + '%';
             if (progressbar) progressbar.setAttribute('aria-valuenow', String(Math.round(percent)));
