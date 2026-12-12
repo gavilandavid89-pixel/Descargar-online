@@ -64,9 +64,12 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?raceProviders\(\[/);
     assert.match(source, /name: 'gendownload'[\s\S]*?name: 'yt-dlp'/);
     assert.match(source, /normalizeFormats\(parsed, platform\)/);
-    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{ timeoutMs: 15000 \}\)/);
+    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{ timeoutMs: 120000 \}\)/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
-    assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
+    assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
+    assert.match(source, /timeoutMs: 120000/);
+    assert.match(source, /remainingExtractorTimeout\(120000\)/);
+    assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
     assert.match(source, /payload\.formats\.length > 100/);
     assert.match(source, /probeProviderFileSize\(format\.url, controller\.signal/);
@@ -303,6 +306,11 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     assert.match(ui, /const details = \[\]/);
     assert.match(ui, /if \(width > 0 && height > 0\)/);
     assert.match(ui, /if \(rateLabel\) details\.push/);
+    assert.match(ui, /updateYoutubeFormatsStatus\(formatsStartedAt\)/);
+    assert.match(ui, /120 - elapsed/);
+    assert.match(ui, /formatsController\.signal/);
+    assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
+    assert.match(ui, /Buscando enlaces con GenDownload y yt-dlp en paralelo/);
     assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
