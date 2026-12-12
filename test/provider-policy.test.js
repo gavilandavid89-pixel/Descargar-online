@@ -355,7 +355,7 @@ test('solo el trabajo de transcripción activo puede actualizar el estado visibl
     assert.ok(!html.includes('No se convierte previamente a MP3'));
 });
 
-test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al iniciar la descarga', () => {
+test('audio y vídeo informan etapas específicas y marcan 100% al iniciar la descarga', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const audioStart = server.indexOf("app.post('/api/download-audio'");
@@ -366,18 +366,22 @@ test('audio y vídeo comparten las mismas etapas visibles y marcan 100% al inici
     assert.ok(videoStart >= 0 && videoEnd > videoStart);
     const audio = server.slice(audioStart, audioEnd);
     const video = server.slice(videoStart, videoEnd);
-    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo audio', 'preparando audio']) {
         assert.ok(audio.includes(stage), 'audio debe incluir ' + stage);
+    }
+    for (const stage of ['conectando al servidor', 'esperando proveedor', 'obteniendo video', 'preparando video']) {
         assert.ok(video.includes(stage), 'vídeo debe incluir ' + stage);
     }
     assert.match(audio, /status:'completed',phase:'descarga iniciada',percent:100/);
     assert.match(video, /status: 'completed', phase: 'descarga iniciada', percent: 100/);
-    assert.match(html, /'preparando descarga': 'Preparando descarga'/);
-    assert.match(html, /'conectando al servidor': 'Conectando al servidor'/);
-    assert.match(html, /'esperando proveedor': 'Esperando proveedor'/);
-    assert.match(html, /'obteniendo video': 'Obteniendo vídeo'/);
-    assert.match(html, /'preparando video': 'Preparando vídeo'/);
-    assert.match(html, /'descarga iniciada': 'Descarga iniciada'/);
+    assert.match(html, /'preparando descarga': isAudio \? 'Preparando audio' : 'Preparando descarga'/);
+    assert.match(html, /'conectando al servidor': isAudio \? 'Conectando para obtener audio' : 'Conectando al servidor'/);
+    assert.match(html, /'esperando proveedor': isAudio \? 'Esperando fuente de audio' : 'Esperando proveedor'/);
+    assert.match(html, /'obteniendo audio': 'Obteniendo audio'/);
+    assert.match(html, /'preparando audio': 'Preparando audio'/);
+    assert.match(html, /'obteniendo video': isAudio \? 'Obteniendo audio' : 'Obteniendo vídeo'/);
+    assert.match(html, /'preparando video': isAudio \? 'Preparando audio' : 'Preparando vídeo'/);
+    assert.match(html, /'descarga iniciada': isAudio \? 'Descarga de audio iniciada' : 'Descarga iniciada'/);
     assert.doesNotMatch(html, /Enviando MP3 al dispositivo|Convirtiendo a MP3/);
     assert.doesNotMatch(audio, /audioProgressStream|enviando MP3/);
     assert.doesNotMatch(video, /progressStream|enviando al dispositivo/);
