@@ -9,7 +9,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
-const { classifyExtractionFailure, diagnosticCode } = require('./extraction-errors');
+const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
