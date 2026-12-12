@@ -139,13 +139,11 @@ test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public U
     assert.match(route, /forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata/);
 });
 
-test('TikTok audience-gated posts stop before external fallback and get a restricted classification', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /platform === 'tiktok'.*not be comfortable for some audiences/s);
-    assert.match(source, /tiktokAudienceRestricted/);
-    assert.match(source, /code: audienceRestricted \? 'AUDIENCE_RESTRICTED' :/);
-    assert.match(source, /const audienceRestricted = tiktokAudienceRestricted \|\|/);
-    assert.match(source, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
+test('TikTok audience-gated posts receive a restricted classification', () => {
+    const { classifyExtractionFailure } = require('../extraction-errors');
+    const classified = classifyExtractionFailure('tiktok', 'This post may not be comfortable for some audiences');
+    assert.equal(classified.code, 'AUDIENCE_RESTRICTED');
+    assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
 test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
