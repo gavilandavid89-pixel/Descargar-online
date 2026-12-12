@@ -185,16 +185,33 @@ async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
 async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
     // oEmbed está diseñado para resolver la autoría de un vídeo público y no
     // depende de que la página HTML entregue el JSON interno de TikTok.
-    // Si TikTok bloquea o retira oEmbed, conservamos el extractor nativo como respaldo.
+    // Algunos enlaces cortos no son aceptados por oEmbed: resolvemos y reintentamos.
+    let oembedError;
     try {
         return await getTikTokCreatorFromOEmbed(sourceUrl, options);
-    } catch (oembedError) {
+    } catch (error) {
+        oembedError = error;
+    }
+
+    let canonicalUrl = '';
+    try {
+        canonicalUrl = await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+        return await getTikTokCreatorFromOEmbed(canonicalUrl, options);
+    } catch (error) {
+        oembedError = error;
+    }
+
+    try {
+        const resolvedUrl = canonicalUrl || await (options.resolveVideoUrl || resolveTikTokVideoUrl)(sourceUrl, options);
+        const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'tiktok-creator-'));
+        const outputPath = path.join(directory, 'metadata.json');
         try {
-            const { raw, canonicalUrl } = await readVideoMetadata(sourceUrl, options);
+            await (options.runExtractor || runMetadataExtractor)(resolvedUrl, outputPath, options);
+            const raw = JSON.parse(await fs.readFile(outputPath, 'utf8'));
             return {
                 creator: creatorFromMetadata(raw),
                 video: {
-                    url: canonicalUrl,
+                    url: resolvedUrl,
                     title: String(raw.description || 'Vídeo de TikTok').slice(0, 300),
                     views: positiveNumber(raw.stats?.plays) || 0,
                     publishedAt: raw.create_time || '',
@@ -202,12 +219,14 @@ async function getTikTokCreatorFromVideoUrl(sourceUrl, options = {}) {
                     thumbnail: raw.video?.cover_url || ''
                 }
             };
-        } catch (nativeError) {
-            const error = new Error('TikTok no permitió identificar al autor con las fuentes públicas disponibles.');
-            error.code = 'TIKTOK_AUTHOR_UNAVAILABLE';
-            error.cause = nativeError || oembedError;
-            throw error;
+        } finally {
+            await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
         }
+    } catch (nativeError) {
+        const error = new Error('TikTok no permitió identificar al autor con las fuentes públicas disponibles.');
+        error.code = 'TIKTOK_AUTHOR_UNAVAILABLE';
+        error.cause = nativeError || oembedError;
+        throw error;
     }
 }
 
