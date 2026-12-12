@@ -121,7 +121,7 @@ async function downloadVideo(url, format, filename) {
 const report = {
     generatedAt: new Date().toISOString(),
     baseUrl: BASE_URL,
-    summary: { total: INPUT_URLS.length, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsFailed: 0 },
+    summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsFailed: 0 },
     videos: []
 };
 
@@ -196,6 +196,7 @@ async function runOne(rawUrl, index) {
                 id: data.creator?.id || null,
                 verified: typeof data.creator?.verified === 'boolean' ? data.creator.verified : null
             };
+            if (item.creator.id && item.creator.url) report.summary.authorResolved++;
             item.feed.status = Array.isArray(data.entries) && data.entries.length ? 'loaded' : 'empty';
             item.feed.entryCount = Array.isArray(data.entries) ? data.entries.length : 0;
             item.feed.source = data.source || null;
@@ -246,9 +247,16 @@ async function runOne(rawUrl, index) {
         console.log('VIDEO_OK ' + id + ' selected=' + (selected.width || '?') + 'x' + selected.height +
             ' actual=' + actual.width + 'x' + actual.height + ' bytes=' + downloaded.bytes);
     } catch (error) {
-        item.download = { status: 'failed', error: String(error?.message || error) };
-        report.summary.downloadsFailed++;
-        console.error('VIDEO_FAILED ' + id + ': ' + item.download.error);
+        const message = String(error?.message || error);
+        if (/AUDIENCE_RESTRICTED|limitada a determinadas audiencias/i.test(message)) {
+            item.download = { status: 'restricted', error: message };
+            report.summary.downloadsRestricted++;
+            console.log('VIDEO_RESTRICTED ' + id + ': la plataforma limitó el acceso a esta publicación.');
+        } else {
+            item.download = { status: 'failed', error: message };
+            report.summary.downloadsFailed++;
+            console.error('VIDEO_FAILED ' + id + ': ' + item.download.error);
+        }
     } finally {
         writeReports();
     }
@@ -260,7 +268,7 @@ async function main() {
     writeReports();
     console.log('\nSUMMARY ' + JSON.stringify(report.summary));
     console.log('Artifacts: ' + OUTPUT_DIR);
-    if (!report.summary.downloadsOk) process.exitCode = 1;
+    const minimumAuthors = Math.min(4, INPUT_URLS.length);\n    if (!report.summary.downloadsOk || report.summary.authorResolved < minimumAuthors) {\n        console.error('PROFILE_VALIDATION_FAILED authors=' + report.summary.authorResolved + '/' + INPUT_URLS.length + ' minimum=' + minimumAuthors);\n        process.exitCode = 1;\n    }
 }
 main().catch(error => {
     report.fatalError = String(error?.message || error);
