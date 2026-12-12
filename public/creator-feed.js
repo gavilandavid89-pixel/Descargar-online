@@ -79,7 +79,7 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
         window.scrollTo({ top: 0, behavior: 'instant' });
     }
 
-    const modalState = { open: false, returnNodes: [], trigger: null };
+    const modalState = { open: false, returnNodes: [], trigger: null, creatorButtonWasHidden: null };
 
     function openVideoAnalyzer(entry, trigger) {
         if (!entry || !entry.url || state.loading) return;
@@ -88,6 +88,9 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
         if (!modal || !content) return;
 
         modalState.trigger = trigger || document.activeElement;
+        const creatorButton = $('viewCreatorButton');
+        modalState.creatorButtonWasHidden = creatorButton ? creatorButton.classList.contains('hidden') : null;
+        if (creatorButton) creatorButton.classList.add('hidden');
         modalState.returnNodes = ['loading', 'errorMessage', 'downloadProgress', 'resultContainer'].map(id => {
             const node = $(id);
             return { node, parent: node.parentNode, nextSibling: node.nextSibling };
@@ -120,6 +123,11 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
         });
         modalState.returnNodes = [];
         modalState.open = false;
+        const creatorButton = $('viewCreatorButton');
+        if (creatorButton && modalState.creatorButtonWasHidden !== null) {
+            creatorButton.classList.toggle('hidden', modalState.creatorButtonWasHidden);
+        }
+        modalState.creatorButtonWasHidden = null;
         const modal = $('creatorVideoModal');
         modal.classList.add('hidden');
         modal.setAttribute('aria-hidden', 'true');
@@ -217,12 +225,18 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
         $('creatorDetails').textContent = details.join(' · ');
     }
 
-    function renderEntries(entries) {
+    function renderEntries(entries, data) {
         const container = grid();
         container.replaceChildren();
 
         if (!entries.length) {
-            container.appendChild(makeText('p', 'col-span-full rounded-xl border border-slate-700 bg-slate-900/70 p-6 text-center text-slate-400', 'La fuente no devolvió más publicaciones para esta página.'));
+            const unavailableOnTikTok = data?.source === 'tiktok-video-author-metadata';
+            const emptyMessage = unavailableOnTikTok
+                ? 'TikTok permitió identificar al creador, pero no entregó sus publicaciones. Usa Actualizar publicaciones para volver a intentarlo.'
+                : 'La fuente no devolvió más publicaciones para esta página.';
+            const emptyState = makeText('p', 'col-span-full rounded-xl border border-slate-700 bg-slate-900/70 p-6 text-center text-slate-400', emptyMessage);
+            emptyState.setAttribute('role', 'status');
+            container.appendChild(emptyState);
             return;
         }
 
@@ -285,7 +299,7 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
     function renderPage(data, key) {
         state.supportedSorts = Array.isArray(data.supportedSorts) ? data.supportedSorts : [data.sort || 'recent'];
         renderProfile(data.creator || {});
-        renderEntries(Array.isArray(data.entries) ? data.entries : []);
+        renderEntries(Array.isArray(data.entries) ? data.entries : [], data);
         $('creatorPageLabel').textContent = 'Página ' + (state.page + 1);
         $('creatorResultCount').textContent = (data.entries || []).length + ' en esta página';
         previous().disabled = state.loading || state.page === 0;
@@ -444,7 +458,7 @@ function mensajeAmigable(error, fallback = 'No se pudo cargar el perfil. Intént
             const button = $('viewCreatorButton');
             if (!button) return;
             const canHaveCreator = data && data.mediaType !== 'image' && data.platform && data.platform !== 'generic';
-            button.classList.toggle('hidden', !canHaveCreator);
+            button.classList.toggle('hidden', !canHaveCreator || modalState.open);
             button.onclick = () => {
                 const fallbackUrl = $('videoUrl').value.trim();
                 const creatorLookupUrl = data.platform === 'tiktok'
