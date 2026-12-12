@@ -807,13 +807,43 @@ async function probeProviderFileSize(value, parentSignal = undefined, preferRang
     }
 }
 
-async function getGenDownloadInfo(url, platform, signal = undefined) {
+async function readJsonResponseLimited(response, maxBytes) {
+    const declaredLength = Number(response.headers.get('content-length') || 0);
+    if (declaredLength > maxBytes) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error('GenDownload devolvió una respuesta demasiado grande.');
+    }
+    if (!response.body) throw new Error('GenDownload devolvió una respuesta vacía.');
+    const reader = response.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            totalBytes += value.byteLength;
+            if (totalBytes > maxBytes) {
+                await reader.cancel().catch(() => {});
+                throw new Error('GenDownload superó el límite de tamaño de respuesta.');
+            }
+            chunks.push(Buffer.from(value));
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
+}
+
+async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
     const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
         ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
         : 8000;
-    const timeoutMs = platform === 'youtube' ? youtubeTimeoutMs : 20000;
+    const requestedTimeout = Number(options.timeoutMs || 0);
+    const timeoutMs = requestedTimeout
+        ? Math.max(1000, Math.min(15000, requestedTimeout))
+        : (platform === 'youtube' ? youtubeTimeoutMs : 20000);
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
@@ -826,11 +856,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', accept: 'application/json' },
             body: JSON.stringify({ url }),
+            redirect: 'error',
             signal: controller.signal
         });
         if (!response.ok) throw new Error('GenDownload respondió HTTP ' + response.status);
-        const payload = await response.json();
-        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.formats)) {
+        const payload = await readJsonResponseLimited(response, 2 * 1024 * 1024);
+        if (!payload || typeof payload !== 'object' || !Array.isArray(payload.formats) || payload.formats.length > 100) {
             throw new Error('GenDownload devolvió una respuesta sin formatos válidos.');
         }
 
@@ -905,8 +936,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
             .sort((a, b) => Number(b.height || 0) - Number(a.height || 0) ||
                 Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0))
             .slice(0, 8);
-        await Promise.all(probeTargets.map(async format => {
-            const size = await probeProviderFileSize(format.url, signal, suspiciousRepeatedYoutubeSizes);
+        await Promise.all(probeTargets.slice(0, 4).map(async format => {
+            if (controller.signal.aborted) return;
+            const size = await probeProviderFileSize(format.url, controller.signal, suspiciousRepeatedYoutubeSizes);
             // En el caso sospechoso, el tamaño sondeado sustituye al valor del
             // proveedor, que puede haberse copiado erróneamente entre calidades.
             if (size && Number.isSafeInteger(size) && size > 0 &&
@@ -915,6 +947,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined) {
                 format.filesize = size;
             }
         }));
+        if (controller.signal.aborted) throw controller.signal.reason || new Error('GenDownload fue cancelado.');
         const probedSizes = new Map(providerFormats.map(format => [format.formatId, format.filesize]));
         for (const format of formats) {
             if (suspiciousRepeatedYoutubeSizes) {
@@ -1252,12 +1285,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let genDownloadAttempted = false;
-    const tryGenDownloadProvider = async (reason, providerSignal = signal) => {
+    const tryGenDownloadProvider = async (reason, providerSignal = signal, options = {}) => {
         if (genDownloadAttempted || (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
-            const external = await getGenDownloadInfo(url, platform, providerSignal);
+            const external = await getGenDownloadInfo(url, platform, providerSignal, { timeoutMs: options.timeoutMs });
             if (!external) return null;
             const providerData = external.data;
             const data = youtubeApiInfo ? {
@@ -1273,14 +1306,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 infoOnly: false,
                 notice: undefined
             } : providerData;
-            const now = Date.now();
-            infoCache.set(url, {
-                time: now,
+            const cacheEntry = {
+                time: Date.now(),
                 data,
                 providerFormats: external.providerFormats,
                 providerAudioFormats: external.providerAudioFormats || [],
                 providerName: 'gendownload'
-            });
+            };
+            if (!options.deferCache) infoCache.set(url, cacheEntry);
             console.info('[provider attempt success]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
@@ -1290,7 +1323,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 formats: data.formats.length,
                 reason: String(reason || 'primary extractor unavailable').slice(0, 180)
             }));
-            return data;
+            return options.deferCache ? { data, cacheEntry } : data;
         } catch (providerError) {
             console.warn('[provider attempt failed]', JSON.stringify({
                 diagnosticId,
@@ -1335,11 +1368,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 {
                     name: 'gendownload',
                     run: async raceSignal => {
-                        const data = await tryGenDownloadProvider('carrera paralela de YouTube', raceSignal);
-                        if (!data || !Array.isArray(data.formats) || data.formats.length === 0) {
+                        const result = await tryGenDownloadProvider('carrera paralela de YouTube', raceSignal, {
+                            deferCache: true,
+                            timeoutMs: 15000
+                        });
+                        if (!result?.data || !Array.isArray(result.data.formats) || result.data.formats.length === 0) {
                             throw new Error('GenDownload no devolvió formatos válidos.');
                         }
-                        return data;
+                        return result;
                     }
                 },
                 {
@@ -1367,7 +1403,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         return parsed;
                     }
                 }
-                ], signal);
+                ], signal, { timeoutMs: 15000 });
             } catch (raceError) {
                 // Promise.any conserva los errores en el mismo orden de los proveedores.
                 // Propagamos el error real de yt-dlp para mantener el manejo de bot-challenge.
@@ -1379,7 +1415,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             console.info('[youtube provider race winner]', JSON.stringify({
                 diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
             }));
-            if (winner.provider === 'gendownload') return winner.value;
+            if (winner.provider === 'gendownload') {
+                // Solo el ganador puede publicar datos de proveedor en la caché.
+                infoCache.set(url, winner.value.cacheEntry);
+                return winner.value.data;
+            }
             output = winner.value;
         } else {
             if (providerPolicy.primary === 'gendownload') {
