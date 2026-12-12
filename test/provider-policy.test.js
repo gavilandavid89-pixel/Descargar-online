@@ -303,6 +303,20 @@ test('la respuesta conserva el MIME y la extensión del archivo final', () => {
 });
 
 
+test('YouTube expone estados de proveedores y ticks de actividad sin revelar URLs internas', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
+    assert.match(server, /onTick: providers =>/);
+    assert.match(server, /tickAt: Date\.now\(\)/);
+    assert.match(race, /heartbeatTimer = setInterval/);
+    assert.match(race, /state\.ticks\+\+/);
+    assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
+    assert.match(ui, /Actividad confirmada/);
+    assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
+});
+
 test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const details = \[\]/);
