@@ -685,6 +685,22 @@
                 return true;
             });
         }
+        function sortVideoFormatsByQuality(formats) {
+            const ordered = Array.isArray(formats) ? formats.slice() : [];
+            const pixelCount = format => {
+                const width = Number(format.width) || 0;
+                const height = Number(format.height) || 0;
+                return width > 0 ? width * height : height;
+            };
+            const videoRate = format => Number(format.videoBitrateKbps || format.bitrateKbps || 0);
+            return ordered.sort((a, b) =>
+                pixelCount(b) - pixelCount(a) ||
+                videoRate(b) - videoRate(a) ||
+                Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
+                Number(b.fps || 0) - Number(a.fps || 0) ||
+                Number(b.filesize || 0) - Number(a.filesize || 0)
+            );
+        }
         function setTranscriptionMode(mode) {
             transcriptionMode = mode === 'source' && currentAudioFormats.length ? 'source' : 'upload';
             document.getElementById('transcriptionSourcePanel').classList.toggle('hidden', transcriptionMode !== 'source');
@@ -785,22 +801,10 @@
                 seenFormatVariants.add(key);
                 return true;
             });
-            if (data.platform === 'tiktok') {
-                const pixelCount = format => {
-                    const width = Number(format.width) || 0;
-                    const height = Number(format.height) || 0;
-                    return width > 0 ? width * height : height;
-                };
-                const videoRate = format => Number(format.videoBitrateKbps || format.bitrateKbps || 0);
-                availableFormats.sort((a, b) =>
-                    pixelCount(b) - pixelCount(a) ||
-                    videoRate(b) - videoRate(a) ||
-                    Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
-                    Number(b.fps || 0) - Number(a.fps || 0) ||
-                    Number(b.filesize || 0) - Number(a.filesize || 0)
-                );
-            }
-            availableFormats.forEach((f, index) => {
+            const orderedFormats = data.platform === 'tiktok'
+                ? sortVideoFormatsByQuality(availableFormats)
+                : availableFormats;
+            orderedFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
                 btn.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
