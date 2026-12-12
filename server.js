@@ -1464,6 +1464,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             throw firstExtractError;
         }
 
+        // Un timeout global no debe activar reintentos ni proveedores de respaldo:
+        // la carrera ya consumió su presupuesto completo de 120 segundos.
+        if (platform === 'youtube' && firstExtractError.code === 'PROVIDER_RACE_TIMEOUT') {
+            firstExtractError.message = 'No se encontraron enlaces de descarga dentro de los 120 segundos.';
+            firstExtractError.statusCode = 504;
+            throw firstExtractError;
+        }
+
         const youtubeBotChallenge = platform === 'youtube' &&
             /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
 
@@ -2655,7 +2663,7 @@ app.post('/api/formats', async (req, res) => {
         }));
         res.status(502).json({
             ...buildPublicError(platform, detail + ' ' + String(error?.code || '')),
-            platform, diagnosticId
+            platform, diagnosticId, failureCode: error.code || undefined
         });
     }
 });
