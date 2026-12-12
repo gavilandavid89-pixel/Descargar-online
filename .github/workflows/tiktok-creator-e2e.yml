@@ -36,8 +36,22 @@ jobs:
         with:
           node-version: 20
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the pinned TikTok public metadata helper
+        run: |
+          python -m venv /tmp/tiktok-creator-venv
+          /tmp/tiktok-creator-venv/bin/pip install --no-cache-dir \
+            https://github.com/smnmxn/tiktok-transcript/archive/95e3985ee4ed08478af3de24fcf22f0c4aef7572.zip
+          echo "TIKTOK_TRANSCRIPT_PYTHON=/tmp/tiktok-creator-venv/bin/python" >> "$GITHUB_ENV"
+
       - name: Run focused creator tests
         run: node --test test/tiktok-creator.test.js
+        env:
+          TIKTOK_TRANSCRIPT_PYTHON: /tmp/tiktok-creator-venv/bin/python
 
       - name: Resolve the creator from the supplied public TikTok short link
         env:
