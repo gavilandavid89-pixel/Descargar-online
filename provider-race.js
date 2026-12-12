@@ -7,8 +7,8 @@ async function raceProviders(providers, parentSignal, options = {}) {
         throw new TypeError('Se requieren al menos dos proveedores válidos para iniciar una carrera.');
     }
     const timeoutMs = Number(options.timeoutMs || 0);
-    if (timeoutMs && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 30000)) {
-        throw new RangeError('El límite de la carrera debe estar entre 1000 y 30000 ms.');
+    if (timeoutMs && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000)) {
+        throw new RangeError('El límite de la carrera debe estar entre 1000 y 120000 ms.');
     }
     if (parentSignal?.aborted) {
         const error = parentSignal.reason instanceof Error ? parentSignal.reason : new Error('La solicitud fue cancelada.');
