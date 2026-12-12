@@ -1,5 +1,7 @@
 'use strict';
 
+/* global Response, FormData */
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { enabledProviders, runProvider, transcribeWithProviders } = require('../transcription/providers');
