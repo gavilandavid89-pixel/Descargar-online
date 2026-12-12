@@ -587,7 +587,9 @@
                             mostrarResultados({
                                 ...data,
                                 infoOnly: false,
-                                notice: formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.'
+                                notice: formatsData.failureCode === 'PROVIDER_RACE_TIMEOUT'
+                                    ? 'No se encontraron enlaces de descarga dentro de los 120 segundos. Puedes volver a intentarlo.'
+                                    : (formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.')
                             });
                             return;
                         }
