@@ -102,7 +102,8 @@ test('TikTok audience-gated posts stop before external fallback and get a restri
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /platform === 'tiktok'.*not be comfortable for some audiences/s);
     assert.match(source, /tiktokAudienceRestricted/);
-    assert.match(source, /code: 'AUDIENCE_RESTRICTED'/);
+    assert.match(source, /code: audienceRestricted \? 'AUDIENCE_RESTRICTED' :/);
+    assert.match(source, /const audienceRestricted = tiktokAudienceRestricted \|\|/);
     assert.match(source, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
