@@ -8,6 +8,7 @@ const net = require('net');
 const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
+const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -2755,6 +2756,31 @@ async function probeMedia(filePath) {
 
 // Genera un MP4 reconocible por galerías Android: conserva los streams compatibles
 // y recodifica solo cuando el códec no es apropiado para MP4/galerías comunes.
+async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
+    const outputPath = path.join(tempDir, id + '-android-compatible.mp4');
+    await runFfmpeg([
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', inputPath,
+        '-map', '0:v:0', '-map', '0:a?',
+        '-map_metadata', '0', '-map_chapters', '0',
+        '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4',
+        outputPath
+    ], { timeoutMs: 4 * 60 * 1000, signal });
+
+    const outputProbe = await probeMedia(outputPath);
+    const stat = await fs.promises.stat(outputPath);
+    if (!stat.size || !outputProbe.video || !outputProbe.audio) {
+        throw new Error('El reempaquetado MP4 no produjo un archivo completo.');
+    }
+    // Protección explícita: no aceptar una salida que cambie dimensiones o códecs.
+    if (outputProbe.width !== sourceProbe.width || outputProbe.height !== sourceProbe.height ||
+        outputProbe.videoCodec !== sourceProbe.videoCodec ||
+        outputProbe.audioCodec !== sourceProbe.audioCodec) {
+        throw new Error('El reempaquetado MP4 no conservó exactamente resolución y códecs originales.');
+    }
+    return { path: outputPath, probe: outputProbe, bytes: stat.size };
+}
+
 async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '') {
     // Cuando el proveedor entrega vídeo y audio por separado, solo se remultiplexan.
     // Matroska permite conservar códecs diversos sin forzar H.264/AAC ni reescalar.
@@ -3295,9 +3321,30 @@ app.post('/api/download-best', async (req, res) => {
         let finalPath;
         let agentDecision = 'archivo_original_passthrough_sin_conversion';
         if (videoFile.audio) {
-            // El archivo ya contiene ambas pistas: se entrega byte por byte,
-            // sin cambiar códec, contenedor, resolución ni bitrate.
+            // Los MP4 normales pasan byte por byte. Solo los MP4 fragmentados
+            // se reempaquetan; -c copy conserva los streams sin recodificar.
             finalPath = videoFile.path;
+            const extension = path.extname(videoFile.path).toLowerCase();
+            if (extension === '.mp4' || extension === '.m4v') {
+                const fragmented = await isFragmentedMp4(videoFile.path);
+                if (fragmented) {
+                    updateDownloadJob(jobId, {
+                        status: 'active', phase: 'optimizando compatibilidad MP4',
+                        percent: 90, message: 'Ajustando el contenedor sin modificar la calidad.'
+                    });
+                    const remuxed = await remuxFragmentedMp4(
+                        videoFile.path, tempDir, id, videoFile, downloadAbortController.signal
+                    );
+                    finalPath = remuxed.path;
+                    agentDecision = 'remux_mp4_fragmentado_stream_copy_sin_recodificar';
+                    console.info('[fragmented mp4 remuxed]', JSON.stringify({
+                        platform, sourceWidth: videoFile.width, sourceHeight: videoFile.height,
+                        finalWidth: remuxed.probe.width, finalHeight: remuxed.probe.height,
+                        videoCodec: remuxed.probe.videoCodec, audioCodec: remuxed.probe.audioCodec,
+                        bytes: remuxed.bytes
+                    }));
+                }
+            }
         } else {
             const audioFile = inspected.find(f => f.audio && !f.video);
             if (!audioFile) throw new Error('Se detectó vídeo, pero no se encontró una pista de audio para combinar.');
