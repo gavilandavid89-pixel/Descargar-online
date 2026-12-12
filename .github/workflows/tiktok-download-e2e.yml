@@ -47,6 +47,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
+      - name: Install application dependencies for unit tests
+        run: npm install --no-audit --no-fund
+
       - name: Run frontend format deduplication tests
         run: npm test
 
