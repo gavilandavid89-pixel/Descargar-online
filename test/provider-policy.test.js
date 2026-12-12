@@ -81,6 +81,16 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.doesNotMatch(providerBlock, /res\.redirect/);
 });
 
+test('ninguna plataforma entrega archivos sin inspección mediante redirección directa', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function getBrowserDirectUrl()');
+    const end = source.indexOf('async function probeMedia(', start);
+    assert.ok(start >= 0 && end > start);
+    assert.match(source.slice(start, end), /return null/);
+    assert.match(source, /const browserDirectUrl = providerDownloadResult \? null : await getBrowserDirectUrl/);
+    assert.match(source, /La entrega directa al navegador queda deshabilitada/);
+});
+
 test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia de streams', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('async function remuxFragmentedMp4(');
