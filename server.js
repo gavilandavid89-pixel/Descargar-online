@@ -10,6 +10,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { raceProviders } = require('./provider-race');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -1251,12 +1252,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let genDownloadAttempted = false;
-    const tryGenDownloadProvider = async reason => {
+    const tryGenDownloadProvider = async (reason, providerSignal = signal) => {
         if (genDownloadAttempted || (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
-            const external = await getGenDownloadInfo(url, platform, signal);
+            const external = await getGenDownloadInfo(url, platform, providerSignal);
             if (!external) return null;
             const providerData = external.data;
             const data = youtubeApiInfo ? {
@@ -1326,31 +1327,77 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         '--',
         url
     ];
-    // YouTube: GenDownload es el proveedor principal con un límite corto.
-    // Si tarda o no entrega formatos válidos, yt-dlp continúa como respaldo.
-    if (providerPolicy.primary === 'gendownload') {
-        const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube');
-        if (primaryProviderData) return primaryProviderData;
-        console.info('[provider primary exhausted]', JSON.stringify({
-            diagnosticId, provider: 'gendownload', platform, timeoutMs: youtubeGenDownloadTimeoutMs,
-            nextProvider: 'yt-dlp'
-        }));
-    }
-    // El presupuesto de yt-dlp empieza después de GenDownload, no se consume
-    // mientras esperamos al proveedor principal.
-    if (platform === 'youtube') youtubeExtractorDeadline = Date.now() + 10000;
-
+    // YouTube ejecuta GenDownload y yt-dlp en paralelo. Gana el primero que
+    // entregue formatos normalizables; al ganar, se cancela el proceso perdedor.
     try {
-        const initialExtractorTimeout = remainingExtractorTimeout(45000);
-        console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
-        const extractorStartedAt = Date.now();
-        const result = await runBinary(extractArgs, { timeoutMs: initialExtractorTimeout, signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
-        output = JSON.parse(result.stdout);
-        console.info('[provider response]', JSON.stringify({
-            diagnosticId, provider: 'yt-dlp', platform,
-            elapsedMs: Date.now() - extractorStartedAt,
-            formats: Array.isArray(output.formats) ? output.formats.length : 0
-        }));
+        if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
+            youtubeExtractorDeadline = Date.now() + 10000;
+            const raceStartedAt = Date.now();
+            const winner = await raceProviders([
+                {
+                    name: 'gendownload',
+                    run: async raceSignal => {
+                        const data = await tryGenDownloadProvider('carrera paralela de YouTube', raceSignal);
+                        if (!data || !Array.isArray(data.formats) || data.formats.length === 0) {
+                            throw new Error('GenDownload no devolvió formatos válidos.');
+                        }
+                        return data;
+                    }
+                },
+                {
+                    name: 'yt-dlp',
+                    run: async raceSignal => {
+                        const timeoutMs = remainingExtractorTimeout(10000);
+                        console.info('[extractor attempt]', JSON.stringify({
+                            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs, mode: 'parallel-race'
+                        }));
+                        const extractorStartedAt = Date.now();
+                        const result = await runBinary(extractArgs, {
+                            timeoutMs, signal: raceSignal, killGraceMs: 250
+                        });
+                        const parsed = JSON.parse(result.stdout);
+                        const validFormats = normalizeFormats(parsed, platform);
+                        if (!validFormats.length) {
+                            throw new Error('yt-dlp terminó sin formatos de vídeo válidos.');
+                        }
+                        console.info('[provider response]', JSON.stringify({
+                            diagnosticId, provider: 'yt-dlp', platform,
+                            elapsedMs: Date.now() - extractorStartedAt,
+                            formats: validFormats.length,
+                            mode: 'parallel-race'
+                        }));
+                        return parsed;
+                    }
+                }
+            ], signal);
+            console.info('[youtube provider race winner]', JSON.stringify({
+                diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
+            }));
+            if (winner.provider === 'gendownload') return winner.value;
+            output = winner.value;
+        } else {
+            if (providerPolicy.primary === 'gendownload') {
+                const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
+                if (primaryProviderData) return primaryProviderData;
+            }
+            if (platform === 'youtube') youtubeExtractorDeadline = Date.now() + 10000;
+        }
+
+        if (!output) {
+            const initialExtractorTimeout = remainingExtractorTimeout(45000);
+            console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
+            const extractorStartedAt = Date.now();
+            const result = await runBinary(extractArgs, {
+                timeoutMs: initialExtractorTimeout, signal,
+                ...(platform === 'youtube' ? { killGraceMs: 250 } : {})
+            });
+            output = JSON.parse(result.stdout);
+            console.info('[provider response]', JSON.stringify({
+                diagnosticId, provider: 'yt-dlp', platform,
+                elapsedMs: Date.now() - extractorStartedAt,
+                formats: Array.isArray(output.formats) ? output.formats.length : 0
+            }));
+        }
     } catch (firstExtractError) {
         const firstDetail = String(firstExtractError?.stderr || firstExtractError?.message || '');
         console.warn('[extractor failed]', JSON.stringify({ diagnosticId, platform, name: firstExtractError?.name, code: firstExtractError?.code, message: String(firstExtractError?.message || firstExtractError).slice(0, 500), detail: firstDetail.slice(0, 1200) }));
