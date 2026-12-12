@@ -93,7 +93,7 @@ test('la interfaz muestra atributos técnicos por separado y no calcula una cali
 
 test('TikTok creator feeds retry the public profile through the native sec_uid identifier', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /getTikTokCreatorFromVideoUrl\(url, \{ forceNative: true \}\)/);
+    assert.match(source, /getTikTokCreatorFromVideoUrl\(url, \{ forceNative: true, resolveVideoUrl: resolveTikTokVideoUrlForMetadata \}\)/);
     assert.match(source, /addCandidate\('tiktokuser:' \+ internalChannelId\)/);
     assert.match(source, /channelId: authorData\.internal\?\.channelId/);
     assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
@@ -125,7 +125,7 @@ test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public U
             return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
         }
     };
-    const resolve = vm.runInNewContext(resolverSource + '\\nresolveTikTokVideoUrlForMetadata;', context);
+    const resolve = vm.runInNewContext(resolverSource + '\nresolveTikTokVideoUrlForMetadata;', context);
     const result = await resolve('https://vt.tiktok.com/ZSG1kJyxA/');
     assert.equal(result, 'https://www.tiktok.com/@creator/video/123456789');
     assert.equal(capturedOptions.timeoutMs, 45000);
