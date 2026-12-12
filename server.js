@@ -2572,7 +2572,7 @@ app.post('/api/formats', async (req, res) => {
         }));
         const classified = classifyExtractionFailure(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({
-            error: classified?.message || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.',
+            error: classified?.message || String(diagnosticCode(classified)),
             platform, diagnosticId, failureCode: diagnosticCode(classified),
             ...(classified ? { availability: classified.availability } : {})
         });
