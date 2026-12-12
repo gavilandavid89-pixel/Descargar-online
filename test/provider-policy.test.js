@@ -57,14 +57,16 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
-test('GenDownload se invoca únicamente según la política de proveedor principal o respaldo', () => {
+test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor perdedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
-    assert.equal((source.match(/getGenDownloadInfo\(url, platform, signal\)/g) || []).length, 1);
-    assert.match(source, /if \(providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'\)/);
+    assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal\)/g) || []).length, 1);
+    assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?raceProviders\(\[/);
+    assert.match(source, /name: 'gendownload'[\s\S]*?name: 'yt-dlp'/);
+    assert.match(source, /normalizeFormats\(parsed, platform\)/);
+    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal\)/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 10000/);
-    assert.ok(source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube')") < source.indexOf('youtubeExtractorDeadline = Date.now() + 10000'), 'el presupuesto de yt-dlp debe empezar después del intento de GenDownload');
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
@@ -360,7 +362,7 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
 
 test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 2, 'el timeout real y el límite informado deben usar 120 segundos');
+    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 1, 'el timeout real debe usar 120 segundos');
     assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
 });
 
