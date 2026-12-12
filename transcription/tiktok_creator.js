@@ -202,7 +202,7 @@ async function getTikTokCreatorFromOEmbed(sourceUrl, options = {}) {
         }
     }
     const authorUrl = new URL(String(payload.author_url || ''));
-    const handleMatch = authorUrl.pathname.match(/^\\/@([A-Za-z0-9._-]{1,64})\\/?$/);
+    const handleMatch = authorUrl.pathname.match(/^\/@([A-Za-z0-9._-]{1,64})\/?$/);
     if (authorUrl.protocol !== 'https:' || !isAllowedTikTokHost(authorUrl.hostname) || !handleMatch) {
         throw new Error('TikTok oEmbed returned an invalid author profile');
     }
