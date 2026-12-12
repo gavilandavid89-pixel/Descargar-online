@@ -32,8 +32,8 @@ async function raceProviders(providers, parentSignal, options = {}) {
         if (timeoutMs) {
             timer = setTimeout(() => {
                 const error = Object.assign(new Error('La carrera de proveedores superó el límite de ' + timeoutMs + ' ms.'), { code: 'PROVIDER_RACE_TIMEOUT' });
-                controller.abort(error);
                 reject(error);
+                controller.abort(error);
             }, timeoutMs);
         }
     });
