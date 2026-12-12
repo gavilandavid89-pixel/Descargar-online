@@ -471,25 +471,52 @@
 
         let infoAbortController = null;
         let formatsAbortController = null;
-        let youtubeFormatsStatusTimer = null;
+        let youtubeFormatsPollTimer = null;
         function stopYoutubeFormatsStatus() {
-            if (youtubeFormatsStatusTimer) clearInterval(youtubeFormatsStatusTimer);
-            youtubeFormatsStatusTimer = null;
+            if (youtubeFormatsPollTimer) clearInterval(youtubeFormatsPollTimer);
+            youtubeFormatsPollTimer = null;
         }
-        function updateYoutubeFormatsStatus(startedAt) {
-            const status = document.getElementById('youtubeExtractionStatus');
-            if (!status) return;
-            const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-            const remaining = Math.max(0, 120 - elapsed);
-            const clock = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
-            const message = elapsed >= 120
-                ? 'El límite de 120 segundos terminó. Estamos cerrando la solicitud…'
-                : elapsed >= 90
-                    ? 'La búsqueda está tardando más de lo habitual. Seguimos esperando…'
-                    : elapsed >= 30
-                    ? 'Los proveedores siguen procesando el enlace…'
-                    : 'Buscando enlaces con GenDownload y yt-dlp en paralelo…';
-            status.textContent = message + ' ' + clock + ' restantes.';
+        function renderYoutubeProviderStatus(status) {
+            const element = document.getElementById('youtubeExtractionStatus');
+            if (!element) return;
+            if (!status || status.status === 'starting') {
+                element.textContent = 'Preparando los proveedores de descarga…';
+                return;
+            }
+            if (status.status === 'completed') {
+                element.textContent = 'Enlace encontrado. Preparando las calidades…';
+                return;
+            }
+            if (status.status === 'timeout') {
+                element.textContent = 'Los proveedores agotaron su tiempo de búsqueda. Puedes volver a intentarlo.';
+                return;
+            }
+            if (status.status === 'failed') {
+                element.textContent = 'Los proveedores no pudieron obtener un enlace. Puedes volver a intentarlo.';
+                return;
+            }
+            const providers = status.providers || {};
+            const labels = Object.entries(providers).map(([name, provider]) => {
+                const label = name === 'gendownload' ? 'GenDownload' : 'yt-dlp';
+                if (provider.state === 'processing') return label + ' sigue procesando';
+                if (provider.state === 'success') return label + ' encontró un resultado';
+                if (provider.state === 'failed') return label + ' no pudo obtenerlo';
+                if (provider.state === 'cancelled') return label + ' cancelado';
+                return label + ' iniciando';
+            });
+            const fresh = Number(status.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
+            element.textContent = labels.length
+                ? labels.join(' · ') + (fresh ? ' · Actividad confirmada' : ' · Esperando actualización')
+                : 'Buscando enlaces de descarga…';
+        }
+        async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl) {
+            if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || ''))) return;
+            try {
+                const response = await fetch('/api/formats/status/' + encodeURIComponent(diagnosticId), { cache: 'no-store' });
+                if (!response.ok || currentUrl !== analyzedUrl) return;
+                const status = await response.json();
+                if (currentUrl === analyzedUrl) renderYoutubeProviderStatus(status);
+            } catch {}
         }
         window.cancelCurrentAnalysis = function() {
             currentUrl = '';
@@ -570,11 +597,9 @@
                     const analyzedUrl = currentUrl;
                     const formatsController = new AbortController();
                     formatsAbortController = formatsController;
-                    const formatsStartedAt = Date.now();
-                    const formatsTimeout = setTimeout(() => formatsController.abort(), 130000);
-                    updateYoutubeFormatsStatus(formatsStartedAt);
                     stopYoutubeFormatsStatus();
-                    youtubeFormatsStatusTimer = setInterval(() => updateYoutubeFormatsStatus(formatsStartedAt), 1000);
+                    pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl);
+                    youtubeFormatsPollTimer = setInterval(() => pollYoutubeFormatsStatus(data.diagnosticId, analyzedUrl), 2000);
                     fetch('/api/formats', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -589,9 +614,7 @@
                             mostrarResultados({
                                 ...data,
                                 infoOnly: false,
-                                notice: formatsData.failureCode === 'PROVIDER_RACE_TIMEOUT'
-                                    ? 'No se encontraron enlaces de descarga dentro de los 120 segundos. Puedes volver a intentarlo.'
-                                    : (formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.')
+                                notice: formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.'
                             });
                             return;
                         }
@@ -612,16 +635,12 @@
                     }).catch(() => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
-                        const timedOut = formatsController.signal.aborted;
                         mostrarResultados({
                             ...data,
                             infoOnly: false,
-                            notice: timedOut
-                                ? 'No se encontraron enlaces de descarga dentro de los 120 segundos. Puedes volver a intentarlo.'
-                                : 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
+                            notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
                         });
                     }).finally(() => {
-                        clearTimeout(formatsTimeout);
                         if (formatsAbortController === formatsController) formatsAbortController = null;
                     });
                 }
@@ -933,7 +952,7 @@
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
                 notice.innerText = waitingForFormats
-                    ? 'Buscando enlaces con GenDownload y yt-dlp en paralelo… 02:00 restantes.'
+                    ? 'Preparando los proveedores de descarga…'
                     : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
