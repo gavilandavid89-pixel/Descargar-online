@@ -118,7 +118,7 @@ test('integración: cada error catalogado llega a la función real de mensajes d
     for (const [expectedCode, detail] of cases) {
         const payload = buildPublicError('youtube', detail);
         assert.equal(payload.failureCode, expectedCode, detail);
-        const displayed = vm.runInNewContext(frontendFunction + '\\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
+        const displayed = vm.runInNewContext(frontendFunction + '\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
         assert.equal(displayed, payload.error, 'el frontend debe mostrar literalmente el mensaje de ' + expectedCode);
     }
 });
@@ -133,7 +133,7 @@ test('integración: un error desconocido aparece solo como 137, sin prefijo ni t
     const frontendFunction = html.slice(start, end);
     const payload = buildPublicError('youtube', 'unclassified test-only provider failure');
     assert.deepEqual(payload, { error: '137', failureCode: 137 });
-    const displayed = vm.runInNewContext(frontendFunction + '\\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
+    const displayed = vm.runInNewContext(frontendFunction + '\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
     assert.equal(displayed, '137');
     assert.doesNotMatch(displayed, /ERROR|general|inesperado/i);
 });
@@ -142,6 +142,6 @@ test('las rutas que capturan fallos usan el mismo generador público', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.ok((server.match(/buildPublicError\\(platform/g) || []).length >= 6,
+    assert.ok((server.match(/buildPublicError\(platform/g) || []).length >= 6,
         'análisis, formatos, perfil, galería, audio y vídeo deben compartir el mismo generador');
 });
