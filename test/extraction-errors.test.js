@@ -61,7 +61,7 @@ test('las rutas públicas muestran el mensaje catalogado o literalmente 137', ()
     const fs = require('node:fs');
     const path = require('node:path');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /error: classified\?\.message \|\| String\(diagnosticCode\(classified\)\)/);
+    assert.match(server, /buildPublicError\(platform/);
     assert.doesNotMatch(server, /Ha ocurrido un error inesperado\. Inténtalo de nuevo más tarde\./);
     assert.equal(String(diagnosticCode(null)), '137');
 });
@@ -123,7 +123,7 @@ test('integración: cada error catalogado llega a la función real de mensajes d
     }
 });
 
-test('integración: un error desconocido aparece solo como 137, sin prefijo ni texto genérico', () => {
+test('integración: un error desconocido aparece como Error 137 y no como un mensaje genérico', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const vm = require('node:vm');
@@ -132,10 +132,11 @@ test('integración: un error desconocido aparece solo como 137, sin prefijo ni t
     const end = html.indexOf('function formatDuration(', start);
     const frontendFunction = html.slice(start, end);
     const payload = buildPublicError('youtube', 'unclassified test-only provider failure');
-    assert.deepEqual(payload, { error: '137', failureCode: 137 });
+    assert.deepEqual(payload, { error: 'Error 137', failureCode: 137 });
     const displayed = vm.runInNewContext(frontendFunction + '\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
-    assert.equal(displayed, '137');
-    assert.doesNotMatch(displayed, /ERROR|general|inesperado/i);
+    assert.equal(displayed, 'Error 137');
+    assert.match(displayed, /^Error 137$/);
+    assert.doesNotMatch(displayed, /general|inesperado/i);
 });
 
 test('las rutas que capturan fallos usan el mismo generador público', () => {
