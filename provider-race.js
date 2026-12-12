@@ -74,7 +74,8 @@ async function raceProviders(providers, parentSignal, options = {}) {
             state.finishedAt = Date.now();
             publishTick();
             return { provider: name, value };
-        }, error => {
+        })
+        .catch(error => {
             const state = providerStates.get(name);
             state.state = controller.signal.aborted ? 'cancelled' : 'failed';
             state.finishedAt = Date.now();
