@@ -148,8 +148,8 @@ function createTranscriptionManager(options={}){
    const audioStat=await fs.promises.stat(audio);
    if(remoteSource){duration=await probeDuration(audio,processActivity(job,'ffprobe'));record(job,'media_probe_completed',{durationSeconds:duration,source:'converted-audio'});}
    record(job,'audio_conversion_completed',{audioBytes:audioStat.size});
-   if(job.externalConsent){
-    patch(job,{phase:'external-transcription',progress:15,message:'Probando proveedores de transcripción disponibles'});
+   {
+    patch(job,{phase:'external-transcription',progress:15,message:'Transcribiendo con proveedores externos disponibles'});
     record(job,'external_transcription_started');
     const external=await transcribeWithProviders({audioPath:audio,durationSeconds:duration,onAttempt:()=>record(job,'external_provider_attempt')});
     if(external?.text){
@@ -226,7 +226,7 @@ function createTranscriptionManager(options={}){
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
   if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,subtitleSourceUrl:typeof file.subtitleSourceUrl==='string'?file.subtitleSourceUrl:null,externalConsent:file.externalConsent===true,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,subtitleSourceUrl:typeof file.subtitleSourceUrl==='string'?file.subtitleSourceUrl:null,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
   job.tickRecorder=createTickRecorder(root,job);
   jobs.set(id,job);queue.push(job);
   record(job,'job_queued',{queuePosition:queue.length});
