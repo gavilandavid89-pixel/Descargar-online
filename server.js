@@ -2666,23 +2666,6 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
     throw new Error('Falló la ruta principal y su único respaldo. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
-const BROWSER_DIRECT_MEDIA_HOSTS = {
-    instagram: ['cdninstagram.com', 'fbcdn.net'],
-    facebook: ['fbcdn.net', 'fbsbx.com'],
-    x: ['twimg.com']
-};
-function isAllowedBrowserDirectUrl(value, platform) {
-    try {
-        const parsed = new URL(value);
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
-        const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-        const allowed = BROWSER_DIRECT_MEDIA_HOSTS[platform] || [];
-        return allowed.some(domain => hostname === domain || hostname.endsWith('.' + domain));
-    } catch {
-        return false;
-    }
-}
-
 // La entrega directa al navegador queda deshabilitada para que todas las
 // descargas pasen por inspección, límites y normalización del servidor.
 async function getBrowserDirectUrl() {
