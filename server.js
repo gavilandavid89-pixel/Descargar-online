@@ -1356,9 +1356,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         // Instagram can explicitly mark a post as unavailable to certain audiences.
         // This is an access restriction, not a transient extractor failure: do not
         // send the URL to third-party fallbacks or spend their full timeout budget.
-        const instagramAudienceRestricted = platform === 'instagram' &&
-            /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail);
-        if (instagramAudienceRestricted) {
+        const audienceRestricted =
+            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail)) ||
+            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(firstDetail));
+        if (audienceRestricted) {
             firstExtractError.code = 'AUDIENCE_RESTRICTED';
             console.warn('[provider fallback skipped]', JSON.stringify({
                 diagnosticId, provider: 'external', platform,
@@ -1718,15 +1719,18 @@ function classifyExtractionFailure(platform, detail) {
         };
     }
 
-    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication|this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text)) {
-        const audienceRestricted = /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text);
+    if (/sign in to confirm|not a bot|confirm you.?re not a bot|login required|requires? (?:you to )?log ?in|authentication required|age.?restricted|members.?only|join this channel|sensitive content|content warning|geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|restricted|restringid|restricci[oó]n|protegido|protected|requires? authentication|this content isn't available to everyone|can't be seen by certain audiences|not available to everyone|this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/.test(text)) {
+        const tiktokAudienceRestricted = platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/.test(text);
+        const audienceRestricted = tiktokAudienceRestricted || /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/.test(text);
         const ageRestricted = /age.?restricted/.test(text);
         const geoRestricted = /geo.?restricted|unavailable in your country|blocked in your country|region.?restricted/.test(text);
         return {
             code: audienceRestricted ? 'AUDIENCE_RESTRICTED' : ageRestricted ? 'AGE_RESTRICTED' : geoRestricted ? 'REGION_RESTRICTED' : 'ACCESS_RESTRICTED',
             availability: 'restricted',
             message: audienceRestricted
-                ? 'Instagram indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.'
+                ? (platform === 'tiktok'
+                    ? 'TikTok indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.'
+                    : 'Instagram indica que esta publicación está limitada a determinadas audiencias y no está disponible desde este enlace.')
                 : ageRestricted
                     ? 'La plataforma restringe este contenido por edad.'
                     : geoRestricted
@@ -2073,7 +2077,7 @@ async function getYouTubeCreatorPage(url, sort, cursor, limit) {
     };
 }
 
-async function getFlatCreatorPage(url, platform, cursor, limit) {
+async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
     const parsedCursor = /^\d+$/.test(String(cursor || '')) ? Number(cursor) : 1;
     const start = Number.isSafeInteger(parsedCursor) && parsedCursor > 0 ? parsedCursor : 1;
     const end = start + limit - 1;
@@ -2102,6 +2106,12 @@ async function getFlatCreatorPage(url, platform, cursor, limit) {
         }
     };
     addCandidate(url);
+    const internalChannelId = String(options.channelId || '');
+    if (platform === 'tiktok' && /^[A-Za-z0-9._-]{8,256}$/.test(internalChannelId)) {
+        // yt-dlp usa el sec_uid público del autor cuando el perfil @handle
+        // no permite resolver su identificador secundario.
+        addCandidate('tiktokuser:' + internalChannelId);
+    }
 
     try {
         const parsed = new URL(url);
@@ -2265,25 +2275,63 @@ app.post('/api/creator/feed', async (req, res) => {
                 const authorData = await getTikTokCreatorFromVideoUrl(url);
                 creatorUrl = authorData.creator.url;
                 await assertPublicHttpUrl(creatorUrl);
+                let discoveredCreator = authorData.creator || {};
                 try {
-                    data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit);
+                    data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit, {
+                        channelId: authorData.internal?.channelId
+                    });
                 } catch (feedError) {
-                    console.warn('[tiktok creator feed unavailable]', JSON.stringify({
-                        message: String(feedError?.message || feedError).slice(0, 250)
-                    }));
-                    data = {
-                        creator: authorData.creator,
-                        entries: [],
-                        nextCursor: null,
-                        hasMore: false,
-                        sort: 'recent',
-                        source: 'tiktok-video-author-metadata',
-                        supportedSorts: ['recent'],
-                        notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
-                    };
+                    let nativeAuthorData = null;
+                    let channelId = String(authorData.internal?.channelId || '');
+                    if (!channelId) {
+                        try {
+                            // oEmbed solo aporta el @handle. El metadata público del
+                            // vídeo puede aportar sec_uid para el extractor de perfil.
+                            nativeAuthorData = await getTikTokCreatorFromVideoUrl(url, { forceNative: true });
+                            channelId = String(nativeAuthorData.internal?.channelId || '');
+                            if (nativeAuthorData.creator) {
+                                discoveredCreator = {
+                                    ...discoveredCreator,
+                                    ...Object.fromEntries(Object.entries(nativeAuthorData.creator)
+                                        .filter(([, value]) => value !== null && value !== ''))
+                                };
+                            }
+                        } catch (metadataError) {
+                            console.info('[tiktok creator native feed metadata unavailable]', JSON.stringify({
+                                message: String(metadataError?.message || metadataError).slice(0, 180)
+                            }));
+                        }
+                    }
+                    if (channelId) {
+                        try {
+                            data = await getFlatCreatorPage(creatorUrl, 'tiktok', cursor, limit, { channelId });
+                            console.info('[tiktok creator feed source]', JSON.stringify({
+                                platform: 'tiktok', source: 'tiktokuser-sec-uid',
+                                entries: data.entries.length
+                            }));
+                        } catch (channelFeedError) {
+                            console.warn('[tiktok creator sec-uid feed unavailable]', JSON.stringify({
+                                message: String(channelFeedError?.message || channelFeedError).slice(0, 220)
+                            }));
+                        }
+                    }
+                    if (!data) {
+                        console.warn('[tiktok creator feed unavailable]', JSON.stringify({
+                            message: String(feedError?.message || feedError).slice(0, 250)
+                        }));
+                        data = {
+                            creator: discoveredCreator,
+                            entries: [],
+                            nextCursor: null,
+                            hasMore: false,
+                            sort: 'recent',
+                            source: 'tiktok-video-author-metadata',
+                            supportedSorts: ['recent'],
+                            notice: 'Se identificó el perfil desde el vídeo, pero TikTok no permitió cargar sus publicaciones en este momento.'
+                        };
+                    }
                 }
                 const feedCreator = data.creator || {};
-                const discoveredCreator = authorData.creator || {};
                 // oEmbed supplies identity but not audience statistics or biography.
                 // Do not let its null/empty fields erase richer feed metadata.
                 data.creator = {
