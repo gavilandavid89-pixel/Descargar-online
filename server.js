@@ -842,7 +842,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         : 8000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
-        ? Math.max(1000, Math.min(15000, requestedTimeout))
+        ? Math.max(1000, Math.min(120000, requestedTimeout))
         : (platform === 'youtube' ? youtubeTimeoutMs : 20000);
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
     const abortFromCaller = () => controller.abort(signal?.reason);
@@ -1340,8 +1340,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
-    // Un presupuesto total de 10 s para todos los intentos de yt-dlp en YouTube.
-    // El límite no afecta a GenDownload, a la API oficial ni a otras plataformas.
+    // Un presupuesto total de 120 s para la carrera de proveedores de YouTube.
+    // El límite solo afecta a la carrera de proveedores de YouTube; la API oficial sigue siendo independiente.
     let youtubeExtractorDeadline = null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
@@ -1360,7 +1360,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // entregue formatos normalizables; al ganar, se cancela el proceso perdedor.
     try {
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-            youtubeExtractorDeadline = Date.now() + 10000;
+            youtubeExtractorDeadline = Date.now() + 120000;
             const raceStartedAt = Date.now();
             let winner;
             try {
@@ -1370,7 +1370,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     run: async raceSignal => {
                         const result = await tryGenDownloadProvider('carrera paralela de YouTube', raceSignal, {
                             deferCache: true,
-                            timeoutMs: 15000
+                            timeoutMs: 120000
                         });
                         if (!result?.data || !Array.isArray(result.data.formats) || result.data.formats.length === 0) {
                             throw new Error('GenDownload no devolvió formatos válidos.');
@@ -1381,7 +1381,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 {
                     name: 'yt-dlp',
                     run: async raceSignal => {
-                        const timeoutMs = remainingExtractorTimeout(10000);
+                        const timeoutMs = remainingExtractorTimeout(120000);
                         console.info('[extractor attempt]', JSON.stringify({
                             diagnosticId, platform, extractor: 'yt-dlp', timeoutMs, mode: 'parallel-race'
                         }));
@@ -1403,7 +1403,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         return parsed;
                     }
                 }
-                ], signal, { timeoutMs: 15000 });
+                ], signal, { timeoutMs: 120000 });
             } catch (raceError) {
                 // Promise.any conserva los errores en el mismo orden de los proveedores.
                 // Propagamos el error real de yt-dlp para mantener el manejo de bot-challenge.
