@@ -3,6 +3,7 @@ const fs=require('fs'),path=require('path'),os=require('os'),crypto=require('cry
 const {spawn}=require('child_process');
 const {createTickRecorder,monitorChildProcess}=require('./ticks');
 const {tryExtractSubtitles}=require('./subtitles');
+const {transcribeWithProviders}=require('./providers');
 const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(250*1024*1024),10);
 const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
 const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
@@ -121,10 +122,6 @@ function createTranscriptionManager(options={}){
    }
 
    patch(job,{status:'processing',phase:'validating',progress:1,message:'Validando el archivo multimedia'});
-   record(job,'model_validation_started');
-   const modelStat=await fs.promises.stat(model);
-   if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
-   record(job,'model_validation_completed',{modelBytes:modelStat.size});
    record(job,'media_probe_started',{process:'ffprobe'});
    if(job.remoteStreamFactory)record(job,'remote_audio_stream_resolving_started');
    const remoteSource=job.remoteStreamFactory?await job.remoteStreamFactory(details=>record(job,'remote_audio_stream_retry',details)):null;
@@ -151,6 +148,26 @@ function createTranscriptionManager(options={}){
    const audioStat=await fs.promises.stat(audio);
    if(remoteSource){duration=await probeDuration(audio,processActivity(job,'ffprobe'));record(job,'media_probe_completed',{durationSeconds:duration,source:'converted-audio'});}
    record(job,'audio_conversion_completed',{audioBytes:audioStat.size});
+   if(job.externalConsent){
+    patch(job,{phase:'external-transcription',progress:15,message:'Probando proveedores de transcripción disponibles'});
+    record(job,'external_transcription_started');
+    const external=await transcribeWithProviders({audioPath:audio,durationSeconds:duration,onAttempt:()=>record(job,'external_provider_attempt')});
+    if(external?.text){
+     const transcript=path.join(job.directory,'transcript.txt');
+     await fs.promises.writeFile(transcript,external.text+'\n','utf8');
+     record(job,'external_transcription_completed',{transcriptCharacters:external.text.length});
+     await fs.promises.rm(audio,{force:true}).catch(()=>{});
+     if(job.inputPath)await fs.promises.rm(job.inputPath,{force:true}).catch(()=>{});
+     patch(job,{status:'completed',phase:'completed',progress:100,message:'Transcripción completada',currentProcess:null,transcriptPath:transcript});
+     record(job,'job_completed',{source:'external-provider'});
+     return;
+    }
+    record(job,'external_transcription_unavailable',{fallback:'local-whisper'});
+   }
+   record(job,'model_validation_started');
+   const modelStat=await fs.promises.stat(model);
+   if(!modelStat.isFile()||modelStat.size<1024*1024)throw new Error('El modelo de Whisper no está instalado o está incompleto.');
+   record(job,'model_validation_completed',{modelBytes:modelStat.size});
    patch(job,{phase:'transcribing',progress:15,message:'Transcribiendo el contenido'});
    const outputBase=path.join(job.directory,'transcript');
    const whisperStartedAt=process.hrtime.bigint();
@@ -209,7 +226,7 @@ function createTranscriptionManager(options={}){
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
   if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
-  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,subtitleSourceUrl:typeof file.subtitleSourceUrl==='string'?file.subtitleSourceUrl:null,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
+  const now=Date.now(),job={id,directory,inputPath,remoteStreamFactory:hasRemoteStream?file.openStream:null,subtitleSourceUrl:typeof file.subtitleSourceUrl==='string'?file.subtitleSourceUrl:null,externalConsent:file.externalConsent===true,sourceDurationSeconds:hasRemoteStream?Number(file.durationSeconds||0):0,transcriptPath:'',filename:path.basename(file.originalname||'audio').slice(0,120),status:'queued',phase:'queued',progress:0,message:'En cola de procesamiento',createdAt:now,updatedAt:now,tickCount:0,lastTickAt:null,lastActivityAt:null,lastActivityType:null,currentProcess:null};
   job.tickRecorder=createTickRecorder(root,job);
   jobs.set(id,job);queue.push(job);
   record(job,'job_queued',{queuePosition:queue.length});
