@@ -53,16 +53,18 @@ jobs:
         env:
           TIKTOK_TRANSCRIPT_PYTHON: /tmp/tiktok-creator-venv/bin/python
 
-      - name: Resolve the creator from the supplied public TikTok short link
+      - name: Resolve the creator from both supplied public TikTok short links
         env:
-          TIKTOK_TEST_VIDEO_URLS: https://vt.tiktok.com/ZSG8e9ovP/\nhttps://vt.tiktok.com/ZSG1kJyxA/
+          TIKTOK_TEST_VIDEO_URLS: |
+            https://vt.tiktok.com/ZSG8e9ovP/
+            https://vt.tiktok.com/ZSG1kJyxA/
         run: |
           node <<'NODE'
           const assert = require('node:assert/strict');
           const { getTikTokCreatorFromVideoUrl } = require('./transcription/tiktok_creator');
 
           (async () => {
-            const urls = process.env.TIKTOK_TEST_VIDEO_URLS.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean);
+            const urls = process.env.TIKTOK_TEST_VIDEO_URLS.split('\n').map(value => value.trim()).filter(Boolean);
             const failures = [];
             for (const url of urls) {
               try {
@@ -72,7 +74,9 @@ jobs:
                   timeoutMs: 25000
                 });
                 assert.equal(result.creator.platform, 'tiktok');
-                assert.match(result.creator.url, /^https:\\/\\/www\\.tiktok\\.com\\/@[A-Za-z0-9._-]+$/);
+                const profileUrl = new URL(result.creator.url);
+                assert.equal(profileUrl.hostname, 'www.tiktok.com');
+                assert.match(profileUrl.pathname, /^\\/@[A-Za-z0-9._-]+$/);
                 assert.ok(result.creator.title);
                 console.log('TikTok author resolved:', result.creator.title, result.creator.url);
               } catch (error) {
