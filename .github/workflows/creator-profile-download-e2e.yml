@@ -1,0 +1,105 @@
+name: TikTok creator profile download quality E2E
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server.js'
+      - 'public/index.html'
+      - 'public/creator-feed.js'
+      - 'transcription/tiktok_creator.js'
+      - 'test/creator-profile-download-e2e.js'
+      - '.github/workflows/creator-profile-download-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  creator-profile-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+      PORT: '3000'
+      YTDLP_BINARY: yt-dlp
+      MAX_ACTIVE_DOWNLOADS: '1'
+      TIKTOK_PROFILE_TEST_URLS: |
+        https://vt.tiktok.com/ZSsob5rcc/
+        https://vt.tiktok.com/ZSGFawrxh/
+        https://vt.tiktok.com/ZSG1PUVh5/
+        https://vt.tiktok.com/ZSG8e9ovP/
+        https://vt.tiktok.com/ZSG1kJyxA/
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Install application and TikTok metadata dependencies
+        run: |
+          npm install --no-audit --no-fund
+          python -m pip install --upgrade yt-dlp
+          python -m venv /tmp/tiktok-creator-venv
+          /tmp/tiktok-creator-venv/bin/pip install --no-cache-dir \
+            https://github.com/smnmxn/tiktok-transcript/archive/95e3985ee4ed08478af3de24fcf22f0c4aef7572.zip
+
+      - name: Run unit and syntax tests
+        run: |
+          node --check server.js
+          node --check public/creator-feed.js
+          node --check test/creator-profile-download-e2e.js
+          npm test
+
+      - name: Start the PR version of the downloader
+        run: |
+          nohup env \
+            YTDLP_BINARY=yt-dlp \
+            TIKTOK_TRANSCRIPT_PYTHON=/tmp/tiktok-creator-venv/bin/python \
+            MAX_ACTIVE_DOWNLOADS=1 \
+            PORT=3000 \
+            npm start > /tmp/creator-profile-server.log 2>&1 &
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
+              echo "Downloader is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/creator-profile-server.log
+          echo "Downloader did not become healthy"
+          exit 1
+
+      - name: Test creator profiles, download the five supplied videos and inspect media
+        run: node test/creator-profile-download-e2e.js
+
+      - name: Upload videos and FFprobe reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiktok-creator-profile-quality
+          path: |
+            artifacts/creator-profile-downloads/
+            /tmp/creator-profile-server.log
+          if-no-files-found: warn
+          retention-days: 7
