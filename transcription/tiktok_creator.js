@@ -87,9 +87,17 @@ function runMetadataExtractor(sourceUrl, outputPath, options = {}) {
             if (error) reject(error);
             else resolve();
         };
-        child.stderr.on('data', () => {});
+        let stderr = '';
+        child.stderr.on('data', chunk => {
+            if (stderr.length < 512) stderr += chunk.toString().slice(0, 512 - stderr.length);
+        });
         child.once('error', () => finish(new Error('TikTok metadata process unavailable')));
-        child.once('close', code => code === 0 ? finish() : finish(new Error('TikTok metadata extraction failed')));
+        child.once('close', code => {
+            if (code === 0) return finish();
+            // tiktok_native.py emits only the exception class, never response bodies or signed URLs.
+            const reason = stderr.trim().split(/\\r?\\n/)[0].replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80);
+            finish(new Error(reason ? 'TikTok metadata extraction failed (' + reason + ')' : 'TikTok metadata extraction failed (exit ' + code + ')'));
+        });
         const timer = setTimeout(() => {
             child.kill('SIGTERM');
             finish(new Error('TikTok metadata extraction timed out'));
