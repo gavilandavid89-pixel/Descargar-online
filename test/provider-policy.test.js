@@ -90,6 +90,22 @@ test('la interfaz muestra atributos técnicos por separado y no calcula una cali
 });
 
 
+test('TikTok creator feeds retry the public profile through the native sec_uid identifier', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /getTikTokCreatorFromVideoUrl\(url, \{ forceNative: true \}\)/);
+    assert.match(source, /addCandidate\('tiktokuser:' \+ internalChannelId\)/);
+    assert.match(source, /channelId: authorData\.internal\?\.channelId/);
+    assert.match(source, /nativeAuthorData\.internal\?\.channelId/);
+});
+
+test('TikTok audience-gated posts stop before external fallback and get a restricted classification', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /platform === 'tiktok'.*not be comfortable for some audiences/s);
+    assert.match(source, /tiktokAudienceRestricted/);
+    assert.match(source, /code: 'AUDIENCE_RESTRICTED'/);
+    assert.match(source, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
+});
+
 test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push\('🔇'\)/);
