@@ -2105,13 +2105,13 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
             candidates.push({ url: sourceUrl, api: extractorApi });
         }
     };
-    addCandidate(url);
     const internalChannelId = String(options.channelId || '');
     if (platform === 'tiktok' && /^[A-Za-z0-9._-]{8,256}$/.test(internalChannelId)) {
-        // yt-dlp usa el sec_uid público del autor cuando el perfil @handle
-        // no permite resolver su identificador secundario.
+        // Probar primero el identificador secundario público; si no funciona,
+        // conservar las variantes normales del perfil como respaldo.
         addCandidate('tiktokuser:' + internalChannelId);
     }
+    addCandidate(url);
 
     try {
         const parsed = new URL(url);
