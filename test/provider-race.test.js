@@ -73,3 +73,18 @@ test('raceProviders rejects invalid provider definitions before starting work', 
     await assert.rejects(raceProviders([{ name: 'missing-run' }, { name: 'valid', run: async () => true }]), TypeError);
     await assert.rejects(raceProviders([{ name: 'one', run: async () => true }, { name: 'two', run: async () => true }], undefined, { timeoutMs: 50 }), RangeError);
 });
+
+test('raceProviders publishes live heartbeat ticks and provider states', async () => {
+    const snapshots = [];
+    const winner = await raceProviders([
+        { name: 'fast', run: async () => ({ formats: ['720p'] }) },
+        { name: 'slow', run: signal => new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+        }) }
+    ], undefined, { onTick: snapshot => snapshots.push(snapshot) });
+    assert.equal(winner.provider, 'fast');
+    assert.ok(snapshots.length >= 2);
+    assert.ok(snapshots.some(snapshot => snapshot.fast?.state === 'processing'));
+    assert.ok(snapshots.some(snapshot => snapshot.fast?.state === 'success'));
+    assert.ok(snapshots.some(snapshot => snapshot.slow?.state === 'processing'));
+});
