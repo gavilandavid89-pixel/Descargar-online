@@ -150,6 +150,21 @@ test('TikTok short links retry oEmbed with the resolved canonical video URL', as
     assert.equal(result.creator.url, 'https://www.tiktok.com/@resolved_creator');
 });
 
+test('native TikTok metadata keeps sec_uid internal for the profile-feed fallback', async () => {
+    const raw = metadata();
+    raw.author.sec_uid = 'MS4wLjABAAAA_test_sec_uid_123456';
+    const result = await getTikTokCreatorFromVideoUrl('https://vt.tiktok.com/ZSGFawrxh/', {
+        forceNative: true,
+        fetch: async () => { throw new Error('forceNative must not call oEmbed'); },
+        resolveVideoUrl: async () => 'https://www.tiktok.com/@creator/video/123456789',
+        runExtractor: async (_url, outputPath) => fs.writeFile(outputPath, JSON.stringify(raw))
+    });
+    assert.equal(result.creator.id, 'creator');
+    assert.equal(result.internal.channelId, raw.author.sec_uid);
+    assert.equal(result.creator.channelId, undefined);
+    assert.equal(result.creator.sec_uid, undefined);
+});
+
 test('creator page is enriched with author profile and audience statistics', async () => {
     const result = await enrichTikTokCreatorPage(page(), {
         resolveVideoUrl: async url => url,
