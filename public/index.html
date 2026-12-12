@@ -491,7 +491,7 @@
             if (infoAbortController) infoAbortController.abort();
             const controller = new AbortController();
             infoAbortController = controller;
-            const timeout = setTimeout(() => controller.abort(), 55000);
+            const timeout = setTimeout(() => controller.abort(), 150000);
             const submitButton = document.getElementById('btnSubmit');
             const submitLabel = submitButton.querySelector('span');
             const originalLabel = submitLabel.textContent;
