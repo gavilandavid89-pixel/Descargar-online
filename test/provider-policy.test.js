@@ -311,6 +311,8 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     assert.match(ui, /updateYoutubeFormatsStatus\(formatsStartedAt\)/);
     assert.match(ui, /120 - elapsed/);
     assert.match(ui, /formatsController\.signal/);
+    assert.match(ui, /formatsTimeout = setTimeout\(\(\) => formatsController\.abort\(\), 130000\)/);
+    assert.match(ui, /El límite de 120 segundos terminó/);
     assert.match(ui, /No se encontraron enlaces de descarga dentro de los 120 segundos/);
     assert.match(ui, /Buscando enlaces con GenDownload y yt-dlp en paralelo/);
     assert.match(ui, /formatsData\.failureCode === 'PROVIDER_RACE_TIMEOUT'/);
