@@ -55,22 +55,32 @@ jobs:
 
       - name: Resolve the creator from the supplied public TikTok short link
         env:
-          TIKTOK_TEST_VIDEO_URL: https://vt.tiktok.com/ZSG1kJyxA/
+          TIKTOK_TEST_VIDEO_URLS: https://vt.tiktok.com/ZSG8e9ovP/\nhttps://vt.tiktok.com/ZSG1kJyxA/
         run: |
           node <<'NODE'
           const assert = require('node:assert/strict');
           const { getTikTokCreatorFromVideoUrl } = require('./transcription/tiktok_creator');
 
           (async () => {
-            const result = await getTikTokCreatorFromVideoUrl(process.env.TIKTOK_TEST_VIDEO_URL, {
-              oembedTimeoutMs: 10000,
-              resolveTimeoutMs: 10000,
-              timeoutMs: 10000
-            });
-            assert.equal(result.creator.platform, 'tiktok');
-            assert.match(result.creator.url, /^https:\/\/www\.tiktok\.com\/@[A-Za-z0-9._-]+$/);
-            assert.ok(result.creator.title);
-            console.log('TikTok author resolved:', result.creator.title, result.creator.url);
+            const urls = process.env.TIKTOK_TEST_VIDEO_URLS.split(/\\r?\\n/).map(value => value.trim()).filter(Boolean);
+            const failures = [];
+            for (const url of urls) {
+              try {
+                const result = await getTikTokCreatorFromVideoUrl(url, {
+                  oembedTimeoutMs: 10000,
+                  resolveTimeoutMs: 10000,
+                  timeoutMs: 25000
+                });
+                assert.equal(result.creator.platform, 'tiktok');
+                assert.match(result.creator.url, /^https:\\/\\/www\\.tiktok\\.com\\/@[A-Za-z0-9._-]+$/);
+                assert.ok(result.creator.title);
+                console.log('TikTok author resolved:', result.creator.title, result.creator.url);
+              } catch (error) {
+                failures.push({ url, error: error.message });
+                console.error('TikTok creator lookup failed for', url, ':', error.message);
+              }
+            }
+            assert.equal(failures.length, 0, 'One or more TikTok creator lookups failed');
           })().catch(error => {
             console.error('TikTok creator E2E failed:', error.message);
             process.exitCode = 1;
