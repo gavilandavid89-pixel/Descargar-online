@@ -1,0 +1,32 @@
+name: GenDownload normalization validation
+
+on:
+  push:
+    branches:
+      - experiment/gendownload-normalization
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Run complete test suite
+        run: npm test
+      - name: Test instrumented yt-dlp helper
+        run: python3 -m unittest test_ytdlp_instrumented.py
+      - name: Validate shell scripts
+        run: sh -n update-ytdlp.sh
