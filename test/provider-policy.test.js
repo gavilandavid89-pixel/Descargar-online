@@ -65,7 +65,7 @@ test('la descarga compara la altura real de FFprobe con la altura de la pista se
     assert.ok(validation >= 0, 'la altura se verifica con FFprobe');
     assert.ok(headers > validation, 'las cabeceras se publican después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
-    assert.match(source, /PROVIDER_QUALITY_MISMATCH/);
+    assert.match(source, /require\('\.\/media-quality'\)/);
 });
 
 test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
