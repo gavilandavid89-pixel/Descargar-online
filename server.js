@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
-const { assertDeliveredVideoHeight } = require('./media-quality');
+const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
@@ -4101,19 +4101,7 @@ app.post('/api/download-best', async (req, res) => {
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
         const qualityVerification = selected.qualityUnverified === true
-            ? (() => {
-                const actualWidth = Number(finalProbe.width || 0);
-                const actualHeight = Number(finalProbe.height || 0);
-                if (!Number.isInteger(actualWidth) || actualWidth < 1 || actualWidth > 7680 ||
-                    !Number.isInteger(actualHeight) || actualHeight < 1 || actualHeight > 4320) {
-                    throw new Error('El formato no informó su resolución y el archivo descargado no permitió verificar dimensiones válidas.');
-                }
-                return {
-                    expectedHeight: null, actualHeight, actualWidth,
-                    qualityHeight: Math.min(actualWidth, actualHeight),
-                    verified: true, verificationMode: 'detected-after-download'
-                };
-            })()
+            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width)
             : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
