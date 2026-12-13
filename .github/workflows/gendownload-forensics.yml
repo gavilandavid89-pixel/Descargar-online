@@ -1,0 +1,33 @@
+name: GenDownload raw API forensic inventory
+
+on:
+  push:
+    branches:
+      - experiment/gendownload-forensics
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect complete GenDownload responses without changing the parser
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate forensic probe syntax
+        run: node --check test/gendownload-forensics.js
+      - name: Query GenDownload directly and inventory every returned field
+        run: node test/gendownload-forensics.js
+      - name: Upload sanitized raw response inventory and stream headers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gendownload-raw-forensics
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
