@@ -3079,8 +3079,8 @@ app.post('/api/formats', async (req, res) => {
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            // No anunciar como descargable una pista de vídeo sin audio si el extractor
-            // tampoco ofrece una pista de audio separada para combinarla.
+            // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
+            // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(isAdvertisableVideoFormat).map(format => toPublicFormat(format, data.duration, url)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url))
         };
@@ -3124,10 +3124,11 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     if (formatId && selected.hasAudio === true) {
         // Usar el ID exacto: el selector no debe cambiar a otra resolución.
         selectors.push(formatId);
-    } else if (formatId && selected.hasAudio === false) {
-        // El proveedor confirmó que esta pista no tiene audio: combinar audio
-        // aparte manteniendo la altura solicitada.
+    } else if (formatId && selected.hasAudio === false && selected.canCombineAudio === true) {
+        // Solo combinar cuando el extractor confirma que existe una pista de audio.
         selectors.push(formatId + '+bestaudio/best[height=' + height + ']');
+    } else if (formatId && selected.hasAudio === false) {
+        // Vídeo genuinamente silencioso: descargar la pista exacta sin añadir audio.
     } else if (formatId) {
         // Si el proveedor no informa si hay audio, no asumir que falta ni
         // sustituir la pista. Descargar exactamente el formato elegido.
@@ -4020,17 +4021,22 @@ app.post('/api/download-best', async (req, res) => {
             }
         } else {
             const audioFile = inspected.find(f => f.audio && !f.video);
-            if (!audioFile) throw new Error('Se detectó vídeo, pero no se encontró una pista de audio para combinar.');
-            // Solo cambia el contenedor a Matroska para alojar ambas pistas;
-            // -c copy evita cualquier recodificación de audio o vídeo.
-            finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId);
-            finalProbe = await probeMedia(finalPath);
-            agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
+            if (!audioFile) {
+                // Una fuente sin audio es válida: conservar y entregar el vídeo original.
+                finalPath = videoFile.path;
+                finalProbe = videoFile;
+                agentDecision = 'video_sin_audio_passthrough_sin_conversion';
+            } else {
+                // Solo cambia el contenedor para alojar ambas pistas; -c copy evita
+                // cualquier recodificación de audio o vídeo.
+                finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId);
+                finalProbe = await probeMedia(finalPath);
+                agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
+            }
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
         if (!finalProbe?.video) throw new Error('El archivo final no contiene vídeo.');
-        if (!finalProbe?.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
         // La altura anunciada por el proveedor no basta: FFprobe debe confirmar
         // que el archivo recibido conserva exactamente la calidad seleccionada.
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
