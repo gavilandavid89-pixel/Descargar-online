@@ -59,21 +59,21 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
 
 test('la prueba de capacidad de Render aísla tres descargas simultáneas de 1080p', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
-    assert.match(workflow, /simultaneousDownloadRequests:\\s*3/);
-    assert.match(workflow, /configuredMaxActiveDownloads:\\s*2/);
-    assert.match(workflow, /consumeDownload\\('audio'/);
-    assert.match(workflow, /consumeDownload\\(\s*'video-/);
-    assert.match(workflow, /x-actual-height/);
-    assert.match(workflow, /execFileSync\\('ffprobe'/);
-    assert.match(workflow, /FFprobe found/);
-    assert.match(workflow, /1080p exacto/);
-    assert.match(workflow, /workflow_dispatch:/);
-    assert.match(workflow, /descargar-online-instagram-test\.onrender\.com/);
+    assert.ok(workflow.includes('simultaneousDownloadRequests: 3'));
+    assert.ok(workflow.includes('configuredMaxActiveDownloads: 2'));
+    assert.ok(workflow.includes("consumeDownload('audio'"));
+    assert.match(workflow, /consumeDownload\(\s*'video-/);
+    assert.ok(workflow.includes('x-actual-height'));
+    assert.match(workflow, /execFileSync\('ffprobe'/);
+    assert.ok(workflow.includes('FFprobe found'));
+    assert.ok(workflow.includes('1080p exacto'));
+    assert.ok(workflow.includes('workflow_dispatch:'));
+    assert.ok(workflow.includes('descargar-online-instagram-test.onrender.com'));
     assert.doesNotMatch(workflow, /descargar-online\.onrender\.com/);
     assert.doesNotMatch(workflow, /transcribeFromSource|api\/transcription|transcriptionResults/);
-    assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
+    assert.ok(workflow.includes('EXPECTED_COMMIT: ' + '$' + '{{ github.sha }}'));
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
+    assert.ok(server.includes('commit: process.env.RENDER_GIT_COMMIT || null'));
 });
 
 test('el script Node de la prueba de capacidad compila antes de llegar a producción', () => {
