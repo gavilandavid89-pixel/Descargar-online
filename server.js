@@ -1510,6 +1510,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             formats: validFormats.length,
                             mode: 'parallel-race'
                         }));
+                        if (ytDlpRuntime.activeWait) {
+                            closeYtDlpWait('wait_ended_with_process_success', { processState: 'completed' });
+                        }
                         ytDlpRuntime.state = 'completed';
                         ytDlpRuntime.phase = 'finished';
                         publishYtDlpRuntime(true);
