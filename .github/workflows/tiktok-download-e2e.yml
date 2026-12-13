@@ -10,14 +10,6 @@ on:
       - test/e2e-platform-download.js
       - test/format-dedup.test.js
       - public/index.html
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/tiktok-download-e2e.yml
-      - test/e2e-platform-download.js
-      - test/format-dedup.test.js
-      - public/index.html
 
 permissions:
   contents: read
@@ -31,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
+      DOWNLOADER_BASE_URL: https://descargar-online-instagram-test.onrender.com
       TEST_TIKTOK_URL: https://vt.tiktok.com/ZSG1kJyxA/
     steps:
       - name: Checkout
