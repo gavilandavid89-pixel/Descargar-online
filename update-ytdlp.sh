@@ -4,21 +4,59 @@ set -eu
 YTDLP_PATH="/usr/local/bin/yt-dlp"
 LATEST_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
 TMP_PATH="${YTDLP_PATH}.tmp"
+PYTHON_VENV="/opt/yt-dlp-venv"
+TMP_VENV="${PYTHON_VENV}.next"
+BACKUP_VENV="${PYTHON_VENV}.previous"
 
-echo "[yt-dlp] Actualizando a la versión más reciente..."
+echo "[yt-dlp] Comprobando la versión más reciente..."
 if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
   chmod 755 "$TMP_PATH"
-  if "$TMP_PATH" --version >/dev/null 2>&1; then
-    mv -f "$TMP_PATH" "$YTDLP_PATH"
-    echo "[yt-dlp] Versión activa: $($YTDLP_PATH --version)"
-  else
+  if ! "$TMP_PATH" --version >/dev/null 2>&1; then
     rm -f "$TMP_PATH"
     echo "[yt-dlp] El archivo descargado no es válido; se conserva la versión anterior." >&2
+    exit 0
+  fi
+
+  NEW_VERSION="$("$TMP_PATH" --version)"
+  PYTHON_VERSION=""
+  if [ -x "$PYTHON_VENV/bin/python" ]; then
+    PYTHON_VERSION="$("$PYTHON_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)' 2>/dev/null || true)"
+  fi
+
+  if [ "$NEW_VERSION" != "$PYTHON_VERSION" ]; then
+    echo "[yt-dlp] Sincronizando el runtime instrumentado: $NEW_VERSION"
+    rm -rf "$TMP_VENV" "$BACKUP_VENV"
+    if python3 -m venv "$TMP_VENV" \
+      && "$TMP_VENV/bin/pip" install --no-cache-dir "yt-dlp[default]==$NEW_VERSION" \
+      && [ "$("$TMP_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$NEW_VERSION" ] \
+      && "$TMP_VENV/bin/python" /app/yt_dlp_instrumented.py --version >/dev/null; then
+      if [ -d "$PYTHON_VENV" ]; then mv "$PYTHON_VENV" "$BACKUP_VENV"; fi
+      if mv "$TMP_VENV" "$PYTHON_VENV"; then
+        rm -rf "$BACKUP_VENV"
+      else
+        [ ! -d "$BACKUP_VENV" ] || mv "$BACKUP_VENV" "$PYTHON_VENV"
+        rm -f "$TMP_PATH"
+        echo "[yt-dlp] No se pudo activar el runtime nuevo; se conserva la versión anterior." >&2
+        exit 0
+      fi
+    else
+      rm -rf "$TMP_VENV"
+      rm -f "$TMP_PATH"
+      echo "[yt-dlp] No se pudo sincronizar el runtime instrumentado; se conserva la versión anterior." >&2
+      exit 0
+    fi
+  fi
+
+  if mv -f "$TMP_PATH" "$YTDLP_PATH"; then
+    echo "[yt-dlp] Versión activa: $("$YTDLP_PATH" --version)"
+  else
+    echo "[yt-dlp] No se pudo activar la descarga; se conserva el ejecutable anterior." >&2
+    exit 0
   fi
 else
   rm -f "$TMP_PATH"
   if [ -x "$YTDLP_PATH" ]; then
-    echo "[yt-dlp] No se pudo actualizar; se conserva la versión instalada: $($YTDLP_PATH --version)" >&2
+    echo "[yt-dlp] No se pudo actualizar; se conserva la versión instalada: $("$YTDLP_PATH" --version)" >&2
   else
     echo "[yt-dlp] No hay ejecutable disponible y la actualización falló." >&2
     exit 1
