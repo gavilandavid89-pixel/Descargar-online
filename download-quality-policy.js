@@ -8,7 +8,7 @@ function isAdvertisableVideoFormat(format) {
     const formatId = String(format.formatId || '');
     return Number.isInteger(height) && height > 0 && height <= 4320 &&
         formatId.length > 0 &&
-        (format.hasAudio === true || format.canCombineAudio === true);
+        !(format.hasAudio === false && format.canCombineAudio !== true);
 }
 
 function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = '', platform = '') {
