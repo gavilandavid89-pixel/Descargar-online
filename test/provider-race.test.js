@@ -125,3 +125,29 @@ test('raceProviders exposes safe error codes, never provider exception messages'
     assert.equal(serialized.includes('token=abc'), false);
     assert.equal(snapshots.at(-1).one.errorCode, 'E_PRIVATE');
 });
+
+test('raceProviders can retain a metadata provider briefly after GenDownload wins', async () => {
+    const winner = await raceProviders([
+        { name: 'gendownload', run: async () => ({ formats: ['1080p'] }) },
+        { name: 'yt-dlp', run: async signal => {
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(resolve, 15);
+                signal.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('cancelled')); }, { once: true });
+            });
+            return { formats: ['720p', '1080p'] };
+        } }
+    ], undefined, { retainProviders: ['yt-dlp'], retainTimeoutMs: 1000 });
+    assert.equal(winner.provider, 'gendownload');
+    assert.equal(winner.value.formats[0], '1080p');
+    assert.equal(winner.retainedResults[0].provider, 'yt-dlp');
+    assert.deepEqual(winner.retainedResults[0].value.formats, ['720p', '1080p']);
+});
+test('raceProviders still cancels unretained providers after the winner', async () => {
+    let cancelled = false;
+    const winner = await raceProviders([
+        { name: 'gendownload', run: async () => ({ ok: true }) },
+        { name: 'unused', run: signal => new Promise((resolve, reject) => signal.addEventListener('abort', () => { cancelled = true; reject(new Error('cancelled')); }, { once: true })) }
+    ], undefined, { retainProviders: ['yt-dlp'], retainTimeoutMs: 1000 });
+    assert.equal(winner.provider, 'gendownload');
+    assert.equal(cancelled, true);
+});
