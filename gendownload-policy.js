@@ -38,4 +38,31 @@ function isAllowedGenDownloadStreamUrl(value) {
     }
 }
 
-module.exports = { isAllowedGenDownloadMediaHost, isAllowedGenDownloadStreamUrl };
+
+function describeProviderPayloadShape(value, path = '
+, output = [], limit = 1200) {
+    if (output.length >= limit) return output;
+    const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+    if (Array.isArray(value)) {
+        output.push({ path, type, length: value.length });
+        for (let index = 0; index < value.length && output.length < limit; index++) {
+            describeProviderPayloadShape(value[index], path + '[' + index + ']', output, limit);
+        }
+    } else if (value && typeof value === 'object') {
+        const keys = Object.keys(value);
+        output.push({ path, type: 'object', keys });
+        for (const key of keys) {
+            if (output.length >= limit) break;
+            describeProviderPayloadShape(value[key], path + '.' + key, output, limit);
+        }
+    } else {
+        output.push({ path, type });
+    }
+    return output;
+}
+
+module.exports = {
+    isAllowedGenDownloadMediaHost,
+    isAllowedGenDownloadStreamUrl,
+    describeProviderPayloadShape
+};
