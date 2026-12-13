@@ -45,7 +45,8 @@ def install_network_instrumentation(request_handler_cls, emit):
             finally:
                 if meta:
                     meta["reading"] = False
-            if meta and not result and not meta.get("body_terminal"):
+            requested_size = args[0] if args else kwargs.get("amt")
+            if meta and result == b"" and requested_size != 0 and not meta.get("body_terminal"):
                 meta["body_terminal"] = True
                 emit({
                     "event": "http_response_body_completed",
