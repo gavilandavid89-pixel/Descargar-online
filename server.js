@@ -3779,7 +3779,8 @@ app.post('/api/download-audio', async (req, res) => {
         const message = publicError.error;
         console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:publicError.failureCode,elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
         updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
-        if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
+        if(!clientDisconnected && !res.destroyed && !res.headersSent) res.status(502).json({error:message});
+        else if(!res.destroyed && !res.writableEnded) res.destroy(error);
     } finally {
         if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
         if(slot) slot.release();
@@ -3828,6 +3829,10 @@ app.post('/api/download-best', async (req, res) => {
         slot = await acquireDownloadSlot(downloadAbortController.signal);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
+        if (clientDisconnected || res.destroyed) {
+            updateDownloadJob(jobId, { status: 'cancelled', phase: 'cancelled', message: 'La descarga se canceló antes de obtener un cupo.' });
+            return;
+        }
         console.error('[download preparation failed]', JSON.stringify({ jobId, code: error?.code, message: detail.slice(0, 1000) }));
         const safeMessage = /busy|limit|queue/i.test(detail)
             ? 'Hay muchas descargas en curso. Espera un momento y vuelve a intentarlo.'
