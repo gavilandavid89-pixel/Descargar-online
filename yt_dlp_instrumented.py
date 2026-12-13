@@ -134,6 +134,13 @@ def install_network_instrumentation(request_handler_cls, emit, max_inflight=8):
         method = str(getattr(request, "method", "GET") or "GET").upper()[:12]
         handler_name = str(getattr(handler, "RH_NAME", type(handler).__name__))[:48]
 
+        emit({
+            "event": "http_request_started",
+            "request_id": request_id,
+            "host": host,
+            "method": method,
+            "handler": handler_name,
+        })
         if not semaphore.acquire(timeout=10):
             emit({
                 "event": "http_request_failed",
@@ -145,13 +152,6 @@ def install_network_instrumentation(request_handler_cls, emit, max_inflight=8):
                 "error_type": "NetworkConcurrencyLimit",
             })
             raise TimeoutError("yt-dlp network concurrency limit reached")
-        emit({
-            "event": "http_request_started",
-            "request_id": request_id,
-            "host": host,
-            "method": method,
-            "handler": handler_name,
-        })
         try:
             response = original_send(handler, request)
         except Exception as error:
@@ -176,6 +176,10 @@ def install_network_instrumentation(request_handler_cls, emit, max_inflight=8):
             }
             patch_response_class(type(response))
         except Exception:
+            try:
+                response.close()
+            except Exception:
+                pass
             semaphore.release()
 
         emit({

@@ -145,8 +145,6 @@ class InstrumentationTests(unittest.TestCase):
         self.assertNotIn("private transport detail", repr(events))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
     def test_http_request_slots_are_released_when_response_closes(self):
@@ -166,3 +164,7 @@ if __name__ == "__main__":
         worker.join(timeout=1)
         self.assertEqual(len(second), 1)
         second[0].close()
+
+
+if __name__ == "__main__":
+    unittest.main()
