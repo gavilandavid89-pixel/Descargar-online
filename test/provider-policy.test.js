@@ -57,23 +57,20 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
-test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones concurrentes', () => {
+test('la prueba de capacidad de Render aísla tres descargas simultáneas de 1080p', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
-    assert.match(workflow, /transcribeFromSource/);
-    assert.match(workflow, /\/api\/transcription\/jobs\/from-source/);
-    assert.match(workflow, /transcriptionJobs:\s*2/);
-    assert.match(workflow, /expectedActiveTranscriptions:\s*1/);
-    assert.match(workflow, /expectedQueuedTranscriptions:\s*1/);
-    assert.match(workflow, /queuedTranscriptions !== 1/);
-    assert.match(workflow, /activeTranscriptions !== 1/);
-    assert.match(workflow, /expectedActiveDownloads:\s*2/);
+    assert.match(workflow, /simultaneousDownloadRequests:\\s*3/);
+    assert.match(workflow, /configuredMaxActiveDownloads:\\s*2/);
+    assert.match(workflow, /consumeDownload\\('audio'/);
+    assert.match(workflow, /consumeDownload\\(\s*'video-/);
     assert.match(workflow, /x-actual-height/);
-    assert.match(workflow, /execFileSync\('ffprobe'/);
+    assert.match(workflow, /execFileSync\\('ffprobe'/);
     assert.match(workflow, /FFprobe found/);
-    assert.match(workflow, /1600p exacto|1080p exacto/);
+    assert.match(workflow, /1080p exacto/);
     assert.match(workflow, /workflow_dispatch:/);
     assert.match(workflow, /descargar-online-instagram-test\.onrender\.com/);
     assert.doesNotMatch(workflow, /descargar-online\.onrender\.com/);
+    assert.doesNotMatch(workflow, /transcribeFromSource|api\/transcription|transcriptionResults/);
     assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
