@@ -178,6 +178,32 @@ async function assertPublicHttpUrl(value) {
     return parsed;
 }
 
+async function fetchValidatedPublicUrl(value, options = {}) {
+    let current = value;
+    const maxRedirects = Number.isInteger(options.maxRedirects) ? Math.max(0, Math.min(5, options.maxRedirects)) : 4;
+    for (let redirects = 0; redirects <= maxRedirects; redirects++) {
+        const parsed = await assertPublicHttpUrl(current);
+        if (typeof options.validateUrl === 'function' && !options.validateUrl(parsed)) {
+            throw new Error('El destino de la redirección no pertenece a un dominio permitido.');
+        }
+        const response = await fetch(current, {
+            method: options.method || 'GET',
+            signal: options.signal,
+            headers: options.headers || {},
+            redirect: 'manual'
+        });
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+            const location = response.headers.get('location');
+            await response.body?.cancel().catch(() => {});
+            if (!location || redirects === maxRedirects) throw new Error('El enlace tiene demasiadas redirecciones.');
+            current = new URL(location, current).toString();
+            continue;
+        }
+        return response;
+    }
+    throw new Error('No se pudo resolver la cadena de redirecciones.');
+}
+
 async function fetchPublicImage(url, method = 'HEAD', signal = undefined) {
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
@@ -345,16 +371,15 @@ async function getTikTokWebInfo(url, parentSignal) {
     if (!isTikTokHost(parsedInput.hostname)) throw new Error('La URL no pertenece a TikTok.');
     const timeout = createTimeoutSignal(parentSignal, 20000);
     try {
-        const response = await fetch(url, {
-            redirect: 'follow',
+        const response = await fetchValidatedPublicUrl(url, {
             signal: timeout.signal,
             headers: {
                 'user-agent': TIKTOK_USER_AGENT,
                 'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
                 'accept-language': 'en-US,en;q=0.8'
-            }
+            },
+            validateUrl: parsed => parsed.protocol === 'https:' && isTikTokHost(parsed.hostname)
         });
-        if (!isTikTokHost(new URL(response.url).hostname)) throw new Error('TikTok redirigió a un dominio inesperado.');
         if (!response.ok) throw new Error('TikTok respondió HTTP ' + response.status + '.');
         if (Number(response.headers.get('content-length') || 0) > 10 * 1024 * 1024) {
             throw new Error('La página de TikTok es demasiado grande para analizarla.');
@@ -460,8 +485,11 @@ async function downloadTikTokDirect(url, formatId, outputTemplate, parentSignal)
             'accept': '*/*'
         };
         if (media.cookie && isTikTokHost(new URL(media.url).hostname)) headers.cookie = media.cookie;
-        const response = await fetch(media.url, { headers, signal: timeout.signal, redirect: 'follow' });
-        if (!isTikTokMediaUrl(response.url)) throw new Error('El enlace multimedia redirigió a un dominio no permitido.');
+        const response = await fetchValidatedPublicUrl(media.url, {
+            headers,
+            signal: timeout.signal,
+            validateUrl: parsed => parsed.protocol === 'https:' && isTikTokMediaUrl(parsed.toString())
+        });
         if (!response.ok || !response.body) throw new Error('El servidor multimedia de TikTok respondió HTTP ' + response.status + '.');
         const contentType = String(response.headers.get('content-type') || '').toLowerCase();
         if (contentType.includes('text/html') || contentType.includes('application/json')) {

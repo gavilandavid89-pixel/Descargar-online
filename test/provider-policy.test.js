@@ -574,3 +574,13 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     assert.match(server, /const downloadWaiters = \[\]/);
     assert.match(server, /function acquireDownloadSlot\(\)/);
 });
+
+
+test('las redirecciones de TikTok se validan salto a salto antes de abrir el destino', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /async function fetchValidatedPublicUrl/);
+    assert.match(server, /redirect: 'manual'/);
+    assert.match(server, /validateUrl: parsed => parsed\.protocol === 'https:' && isTikTokHost/);
+    assert.match(server, /validateUrl: parsed => parsed\.protocol === 'https:' && isTikTokMediaUrl/);
+    assert.doesNotMatch(server.slice(server.indexOf('async function getTikTokWebInfo'), server.indexOf('async function downloadTikTokDirect')), /redirect: 'follow'/);
+});
