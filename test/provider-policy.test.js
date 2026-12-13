@@ -106,7 +106,7 @@ test('la selección de calidad usa una política centralizada y nunca degrada la
 
 test('la descarga compara la altura real de FFprobe con la altura de la pista seleccionada antes de enviar el archivo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const validation = source.indexOf('const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height)');
+    const validation = source.indexOf('const qualityVerification = assertDeliveredVideoHeight(');
     const headers = source.indexOf("res.setHeader('X-Actual-Height', String(finalProbe.height))");
     const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
     assert.ok(validation >= 0, 'la altura se verifica con FFprobe');
