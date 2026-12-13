@@ -315,7 +315,7 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     assert.match(server, /onSpawn: \(\) =>/);
     assert.match(server, /lastActivityAt = Date\.now\(\)/);
     assert.match(server, /activeWait: null, waitCount: 0, lastWait: null/);
-    assert.match(server, /closeYtDlpWait\('wait_failed'/);
+    assert.match(server, /cancelled \? 'wait_cancelled' : 'wait_failed'/);
     assert.match(server, /durationMs: Math\.max\(0, endedAt - activeWait\.startedAt\)/);
     assert.match(server, /failureCode/);
     assert.match(server, /wait_cancelled/);
