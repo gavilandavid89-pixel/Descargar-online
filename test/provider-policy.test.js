@@ -71,7 +71,9 @@ test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones conc
     assert.match(workflow, /execFileSync\('ffprobe'/);
     assert.match(workflow, /FFprobe found/);
     assert.match(workflow, /1600p exacto|1080p exacto/);
-    assert.match(workflow, /workflow_dispatch:/);\n    assert.match(workflow, /descargar-online-instagram-test\.onrender\.com/);\n    assert.doesNotMatch(workflow, /descargar-online\.onrender\.com/);
+    assert.match(workflow, /workflow_dispatch:/);
+    assert.match(workflow, /descargar-online-instagram-test\.onrender\.com/);
+    assert.doesNotMatch(workflow, /descargar-online\.onrender\.com/);
     assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
