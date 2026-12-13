@@ -1428,7 +1428,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             state: 'starting', phase: 'starting',
                             eventCount: 0, lastActivityAt: null, lastEvent: null,
                             activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null,
-                            network: { requestCount: 0, responseCount: 0, failureCount: 0, bodyCompletedCount: 0, pendingRequests: 0, lastStatus: null, lastHost: null }
+                            network: { requestCount: 0, responseCount: 0, failureCount: 0, httpErrorCount: 0, bodyCompletedCount: 0, pendingRequests: 0, lastStatus: null, lastHost: null }
                         };
                         latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
@@ -1540,6 +1540,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             } else if (event.event === 'http_response_headers') {
                                 const status = Number.isInteger(Number(event.status)) ? Number(event.status) : 0;
                                 ytDlpRuntime.network.responseCount++;
+                                if (status >= 400) ytDlpRuntime.network.httpErrorCount++;
                                 ytDlpRuntime.network.lastStatus = status || null;
                                 closeTrackedNetworkRequest(requestId, 'wait_ended_http_headers_received', {
                                     status,
