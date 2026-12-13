@@ -1,14 +1,14 @@
 'use strict';
 
-// Hide only formats explicitly known to be silent with no separate audio track.
-// Unknown audio metadata is allowed, but the completed file must pass FFprobe audio validation.
+// Video availability is independent from audio availability. Explicitly silent
+// formats remain selectable; the final file is validated for video and exact height.
+// Audio presence is reported separately and is never fabricated or required.
 function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
     const height = Number(format.height);
     const formatId = String(format.formatId || '');
     return Number.isInteger(height) && height > 0 && height <= 4320 &&
-        formatId.length > 0 &&
-        !(format.hasAudio === false && format.canCombineAudio !== true);
+        formatId.length > 0;
 }
 
 function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = '', platform = '') {
