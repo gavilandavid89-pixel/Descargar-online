@@ -3000,7 +3000,7 @@ function toPublicFormat(format, _duration, sourceUrl) {
     const internalFormatId = String(publicFormat.formatId || '');
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
-        'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact', 'filesizeApprox',
+        'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
         'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
     ]) delete publicFormat[key];
     const now = Date.now();
@@ -3571,8 +3571,21 @@ async function downloadGenDownloadVideo(url, destination, signal) {
             }
         });
         if (!response.ok || !response.body) {
-            await response.body?.cancel().catch(() => {});
-            throw new Error('GenDownload no pudo entregar el vídeo (HTTP ' + response.status + ').');
+            const errorType = String(response.headers.get('content-type') || '').toLowerCase();
+            let providerError = '';
+            if (errorType.includes('application/json') || errorType.includes('text/plain')) {
+                const errorLength = Number(response.headers.get('content-length') || 0);
+                if (!errorLength || errorLength <= 4096) {
+                    providerError = (await response.text().catch(() => '')).slice(0, 1000);
+                } else {
+                    await response.body?.cancel().catch(() => {});
+                }
+            } else {
+                await response.body?.cancel().catch(() => {});
+            }
+            const error = new Error('GenDownload no pudo entregar el vídeo (HTTP ' + response.status + ').');
+            error.providerError = providerError;
+            throw error;
         }
         const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
         if (contentType && !['video/mp4', 'video/webm', 'application/octet-stream', 'binary/octet-stream'].includes(contentType)) {
@@ -4106,7 +4119,7 @@ app.post('/api/download-best', async (req, res) => {
     } catch (error) {
         // Detalle completo solo en el servidor. El usuario recibe un mensaje
         // limpio y sin URLs internas, comandos, cookies o trazas.
-        console.error('[download failed]', JSON.stringify({ platform, height, elapsedMs: Date.now() - requestStartedAt, headersSent: res.headersSent, clientDisconnected, message: String(error?.stderr || error?.message || error).slice(0, 1200) }));
+        console.error('[download failed]', JSON.stringify({ platform, height, elapsedMs: Date.now() - requestStartedAt, headersSent: res.headersSent, clientDisconnected, message: String(error?.stderr || error?.message || error).slice(0, 1200), providerError: String(error?.providerError || '').slice(0, 1000) }));
         updateDownloadJob(jobId, { status: clientDisconnected ? 'cancelled' : 'error', phase: clientDisconnected ? 'cancelado' : 'error', percent: 0, message: clientDisconnected ? 'La descarga se canceló al cerrar la conexión.' : 'No se pudo completar la descarga.' });
 
         if (!res.headersSent) {
