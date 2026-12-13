@@ -416,6 +416,7 @@
     </div>
 
     <!-- Script Lógica Frontend; calidad mostrada con dimensiones reales -->
+    <script src="/video-resolution.js"></script>
     <script>
         let currentUrl = '';
         let downloadStatusTimer = null;
@@ -932,25 +933,16 @@
 
                 const label = document.createElement('span');
                 label.className = 'font-semibold text-slate-200';
-                const isInstagram = data.platform === 'instagram';
                 const details = [];
-                const width = Number(f.width || 0);
-                const height = Number(f.height || 0);
-                const orientationLabel = width > height ? 'horizontal' : height > width ? 'vertical' : 'cuadrado';
-                const isGenDownloadFormat = String(f.formatId || '').startsWith('gendownload-');
                 const formatId = String(f.formatId || '');
-                const isProviderFormat = isGenDownloadFormat || Boolean(f.directDownload) ||
-                    formatId.startsWith('cobalt-direct') || formatId.startsWith('tiktok-direct-');
-                // GenDownload puede entregar una etiqueta de calidad (p. ej. 1080p)
-                // sin dimensiones de píxel fiables. Mostrar la etiqueta, no inventar
-                // que ese número es el alto real del vídeo.
-                if ((f.directDownload || isGenDownloadFormat) && typeof f.quality === 'string' && f.quality.trim()) {
-                    details.push(f.quality.trim());
-                } else if (width > 0 && height > 0) {
-                    details.push(`${width} × ${height} px (${orientationLabel})`);
-                } else if (height > 0) {
-                    details.push(`${height} px de alto`);
-                }
+                const isProviderFormat = Boolean(f.directDownload) ||
+                    formatId.startsWith('gendownload-') || formatId.startsWith('cobalt-direct') ||
+                    formatId.startsWith('tiktok-direct-');
+                // Preferimos una etiqueta única basada en el lado corto cuando hay
+                // ambas dimensiones; si faltan, conservamos la etiqueta del proveedor
+                // o mostramos únicamente la dimensión que realmente conocemos.
+                const resolutionLabel = getVideoResolutionLabel(f);
+                if (resolutionLabel) details.push(resolutionLabel);
 
                 const sizeLabel = formatBytes(f.filesize);
                 const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
