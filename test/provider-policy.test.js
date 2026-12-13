@@ -313,7 +313,7 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     assert.doesNotMatch(race, /heartbeatTimer|state\.ticks\+\+/);
     assert.match(server, /eventCount\+\+/);
     assert.match(server, /onSpawn: \(\) =>/);
-    assert.match(server, /lastActivityAt: Date\.now\(\)/);
+    assert.match(server, /lastActivityAt = Date\.now\(\)/);
     assert.doesNotMatch(server, /executionTimer|aliveTimer|executionTicks|aliveTicks/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /Estado actualizado recientemente/);
