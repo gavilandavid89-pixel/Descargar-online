@@ -545,7 +545,7 @@ function runBinary(args, options = {}) {
         timeoutHandle.unref?.();
         if (options.signal?.aborted) abortChild();
         else options.signal?.addEventListener('abort', abortChild, { once: true });
-        if (typeof options.onSpawn === 'function') { try { options.onSpawn(child.pid); } catch {} }
+        if (typeof options.onSpawn === 'function') child.once('spawn', () => { try { options.onSpawn(child.pid); } catch {} });
         child.stdout.on('data', d => { if (stdout.length < 8 * 1024 * 1024) stdout += d.toString(); });
         let stderrLineBuffer = '';
         const emitStderrLines = chunk => {
