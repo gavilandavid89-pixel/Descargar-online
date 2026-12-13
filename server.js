@@ -3531,8 +3531,14 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
 }
 
 async function downloadGenDownloadAudio(url, destination, signal) {
+    if (!isAllowedGenDownloadStreamUrl(url)) {
+        throw new Error('El enlace de audio del proveedor no superó la validación.');
+    }
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
+        if (!isAllowedGenDownloadStreamUrl(current)) {
+            throw new Error('El destino de redirección del audio no pertenece a un CDN permitido.');
+        }
         await assertPublicHttpsUrl(current);
         const response = await fetch(current, { redirect: 'manual', signal, headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' } });
         if ([301,302,303,307,308].includes(response.status)) {
@@ -3618,7 +3624,12 @@ async function downloadGenDownloadVideo(url, destination, signal) {
         }
         const disposition = String(response.headers.get('content-disposition') || '');
         const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
-        const providerFilename = filenameMatch ? safeFilename(decodeURIComponent(filenameMatch[1].replace(/"$/, ''))) : null;
+        let decodedProviderFilename = null;
+        if (filenameMatch) {
+            try { decodedProviderFilename = decodeURIComponent(filenameMatch[1].replace(/"$/, '')); }
+            catch { decodedProviderFilename = filenameMatch[1].replace(/"$/, ''); }
+        }
+        const providerFilename = decodedProviderFilename ? safeFilename(decodedProviderFilename) : null;
         return {
             bytes: received,
             sourceHost: new URL(response.url || url).hostname,
