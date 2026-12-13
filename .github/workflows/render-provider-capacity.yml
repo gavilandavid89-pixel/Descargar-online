@@ -35,7 +35,7 @@ jobs:
       - name: Run independent exact-1080p format resolutions and concurrent downloads
         env:
           BASE_URL: https://descargar-online.onrender.com
-          VIDEO_URLS: '["https://youtube.com/shorts/pTJMjGRxyUI","https://www.youtube.com/watch?v=3iXk1xil7NA","https://youtube.com/shorts/pTJMjGRxyUI"]'
+          VIDEO_URLS: '["https://www.youtube.com/watch?v=U_GQ65c2jrk","https://www.youtube.com/watch?v=ma6wr5mTsbg","https://www.youtube.com/watch?v=b94PaWIeG9Q"]'
         run: |
           node <<'NODE'
           const { randomBytes } = require('node:crypto');
@@ -131,7 +131,7 @@ jobs:
 
           (async () => {
             if (!Array.isArray(videoUrls) || videoUrls.length !== 3) throw new Error('Se requieren exactamente tres solicitudes de video.');
-            // Each request gets its own provider-issued format token; all must be exactly 1080p.
+            // Three distinct public-domain NASA videos; each request gets its own provider-issued format token.
             const resolved = await Promise.all(videoUrls.map(async url => ({ url, formats: await getFormats(url) })));
             console.log('FORMATS_OK ' + JSON.stringify(resolved.map(item => ({
               diagnosticId: item.formats.diagnosticId,
