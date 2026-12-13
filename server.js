@@ -67,7 +67,7 @@ const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 const resourceAdmissionController = createResourceAdmissionController(downloadSemaphore, {
     pauseAt: 70,
     resumeAt: 55,
-    intervalMs: 2000,
+    intervalMs: 1000,
     onChange: event => {
         if (event.error) {
             console.warn('[resource admission] sample unavailable:', event.error.message);
