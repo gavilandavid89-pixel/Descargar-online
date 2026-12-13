@@ -1,0 +1,147 @@
+#!/opt/yt-dlp-venv/bin/python
+"""Run yt-dlp with opt-in, privacy-safe HTTP lifecycle telemetry.
+
+Only host, method, handler, status, duration and exception class are emitted.
+URLs, paths, query strings, request/response headers and bodies are never logged.
+"""
+import json
+import os
+import sys
+import time
+from urllib.parse import urlsplit
+
+
+EVENT_PREFIX = "YTDLP_NET "
+
+
+def install_network_instrumentation(request_handler_cls, emit):
+    request_sequence = 0
+    patched_response_classes = set()
+
+    def patch_response_class(response_cls):
+        if response_cls in patched_response_classes:
+            return
+        patched_response_classes.add(response_cls)
+
+        original_read = response_cls.read
+        original_close = response_cls.close
+
+        def tracked_read(response, *args, **kwargs):
+            meta = getattr(response, "_ydlp_network_meta", None)
+            try:
+                result = original_read(response, *args, **kwargs)
+            except Exception as error:
+                if meta and not meta.get("body_terminal"):
+                    meta["body_terminal"] = True
+                    emit({
+                        "event": "http_response_body_failed",
+                        "request_id": meta["request_id"],
+                        "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
+                        "error_type": type(error).__name__,
+                    })
+                raise
+            if meta and not result and not meta.get("body_terminal"):
+                meta["body_terminal"] = True
+                emit({
+                    "event": "http_response_body_completed",
+                    "request_id": meta["request_id"],
+                    "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
+                })
+            return result
+
+        def tracked_close(response, *args, **kwargs):
+            meta = getattr(response, "_ydlp_network_meta", None)
+            if meta and not meta.get("body_terminal"):
+                meta["body_terminal"] = True
+                emit({
+                    "event": "http_response_body_closed",
+                    "request_id": meta["request_id"],
+                    "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
+                    "eof_observed": False,
+                })
+            return original_close(response, *args, **kwargs)
+
+        response_cls.read = tracked_read
+        response_cls.close = tracked_close
+
+    original_send = request_handler_cls.send
+
+    def tracked_send(handler, request):
+        nonlocal request_sequence
+        request_sequence += 1
+        request_id = request_sequence
+        started = time.monotonic()
+        try:
+            parsed = urlsplit(request.url)
+            host = (parsed.hostname or "").lower()[:253]
+        except Exception:
+            host = ""
+        method = str(getattr(request, "method", "GET") or "GET").upper()[:12]
+        handler_name = str(getattr(handler, "RH_NAME", type(handler).__name__))[:48]
+
+        emit({
+            "event": "http_request_started",
+            "request_id": request_id,
+            "host": host,
+            "method": method,
+            "handler": handler_name,
+        })
+        try:
+            response = original_send(handler, request)
+        except Exception as error:
+            emit({
+                "event": "http_request_failed",
+                "request_id": request_id,
+                "host": host,
+                "method": method,
+                "handler": handler_name,
+                "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
+                "error_type": type(error).__name__,
+            })
+            raise
+
+        try:
+            response._ydlp_network_meta = {
+                "request_id": request_id,
+                "started": started,
+                "body_terminal": False,
+            }
+            patch_response_class(type(response))
+        except Exception:
+            # Header timing remains observable even if a third-party response
+            # object prevents attaching the optional body lifecycle observer.
+            pass
+
+        emit({
+            "event": "http_response_headers",
+            "request_id": request_id,
+            "host": host,
+            "method": method,
+            "handler": handler_name,
+            "status": int(getattr(response, "status", 0) or 0),
+            "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
+        })
+        return response
+
+    request_handler_cls.send = tracked_send
+
+
+def main():
+    if os.environ.get("YTDLP_NETWORK_DIAGNOSTICS") == "1":
+        from yt_dlp.networking.common import RequestHandler
+
+        def emit(event):
+            try:
+                sys.stderr.write(EVENT_PREFIX + json.dumps(event, separators=(",", ":"), ensure_ascii=True) + "\\n")
+                sys.stderr.flush()
+            except Exception:
+                pass
+
+        install_network_instrumentation(RequestHandler, emit)
+
+    from yt_dlp import main as yt_dlp_main
+    return yt_dlp_main(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
