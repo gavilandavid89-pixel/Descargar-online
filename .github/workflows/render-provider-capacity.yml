@@ -185,7 +185,6 @@ jobs:
               duration: item.formats.duration
             }))));
             const first = resolved[0];
-            const first = resolved[0];
             const downloadsPromise = Promise.all([
               consumeDownload('audio', first.url, { url: first.url, formatId: String(first.formats.audio.formatId) }),
               ...resolved.map((item, index) => consumeDownload(
