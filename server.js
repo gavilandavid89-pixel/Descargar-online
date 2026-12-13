@@ -3825,7 +3825,7 @@ app.post('/api/download-best', async (req, res) => {
     });
     let slot;
     try {
-        slot = await acquireDownloadSlot(controller.signal);
+        slot = await acquireDownloadSlot(downloadAbortController.signal);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[download preparation failed]', JSON.stringify({ jobId, code: error?.code, message: detail.slice(0, 1000) }));
