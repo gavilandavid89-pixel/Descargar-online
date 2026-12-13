@@ -70,11 +70,11 @@ test('memory pressure pauses admission even when CPU is low', async () => {
     await controller.checkNow();
     assert.equal(controller.getState().paused, true);
 
-    sample = { cpuPercent: 40, memoryPercent: 60 };
+    sample = { cpuPercent: 40, memoryPercent: 66 };
     await controller.checkNow();
-    assert.equal(controller.getState().paused, true, 'both resources must recover below the resume threshold');
+    assert.equal(controller.getState().paused, true, 'both resources must be at or below 65 percent before admission resumes');
 
-    sample = { cpuPercent: 40, memoryPercent: 54 };
+    sample = { cpuPercent: 40, memoryPercent: 65 };
     await controller.checkNow();
     assert.equal(controller.getState().paused, false);
     controller.stop();
