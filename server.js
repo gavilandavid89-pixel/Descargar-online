@@ -66,7 +66,7 @@ const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // obtuvieron un cupo conservan su slot y continúan hasta finalizar normalmente.
 const resourceAdmissionController = createResourceAdmissionController(downloadSemaphore, {
     pauseAt: 70,
-    resumeAt: 55,
+    resumeAt: 65,
     intervalMs: 1000,
     onChange: event => {
         if (event.error) {
