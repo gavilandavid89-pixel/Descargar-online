@@ -12,6 +12,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight } = require('./media-quality');
+const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -724,6 +725,7 @@ function normalizeFormats(output, platform = '') {
         ext: f.ext || '',
         filesize: f.filesize,
         hasAudio: f.hasAudio,
+        canCombineAudio: Boolean(f.canCombineAudio),
         bitrateKbps: Number(f.bitrateKbps || 0),
         videoBitrateKbps: Number(f.videoBitrateKbps || 0),
         totalBitrateKbps: Number(f.totalBitrateKbps || 0),
@@ -3051,7 +3053,9 @@ app.post('/api/formats', async (req, res) => {
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            formats: data.formats.map(format => toPublicFormat(format, data.duration, url)),
+            // No anunciar como descargable una pista de vídeo sin audio si el extractor
+            // tampoco ofrece una pista de audio separada para combinarla.
+            formats: data.formats.filter(isAdvertisableVideoFormat).map(format => toPublicFormat(format, data.duration, url)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url))
         };
         res.json({ ...publicData, diagnosticId });
@@ -3855,25 +3859,9 @@ app.post('/api/download-best', async (req, res) => {
         // La calidad elegida es una identidad de formato, no solo una etiqueta
         // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
-        const requestedFormat = requestedFormatId
-            ? info.formats.find(f => String(f.formatId) === requestedFormatId && Number(f.height) === height)
-            : null;
-        if (requestedFormatId && !requestedFormat) {
-            throw new Error('La pista de calidad seleccionada ya no está disponible. Analiza el enlace otra vez.');
-        }
-        const compareFormatBitrate = (a, b) => platform === 'instagram'
-            ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
-            : Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0);
-        const exact = info.formats
-            .filter(f => Number(f.height) === height)
-            .sort(compareFormatBitrate)[0];
-        // No degradar silenciosamente una selección. Si se pidió 1600p, nunca
-        // elegir 800p como sustituto solo porque sea la siguiente altura menor.
-        const selected = requestedFormat || exact;
-
-        if (!selected) {
-            throw new Error('No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.');
-        }
+        // Una calidad anunciada es un compromiso: resolver únicamente la pista
+        // exacta seleccionada; nunca sustituirla por una resolución inferior.
+        const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
 
         const selectedHeight = Number(selected.height);
         console.log('[download selection]', JSON.stringify({
