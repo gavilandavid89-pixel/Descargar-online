@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
+const { assertDeliveredVideoHeight } = require('./media-quality');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -4014,8 +4015,16 @@ app.post('/api/download-best', async (req, res) => {
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
         if (!finalProbe?.video) throw new Error('El archivo final no contiene vídeo.');
         if (!finalProbe?.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
-        // La altura real se informa desde ffprobe; no se reescala ni se rechaza
-        // el original por diferir de la altura solicitada en la interfaz.
+        // La altura anunciada por el proveedor no basta: FFprobe debe confirmar
+        // que el archivo recibido conserva exactamente la calidad seleccionada.
+        // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
+        // entregamos como si fuera la resolución pedida.
+        const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height);
+        console.info('[download quality verified]', JSON.stringify({
+            platform, requestedHeight: height, selectedHeight,
+            actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
+            provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
+        }));
 
         const stat = await fs.promises.stat(finalPath);
         if (!stat.size) throw new Error('El archivo generado está vacío.');
