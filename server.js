@@ -1789,6 +1789,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     timeoutMs: 120000,
                     // Si GenDownload gana, dejamos que yt-dlp termine un breve análisis
                     // de metadatos. Sus formatos se añaden como opciones independientes.
+                    retainOnWinner: 'gendownload',
                     retainProviders: ['yt-dlp'],
                     retainTimeoutMs: 20000,
                     onTick: providers => {
