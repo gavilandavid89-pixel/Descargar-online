@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
+const { createSemaphore } = require('./yt-dlp-semaphore');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -50,6 +51,13 @@ const configuredMaxActiveDownloads = Number.parseInt(process.env.MAX_ACTIVE_DOWN
 const MAX_ACTIVE_DOWNLOADS = Number.isFinite(configuredMaxActiveDownloads)
     ? Math.max(1, Math.min(4, configuredMaxActiveDownloads))
     : 2;
+// yt-dlp fallback is CPU-heavy on Render's fractional CPU allocation. Keep one
+// extractor active by default; GenDownload provider requests remain parallel.
+const configuredMaxConcurrentYtDlpExtractors = Number.parseInt(process.env.MAX_CONCURRENT_YTDLP_EXTRACTORS || '1', 10);
+const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentYtDlpExtractors)
+    ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
+    : 1;
+const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
 let activeDownloadCount = 0;
 const downloadWaiters = [];
 const downloadJobs = new Map();
@@ -1692,7 +1700,18 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             }
                             recordYtDlpEvent(event, phase, state);
                         };
+                        let ytDlpSlot = null;
                         try {
+                            ytDlpSlot = await ytDlpExtractionSemaphore.acquire(raceSignal, ({ active, queueDepth, limit }) => {
+                                recordYtDlpEvent('yt_dlp_extractor_slot_queued', 'resource_queue', 'waiting', {
+                                    active, queueDepth, limit
+                                });
+                            });
+                            recordYtDlpEvent('yt_dlp_extractor_slot_acquired', 'resource_slot', 'working', {
+                                waitMs: ytDlpSlot.waitMs,
+                                queued: ytDlpSlot.queued,
+                                ...ytDlpExtractionSemaphore.getStats()
+                            });
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
@@ -1747,6 +1766,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             }
                             publishYtDlpRuntime(true);
                             throw error;
+                        } finally {
+                            ytDlpSlot?.release();
                         }
                     }
                 }
