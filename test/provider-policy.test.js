@@ -136,7 +136,7 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?raceProviders\(\[/);
     assert.match(source, /name: 'gendownload'[\s\S]*?name: 'yt-dlp'/);
     assert.match(source, /normalizeFormats\(parsed, platform\)/);
-    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{ timeoutMs: 120000, onTick:/);
+    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{[\s\S]*?timeoutMs: 120000,[\s\S]*?retainProviders: \['yt-dlp'\],[\s\S]*?onTick:/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /timeoutMs: 120000/);
