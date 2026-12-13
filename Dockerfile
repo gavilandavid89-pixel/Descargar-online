@@ -51,7 +51,13 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
       ! LD_LIBRARY_PATH=/usr/local/whisper-avx2/lib:/usr/local/whisper-avx2/lib64 ldd /usr/local/whisper-avx2/bin/whisper-cli | grep -q 'not found'; \
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
-RUN curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && chmod 755 /usr/local/bin/yt-dlp && /usr/local/bin/yt-dlp --version
+RUN curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+ && chmod 755 /usr/local/bin/yt-dlp \
+ && YTDLP_VERSION="$(/usr/local/bin/yt-dlp --version)" \
+ && python3 -m venv /opt/yt-dlp-venv \
+ && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default]==${YTDLP_VERSION}" \
+ && test "$(/opt/yt-dlp-venv/bin/python -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$YTDLP_VERSION" \
+ && /usr/local/bin/yt-dlp --version
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.
 RUN python3 -m venv /opt/tiktok-transcript-venv \
  && /opt/tiktok-transcript-venv/bin/pip install --no-cache-dir \
@@ -61,7 +67,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh
+RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py
 EXPOSE 3000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["node","server.js"]
