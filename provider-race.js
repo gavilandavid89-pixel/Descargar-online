@@ -18,8 +18,7 @@ async function raceProviders(providers, parentSignal, options = {}) {
 
     const controller = new AbortController();
     let timer;
-    let heartbeatTimer;
-    const providerStates = new Map(providers.map(provider => [provider.name, { state: 'waiting', ticks: 0, lastTickAt: null }]));
+    const providerStates = new Map(providers.map(provider => [provider.name, { state: 'waiting' }]));
     const publishTick = () => {
         if (typeof options.onTick !== 'function') return;
         const snapshot = Object.fromEntries([...providerStates].map(([name, state]) => [name, { ...state }]));
@@ -45,23 +44,12 @@ async function raceProviders(providers, parentSignal, options = {}) {
         }
     });
 
-    heartbeatTimer = setInterval(() => {
-        const now = Date.now();
-        for (const state of providerStates.values()) {
-            if (state.state === 'processing') {
-                state.ticks++;
-                state.lastTickAt = now;
-            }
-        }
-        publishTick();
-    }, 3000);
     const attempts = providers.map(({ name, run }) => Promise.resolve()
         .then(() => {
             if (controller.signal.aborted) throw abortError(controller.signal.reason);
             const state = providerStates.get(name);
             state.state = 'processing';
             state.startedAt = Date.now();
-            state.lastTickAt = state.startedAt;
             publishTick();
             return run(controller.signal);
         })
@@ -88,7 +76,6 @@ async function raceProviders(providers, parentSignal, options = {}) {
         return await Promise.race([Promise.any(attempts), cancellation]);
     } finally {
         clearTimeout(timer);
-        clearInterval(heartbeatTimer);
         controller.abort(new Error('La carrera de proveedores ha finalizado.'));
         if (parentSignal && onParentAbort) parentSignal.removeEventListener('abort', onParentAbort);
     }
