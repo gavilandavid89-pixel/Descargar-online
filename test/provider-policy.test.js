@@ -57,6 +57,17 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
+test('la descarga compara la altura real de FFprobe con la altura de la pista seleccionada antes de enviar el archivo', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const validation = source.indexOf('const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height)');
+    const headers = source.indexOf("res.setHeader('X-Actual-Height', String(finalProbe.height))");
+    const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
+    assert.ok(validation >= 0, 'la altura se verifica con FFprobe');
+    assert.ok(headers > validation, 'las cabeceras se publican después de validar');
+    assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
+    assert.match(source, /PROVIDER_QUALITY_MISMATCH/);
+});
+
 test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /const ytDlpExtractionSemaphore = createSemaphore\(MAX_CONCURRENT_YTDLP_EXTRACTORS\)/);
