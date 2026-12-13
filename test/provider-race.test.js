@@ -74,7 +74,7 @@ test('raceProviders rejects invalid provider definitions before starting work', 
     await assert.rejects(raceProviders([{ name: 'one', run: async () => true }, { name: 'two', run: async () => true }], undefined, { timeoutMs: 50 }), RangeError);
 });
 
-test('raceProviders publishes live heartbeat ticks and provider states', async () => {
+test('raceProviders publishes actual provider state transitions without synthetic heartbeat ticks', async () => {
     const snapshots = [];
     const winner = await raceProviders([
         { name: 'fast', run: async () => ({ formats: ['720p'] }) },
