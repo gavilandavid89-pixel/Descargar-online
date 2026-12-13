@@ -696,3 +696,9 @@ test('GenDownload-first YouTube analysis retains yt-dlp metadata and exposes ind
     assert.match(merge, /sourceLabel/);
     assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
 });
+
+test('la prueba E2E conserva el origen de cada formato enriquecido', () => {
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(e2e, /provider:f\.sourceLabel\|\|null/);
+    assert.match(e2e, /Proveedor \(si verificable\)/);
+});
