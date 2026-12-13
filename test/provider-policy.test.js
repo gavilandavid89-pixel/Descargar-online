@@ -307,6 +307,18 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const networkObserver = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
+    assert.match(server, /YTDLP_INSTRUMENTED_BINARY/);
+    assert.match(server, /YTDLP_NETWORK_DIAGNOSTICS: '1'/);
+    assert.match(server, /http_request_started/);
+    assert.match(server, /http_response_headers/);
+    assert.match(server, /http_response_body_completed/);
+    assert.match(server, /http_request_failed/);
+    assert.match(server, /pendingRequests/);
+    assert.match(networkObserver, /RequestHandler/);
+    assert.match(networkObserver, /urlsplit\(request\.url\)/);
+    assert.match(networkObserver, /http_response_body_failed/);
+    assert.doesNotMatch(networkObserver, /request\.url[^\\n]*emit|headers[^\\n]*emit|request\.headers[^\\n]*emit/);
     assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
     assert.match(server, /onTick: providers =>/);
     assert.match(server, /tickAt: Date\.now\(\)/);
