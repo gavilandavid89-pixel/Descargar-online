@@ -23,6 +23,7 @@ test('rejects untrusted hosts, protocols, credentials and malformed URLs', () =>
         'http://gendownload.com/api/stream?t=abc&i=12',
         'https://example.com/video.mp4',
         'https://gendownload.com.evil.example/api/stream?t=abc&i=12',
+        'https://evil.gendownload.com/untrusted/path',
         'https://user:pass@fbcdn.net/video.mp4',
         'not a URL'
     ]) assert.equal(isAllowedGenDownloadStreamUrl(url), false, url);
