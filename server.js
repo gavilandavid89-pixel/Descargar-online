@@ -785,16 +785,33 @@ function normalizeAudioFormats(output) {
     }));
 }
 
+const GENDOWNLOAD_MEDIA_HOSTS = Object.freeze([
+    'gendownload.com', 'dl.gendownload.com',
+    'fbcdn.net', 'cdninstagram.com',
+    'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com',
+    'ibytedtos.com', 'bytefcdn-oversea.com', 'tiktokv.com',
+    'googlevideo.com'
+]);
+
+function isAllowedGenDownloadMediaHost(hostname) {
+    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+    return GENDOWNLOAD_MEDIA_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
+}
+
 function isAllowedGenDownloadStreamUrl(value) {
     try {
         const parsed = new URL(value);
         const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-        return parsed.protocol === 'https:' &&
-            !parsed.username && !parsed.password &&
-            ['gendownload.com', 'dl.gendownload.com'].includes(hostname) &&
-            parsed.pathname === '/api/stream' &&
-            Boolean(parsed.searchParams.get('t')) &&
-            /^\d+$/.test(parsed.searchParams.get('i') || '');
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+            !isAllowedGenDownloadMediaHost(hostname)) return false;
+        // GenDownload's own signed stream URLs must retain their expected path
+        // and token shape. Known social CDNs may be returned directly by the API.
+        if (hostname === 'gendownload.com' || hostname === 'dl.gendownload.com') {
+            return parsed.pathname === '/api/stream' &&
+                Boolean(parsed.searchParams.get('t')) &&
+                /^\d+$/.test(parsed.searchParams.get('i') || '');
+        }
+        return true;
     } catch {
         return false;
     }
@@ -1014,7 +1031,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             }
             const height = getFormatHeight(format);
             const width = getFormatWidth(format);
-            if (type !== 'video' || !height || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
+            if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
             const label = String(format?.label || format?.quality || format?.resolution || (height + 'p')).slice(0, 80);
@@ -1022,15 +1039,18 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                qualityUnverified: !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
-                rawFormatKeys: Object.keys(format || {}).slice(0, 30),
+                rawFormatKeys: Object.keys(format || {}),
+                rawMetadata: Object.fromEntries(Object.entries(format || {}).filter(([key]) => key !== 'url')),
                 url: streamUrl, ext, label
             });
             return {
                 quality: label,
-                height,
+                height: height || 0,
+                qualityUnverified: !height,
                 width,
                 fps,
                 ext,
@@ -1119,7 +1139,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             platform,
             totalFormats: formats.length,
             sizesKnown: formats.filter(format => Number(format.filesize || 0) > 0).length,
-            dimensionsKnown: formats.filter(format => Number(format.width || 0) > 0).length,
+            widthKnown: formats.filter(format => Number(format.width || 0) > 0).length,
+            heightKnown: formats.filter(format => Number(format.height || 0) > 0).length,
+            bothDimensionsKnown: formats.filter(format => Number(format.width || 0) > 0 && Number(format.height || 0) > 0).length,
+            unverifiedQualityCount: formats.filter(format => format.qualityUnverified).length,
             duration,
             formats: providerFormats.map(format => ({
                 formatId: format.formatId,
@@ -1129,6 +1152,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 height: format.height,
                 fps: format.fps || null,
                 rawFormatKeys: format.rawFormatKeys,
+                rawMetadata: format.rawMetadata,
+                qualityUnverified: Boolean(format.qualityUnverified),
                 rawType: format.rawType,
                 bitrateKbps: format.bitrateKbps || null,
                 reportedBitrateKbps: format.reportedBitrateKbps || null,
@@ -3567,14 +3592,14 @@ async function downloadGenDownloadVideo(url, destination, signal) {
     if (!isAllowedGenDownloadStreamUrl(url)) {
         throw new Error('El enlace de vídeo del proveedor no superó la validación.');
     }
-    await assertPublicHttpsUrl(url);
     const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
     const maxBytes = 512 * 1024 * 1024;
     try {
-        const response = await fetch(url, {
+        const response = await fetchValidatedPublicUrl(url, {
             method: 'GET',
-            redirect: 'error',
+            maxRedirects: 4,
             signal: timeout.signal,
+            validateUrl: parsed => parsed.protocol === 'https:' && isAllowedGenDownloadStreamUrl(parsed.toString()),
             headers: {
                 'User-Agent': 'MediaGrabPro/1.0',
                 Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
@@ -3618,7 +3643,21 @@ async function downloadGenDownloadVideo(url, destination, signal) {
             await fs.promises.rm(destination, { force: true }).catch(() => {});
             throw new Error('El tamaño del vídeo recibido no coincide con la respuesta del proveedor.');
         }
-        return { bytes: received, sourceHost: new URL(url).hostname };
+        const disposition = String(response.headers.get('content-disposition') || '');
+        const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+        const providerFilename = filenameMatch ? safeFilename(decodeURIComponent(filenameMatch[1].replace(/"$/, ''))) : null;
+        return {
+            bytes: received,
+            sourceHost: new URL(response.url || url).hostname,
+            responseUrl: response.url || url,
+            contentType,
+            declaredSize: declaredSize || null,
+            contentRange: response.headers.get('content-range') || null,
+            contentDisposition: disposition ? disposition.slice(0, 300) : null,
+            providerFilename,
+            etag: response.headers.get('etag') || null,
+            lastModified: response.headers.get('last-modified') || null
+        };
     } finally {
         timeout.cleanup();
     }
@@ -3835,7 +3874,9 @@ app.post('/api/download-best', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
-    if (!validHeight(height)) {
+    const unverifiedGenDownloadSelection = Number(height) === 0 &&
+        /^gendownload-\d+$/.test(requestedFormatId);
+    if (!validHeight(height) && !unverifiedGenDownloadSelection) {
         return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     }
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
@@ -3948,7 +3989,13 @@ app.post('/api/download-best', async (req, res) => {
             };
             console.info('[provider video received]', JSON.stringify({
                 provider: 'gendownload', platform, ext: extension,
-                bytes: received.bytes, sourceHost: received.sourceHost
+                bytes: received.bytes, sourceHost: received.sourceHost,
+                contentType: received.contentType,
+                declaredSize: received.declaredSize,
+                contentRange: received.contentRange,
+                providerFilename: received.providerFilename,
+                etag: received.etag,
+                lastModified: received.lastModified
             }));
         }
 
@@ -3983,8 +4030,20 @@ app.post('/api/download-best', async (req, res) => {
         const inspected = [];
         for (const name of files) {
             const fullPath = path.join(downloadResult.outputDir, name);
-            try { inspected.push({ path: fullPath, ...(await probeMedia(fullPath)) }); }
-            catch (probeError) { console.warn('[media probe skipped]', path.extname(name), probeError.message); }
+            try {
+                const mediaFacts = await probeMedia(fullPath);
+                inspected.push({ path: fullPath, ...mediaFacts });
+                console.info('[media metadata discovered]', JSON.stringify({
+                    platform, file: path.basename(name), bytes: Number((await fs.promises.stat(fullPath)).size),
+                    video: Boolean(mediaFacts.video), audio: Boolean(mediaFacts.audio),
+                    width: mediaFacts.width || null, height: mediaFacts.height || null,
+                    videoCodec: mediaFacts.videoCodec || null, audioCodec: mediaFacts.audioCodec || null,
+                    fps: mediaFacts.fps || null, bitrateKbps: mediaFacts.bitrateKbps || null,
+                    duration: mediaFacts.duration || null
+                }));
+            } catch (probeError) {
+                console.warn('[media probe skipped]', path.extname(name), probeError.message);
+            }
         }
         const videoFile = inspected.find(f => f.video);
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
@@ -4042,10 +4101,25 @@ app.post('/api/download-best', async (req, res) => {
         // que el archivo recibido conserva exactamente la calidad seleccionada.
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
-        const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
+        const qualityVerification = selected.qualityUnverified === true
+            ? (() => {
+                const actualWidth = Number(finalProbe.width || 0);
+                const actualHeight = Number(finalProbe.height || 0);
+                if (!Number.isInteger(actualWidth) || actualWidth < 1 || actualWidth > 7680 ||
+                    !Number.isInteger(actualHeight) || actualHeight < 1 || actualHeight > 4320) {
+                    throw new Error('El formato no informó su resolución y el archivo descargado no permitió verificar dimensiones válidas.');
+                }
+                return {
+                    expectedHeight: null, actualHeight, actualWidth,
+                    qualityHeight: Math.min(actualWidth, actualHeight),
+                    verified: true, verificationMode: 'detected-after-download'
+                };
+            })()
+            : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
             actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
+            verificationMode: qualityVerification.verificationMode || 'exact-selected-tier',
             provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
         }));
 
@@ -4062,7 +4136,7 @@ app.post('/api/download-best', async (req, res) => {
             'Content-Disposition',
             contentDisposition(info.title, finalProbe.height, finalExtension)
         );
-        res.setHeader('X-Requested-Height', String(height));
+        res.setHeader('X-Requested-Height', selected.qualityUnverified === true ? 'unreported' : String(height));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');
