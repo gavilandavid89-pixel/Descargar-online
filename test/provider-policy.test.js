@@ -198,7 +198,7 @@ test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public U
             } catch { return false; }
         },
         buildBaseArgs: () => ({ jsRuntimes: 'deno', userAgent: 'TikTok test UA' }),
-        runBinary: async (args, options) => {
+        runYtDlp: async (args, options) => {
             capturedArgs = args;
             capturedOptions = options;
             return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
