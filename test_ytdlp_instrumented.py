@@ -149,10 +149,18 @@ class InstrumentationTests(unittest.TestCase):
 
     def test_http_request_slots_are_released_when_response_closes(self):
         events = []
+        class SlotResponse:
+            status = 200
+            def __init__(self):
+                self.closed = False
+            def read(self, *args, **kwargs):
+                return b""
+            def close(self, *args, **kwargs):
+                self.closed = True
         class Handler:
             RH_NAME = "FakeHTTP"
             def send(self, request):
-                return FakeResponse(chunks=(b"body",))
+                return SlotResponse()
         MODULE.install_network_instrumentation(Handler, events.append, max_inflight=1)
         first = Handler().send(FakeRequest())
         second = []
