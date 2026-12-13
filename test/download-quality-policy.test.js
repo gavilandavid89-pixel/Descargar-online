@@ -12,13 +12,16 @@ const formats = [
     { formatId: 'v1080', height: 1080, hasAudio: true, bitrateKbps: 5000 },
     { formatId: 'v800', height: 800, hasAudio: true, bitrateKbps: 2500 },
     { formatId: 'silent1600', height: 1600, hasAudio: false, canCombineAudio: false },
-    { formatId: 'video1600+audio', height: 1600, hasAudio: false, canCombineAudio: true }
+    { formatId: 'video1600+audio', height: 1600, hasAudio: false, canCombineAudio: true },
+    { formatId: 'unknown1600', height: 1600, hasAudio: null, canCombineAudio: false }
 ];
 
-test('only advertises formats with a verified audio path', () => {
+test('hides explicitly silent formats but retains unknown audio metadata for final validation', () => {
     assert.equal(isAdvertisableVideoFormat(formats[0]), true);
     assert.equal(isAdvertisableVideoFormat(formats[3]), false);
     assert.equal(isAdvertisableVideoFormat(formats[4]), true);
+    assert.equal(isAdvertisableVideoFormat(formats[5]), true);
+    assert.equal(selectExactVideoFormat(formats, 1600, 'unknown1600').formatId, 'unknown1600');
 });
 
 test('selects the requested exact height and never silently downgrades', () => {
