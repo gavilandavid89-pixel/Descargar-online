@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - experiment/capacity-quality-integrity
   workflow_dispatch:
     inputs:
       youtube_url:
