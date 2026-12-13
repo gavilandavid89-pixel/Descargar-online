@@ -1,6 +1,9 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
 const SOURCES = [
   { platform: 'youtube', url: 'https://youtube.com/shorts/pTJMjGRxyUI' },
@@ -123,7 +126,7 @@ async function probeUrl(originalUrl, method, headers = {}) {
       return { method, rejected: 'non-HTTPS or credentialed URL', url: safeUrl(current), redirects };
     }
     const response = await fetch(current, {
-      method, headers, redirect: 'manual', signal: AbortSignal.timeout(12000)
+      method, headers, redirect: 'manual', signal: AbortSignal.timeout(7000)
     });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location');
@@ -147,13 +150,78 @@ async function probeUrl(originalUrl, method, headers = {}) {
 }
 
 async function probeStream(streamUrl) {
-  const head = await probeUrl(streamUrl, 'HEAD');
-  if (head.status >= 200 && head.status < 300 &&
-      (head.headers?.['content-length'] || head.headers?.['content-range'] || head.headers?.['content-type'])) {
-    return { head, range: null };
+  let head;
+  try { head = await probeUrl(streamUrl, 'HEAD'); }
+  catch (error) { head = { method: 'HEAD', error: String(error?.message || error).slice(0, 300) }; }
+  let range = null;
+  // Check byte-range support even when HEAD succeeds; a HEAD response can omit
+  // Content-Range and hide the total size needed to validate the file.
+  if (!head.headers?.['content-range']) {
+    try { range = await probeUrl(streamUrl, 'GET', { range: 'bytes=0-0', accept: '*/*' }); }
+    catch (error) { range = { method: 'GET_RANGE', error: String(error?.message || error).slice(0, 300) }; }
   }
-  const range = await probeUrl(streamUrl, 'GET', { range: 'bytes=0-0', accept: '*/*' });
   return { head, range };
+}
+
+async function downloadAndProbeFirstVideo(rawResponse) {
+  const index = (rawResponse?.formats || []).findIndex(format =>
+    format?.type === 'video' && typeof format?.url === 'string' && /^https:\/\//i.test(format.url));
+  if (index < 0) return { skipped: 'no video stream URL in raw response' };
+  const format = rawResponse.formats[index];
+  const tempPath = path.join(os.tmpdir(), 'gendownload-forensic-' + process.pid + '-' + index + '.mp4');
+  try {
+    const response = await fetch(format.url, {
+      method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(120000)
+    });
+    const headers = responseHeaders(response.headers);
+    const declared = Number(response.headers.get('content-length') || 0);
+    const maxBytes = 80 * 1024 * 1024;
+    if (declared > maxBytes) {
+      await response.body?.cancel().catch(() => {});
+      return { index, label: format.label ?? null, status: response.status, skipped: 'declared file exceeds 80 MiB cap', declaredBytes: declared, headers };
+    }
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      return { index, label: format.label ?? null, status: response.status, headers, error: 'video stream did not return a readable success response' };
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let bytes = 0;
+    try {
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        const chunk = Buffer.from(part.value);
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return { index, label: format.label ?? null, status: response.status, skipped: 'download exceeded 80 MiB cap', headers };
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch {}
+    }
+    await fs.writeFile(tempPath, Buffer.concat(chunks));
+    let ffprobe;
+    try {
+      ffprobe = JSON.parse(execFileSync('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate,sample_rate,channels:format=format_name,duration,size',
+        '-of', 'json', tempPath
+      ], { encoding: 'utf8', timeout: 20000 }));
+    } catch (error) {
+      return { index, label: format.label ?? null, status: response.status, finalUrl: safeUrl(response.url), headers, bytes, ffprobeError: String(error?.message || error).slice(0, 500) };
+    }
+    return {
+      index, label: format.label ?? null, declaredFilesize: format.filesize ?? null,
+      status: response.status, finalUrl: safeUrl(response.url), headers, bytes, ffprobe
+    };
+  } catch (error) {
+    return { index, label: format.label ?? null, error: String(error?.message || error).slice(0, 500) };
+  } finally {
+    await fs.rm(tempPath, { force: true }).catch(() => {});
+  }
 }
 
 async function mapLimit(items, limit, fn) {
@@ -177,7 +245,7 @@ async function mapLimit(items, limit, fn) {
     methodology: {
       captures: 'complete JSON response including every top-level and nested property, preserving types and values',
       redactions: 'all URL query values and credential-like values are redacted; query parameter names remain visible',
-      streamProbes: 'HEAD for every returned stream URL, followed by GET Range bytes=0-0 only when HEAD is inconclusive',
+      streamProbes: 'HEAD and GET Range bytes=0-0 for every returned stream URL; then one real video download per platform with FFprobe verification',
       limits: { maxExtractResponseBytes: MAX_RESPONSE_BYTES, maxStreamUrlsPerPlatform: MAX_STREAM_PROBES, concurrentStreamProbes: 2 }
     },
     results: []
@@ -206,6 +274,7 @@ async function mapLimit(items, limit, fn) {
         type: item.type,
         result: await probeStream(item.url)
       }));
+      result.downloadProbe = await downloadAndProbeFirstVideo(result.rawResponse);
     }
     delete result.streamUrls;
     report.results.push(result);
