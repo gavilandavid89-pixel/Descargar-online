@@ -525,8 +525,7 @@
                 if (name === 'yt-dlp' && provider.state === 'waiting') {
                     if (provider.phase === 'resource_queue') {
                         const details = provider.lastEventDetails || {};
-                        return label + ' · esperando cupo de ejecución' +
-                            (Number(details.queueDepth || 0) ? ' · en cola: ' + Number(details.queueDepth) : '');
+                        return label + ' · preparando extracción';
                     }
                     if (provider.phase === 'network_request') {
                         const details = provider.lastEventDetails || {};
@@ -1300,7 +1299,7 @@
                     if (runToken !== transcriptionRunToken) return;
                     if (!response.ok || !data.id) throw new Error(data.error || 'No se pudo iniciar la transcripción.');
                     transcriptionJobId = data.id;
-                    setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                    setTranscriptionProgress(data.progress, data.message || 'Preparando transcripción');
                     pollTranscription(transcriptionJobId, runToken);
                     startButton.textContent = 'Transcripción en curso';
                 } catch (error) {
@@ -1342,7 +1341,7 @@
                     return;
                 }
                 transcriptionJobId = data.id;
-                setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                setTranscriptionProgress(data.progress, data.message || 'Preparando transcripción');
                 pollTranscription(transcriptionJobId, runToken);
             });
             request.addEventListener('error', () => {
