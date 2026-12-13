@@ -76,6 +76,14 @@ test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones conc
     assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
 });
 
+test('el script Node de la prueba de capacidad compila antes de llegar a producción', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
+    const match = workflow.match(/node <<'NODE'\\n([\\s\\S]*?)\\n\\s+NODE/);
+    assert.ok(match, 'debe existir un bloque Node ejecutable');
+    const script = match[1].split('\\n').map(line => line.replace(/^ {10}/, '')).join('\\n');
+    assert.doesNotThrow(() => new (require('node:vm').Script)(script));
+});
+
 test('las búsquedas de subtítulos de transcripción comparten el semáforo global de yt-dlp', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const manager = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
