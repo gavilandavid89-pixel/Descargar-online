@@ -1447,13 +1447,17 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             ytDlpRuntime.lastEvent = isNetworkWait ? 'network_request' : 'extractor_activity';
                             publishYtDlpRuntime(true);
                         };
-                        const runtimeTimer = setInterval(() => {
-                            if (raceSignal.aborted) return;
-                            const now = Date.now();
-                            ytDlpRuntime.aliveTicks++;
-                            if (ytDlpRuntime.state === 'working') ytDlpRuntime.executionTicks++;
+                        // Dos relojes independientes: ejecución cada 1 s y continuidad cada 2 s.
+                        const executionTimer = setInterval(() => {
+                            if (raceSignal.aborted || ytDlpRuntime.state !== 'working') return;
+                            ytDlpRuntime.executionTicks++;
                             publishYtDlpRuntime(true);
                         }, 1000);
+                        const aliveTimer = setInterval(() => {
+                            if (raceSignal.aborted) return;
+                            ytDlpRuntime.aliveTicks++;
+                            publishYtDlpRuntime(true);
+                        }, 2000);
                         try {
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
@@ -1470,13 +1474,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             formats: validFormats.length,
                             mode: 'parallel-race'
                         }));
-                        clearInterval(runtimeTimer);
+                        clearInterval(executionTimer);
+                        clearInterval(aliveTimer);
                         ytDlpRuntime.state = 'completed';
                         ytDlpRuntime.phase = 'finished';
                         publishYtDlpRuntime(true);
                         return parsed;
                         } catch (error) {
-                            clearInterval(runtimeTimer);
+                            clearInterval(executionTimer);
+                        clearInterval(aliveTimer);
                             ytDlpRuntime.state = raceSignal.aborted ? 'cancelled' : 'failed';
                             ytDlpRuntime.phase = 'finished';
                             publishYtDlpRuntime(true);
