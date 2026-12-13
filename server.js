@@ -87,7 +87,7 @@ function updateDownloadJob(jobId, patch) {
     for (const [key, job] of downloadJobs) {
         if (now - job.updatedAt > 30 * 60 * 1000) downloadJobs.delete(key);
     }
-    const current = downloadJobs.get(jobId) || { createdAt: now, status: 'active', phase: 'en cola', percent: 0 };
+    const current = downloadJobs.get(jobId) || { createdAt: now, status: 'active', phase: 'preparando descarga', percent: 0 };
     downloadJobs.set(jobId, { ...current, ...patch, updatedAt: now });
 }
 
