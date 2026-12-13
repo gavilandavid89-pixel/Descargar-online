@@ -534,7 +534,7 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
     assert.match(server, /findSelectedAudio/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
-    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription \}\)\)/);
+    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore \}\)\)/);
 });
 
 test('la normalización de pistas de audio conserva únicamente metadatos técnicos reales', () => {
