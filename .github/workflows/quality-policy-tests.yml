@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - "server.js"
+      - "resource-admission.js"
+      - "yt-dlp-semaphore.js"
+      - "public/index.html"
+      - "transcription/manager.js"
       - "download-quality-policy.js"
       - "media-quality.js"
       - "test/**"
