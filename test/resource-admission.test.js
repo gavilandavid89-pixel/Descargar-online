@@ -1,0 +1,85 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSemaphore } = require('../yt-dlp-semaphore');
+const { createResourceAdmissionController } = require('../resource-admission');
+
+test('resource pressure pauses only new admissions and lets active work finish', async () => {
+    const semaphore = createSemaphore(1);
+    const active = await semaphore.acquire();
+    let sample = { cpuPercent: 72, memoryPercent: 30 };
+    const controller = createResourceAdmissionController(semaphore, {
+        sampleResources: async () => sample
+    });
+
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, true);
+    assert.equal(semaphore.getStats().active, 1);
+
+    let queuedStarted = false;
+    const queuedPromise = semaphore.acquire().then(slot => {
+        queuedStarted = true;
+        return slot;
+    });
+    active.release();
+
+    assert.equal(semaphore.getStats().active, 0);
+    assert.equal(semaphore.getStats().queued, 1);
+    assert.equal(queuedStarted, false);
+
+    sample = { cpuPercent: 48, memoryPercent: 50 };
+    await controller.checkNow();
+    const queued = await queuedPromise;
+    assert.equal(queued.queued, true);
+    assert.equal(semaphore.getStats().active, 1);
+    queued.release();
+    controller.stop();
+});
+
+test('memory pressure pauses admission even when CPU is low', async () => {
+    const semaphore = createSemaphore(2);
+    let sample = { cpuPercent: 20, memoryPercent: 75 };
+    const controller = createResourceAdmissionController(semaphore, {
+        sampleResources: async () => sample
+    });
+
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, true);
+
+    sample = { cpuPercent: 40, memoryPercent: 60 };
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, true, 'both resources must recover below the resume threshold');
+
+    sample = { cpuPercent: 40, memoryPercent: 54 };
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, false);
+    controller.stop();
+});
+
+test('unknown metrics cannot falsely resume a paused admission gate', async () => {
+    const semaphore = createSemaphore(1);
+    let sample = { cpuPercent: 80, memoryPercent: 40 };
+    const controller = createResourceAdmissionController(semaphore, {
+        sampleResources: async () => sample
+    });
+
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, true);
+    sample = { cpuPercent: 40, memoryPercent: null };
+    await controller.checkNow();
+    assert.equal(semaphore.getStats().paused, true);
+    controller.stop();
+});
+
+test('public download status never exposes queue position or resource metrics', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const routeStart = server.indexOf("app.get('/api/download-status/:jobId'");
+    const routeEnd = server.indexOf("app.get('/api/health'", routeStart);
+    const route = server.slice(routeStart, routeEnd);
+    assert.ok(routeStart >= 0 && routeEnd > routeStart);
+    assert.doesNotMatch(route, /queueDepth|queued|cpuPercent|memoryPercent|resourceAdmission|position/);
+    assert.doesNotMatch(route, /en cola n[º#]?\s*\d+/i);
+});
