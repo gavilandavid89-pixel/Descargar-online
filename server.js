@@ -546,7 +546,21 @@ function runBinary(args, options = {}) {
         if (options.signal?.aborted) abortChild();
         else options.signal?.addEventListener('abort', abortChild, { once: true });
         child.stdout.on('data', d => { if (stdout.length < 8 * 1024 * 1024) stdout += d.toString(); });
-        child.stderr.on('data', d => { if (stderr.length < 256 * 1024) stderr += d.toString(); });
+        let stderrLineBuffer = '';
+        const emitStderrLines = chunk => {
+            stderrLineBuffer += chunk.toString();
+            const lines = stderrLineBuffer.split(/\r?\n/);
+            stderrLineBuffer = lines.pop() || '';
+            for (const line of lines) {
+                if (typeof options.onStderrLine === 'function' && line.trim()) {
+                    try { options.onStderrLine(line); } catch {}
+                }
+            }
+        };
+        child.stderr.on('data', d => {
+            if (stderr.length < 256 * 1024) stderr += d.toString();
+            emitStderrLines(d);
+        });
         child.on('error', error => finish(reject, error));
         child.on('close', code => {
             if (timedOut) {
@@ -1358,6 +1372,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         : fallbackMs;
     const extractArgs = [
         '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
+        ...(platform === 'youtube' ? ['--verbose'] : []),
         '--js-runtimes', 'deno',
         '--extractor-retries', platform === 'youtube' ? '2' : '2',
         '--socket-timeout', platform === 'youtube' ? '8' : '15',
@@ -1372,6 +1387,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
             youtubeExtractorDeadline = Date.now() + 120000;
             const raceStartedAt = Date.now();
+            let latestRaceProviderStates = {};
             let winner;
             try {
                 winner = await raceProviders([
@@ -1396,9 +1412,51 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             diagnosticId, platform, extractor: 'yt-dlp', timeoutMs, mode: 'parallel-race'
                         }));
                         const extractorStartedAt = Date.now();
-                        const result = await runBinary(extractArgs, {
-                            timeoutMs, signal: raceSignal, killGraceMs: 250
-                        });
+                        const ytDlpRuntime = {
+                            state: 'alive', phase: 'starting',
+                            aliveTicks: 0, executionTicks: 0, activityTicks: 0,
+                            lastActivityAt: null, lastEvent: null
+                        };
+                        let lastPublishedAt = 0;
+                        const publishYtDlpRuntime = force => {
+                            const now = Date.now();
+                            if (!force && now - lastPublishedAt < 250) return;
+                            lastPublishedAt = now;
+                            setYoutubeExtractionStatus(diagnosticId, {
+                                status: 'processing',
+                                providers: {
+                                    ...(latestRaceProviderStates || {}),
+                                    'yt-dlp': { ...(latestRaceProviderStates?.['yt-dlp'] || {}), ...ytDlpRuntime }
+                                },
+                                tickAt: now,
+                                elapsedMs: now - raceStartedAt
+                            });
+                        };
+                        const onYtDlpStderrLine = line => {
+                            // No exponemos ni almacenamos URLs, cabeceras, cookies ni el texto bruto del log.
+                            const isNetworkWait = /Downloading (?:webpage|API JSON|.*?manifest|m3u8 information|.*?information)|Requesting header/i.test(line);
+                            const isYtDlpEvent = /\\[(?:youtube|youtube:tab|debug|info|warning)\\]/i.test(line) ||
+                                /Extracting URL|Downloading|Parsing|Extracting|Resolved|formats? found/i.test(line);
+                            if (!isYtDlpEvent) return;
+                            ytDlpRuntime.state = isNetworkWait ? 'waiting' : 'working';
+                            ytDlpRuntime.phase = isNetworkWait ? 'network' : 'execution';
+                            ytDlpRuntime.activityTicks++;
+                            ytDlpRuntime.lastActivityAt = Date.now();
+                            ytDlpRuntime.lastEvent = isNetworkWait ? 'network_request' : 'extractor_activity';
+                            publishYtDlpRuntime(true);
+                        };
+                        const runtimeTimer = setInterval(() => {
+                            if (raceSignal.aborted) return;
+                            const now = Date.now();
+                            ytDlpRuntime.aliveTicks++;
+                            if (ytDlpRuntime.state === 'working') ytDlpRuntime.executionTicks++;
+                            publishYtDlpRuntime(true);
+                        }, 1000);
+                        try {
+                            const result = await runBinary(extractArgs, {
+                                timeoutMs, signal: raceSignal, killGraceMs: 250,
+                                onStderrLine: onYtDlpStderrLine
+                            });
                         const parsed = JSON.parse(result.stdout);
                         const validFormats = normalizeFormats(parsed, platform);
                         if (!validFormats.length) {
@@ -1410,10 +1468,22 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             formats: validFormats.length,
                             mode: 'parallel-race'
                         }));
+                        clearInterval(runtimeTimer);
+                        ytDlpRuntime.state = 'completed';
+                        ytDlpRuntime.phase = 'finished';
+                        publishYtDlpRuntime(true);
                         return parsed;
+                        } catch (error) {
+                            clearInterval(runtimeTimer);
+                            ytDlpRuntime.state = raceSignal.aborted ? 'cancelled' : 'failed';
+                            ytDlpRuntime.phase = 'finished';
+                            publishYtDlpRuntime(true);
+                            throw error;
+                        }
                     }
                 }
                 ], signal, { timeoutMs: 120000, onTick: providers => {
+                    latestRaceProviderStates = providers;
                     setYoutubeExtractionStatus(diagnosticId, {
                         status: 'processing', providers,
                         tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
