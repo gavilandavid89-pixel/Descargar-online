@@ -132,7 +132,7 @@ def main():
 
         def emit(event):
             try:
-                sys.stderr.write(EVENT_PREFIX + json.dumps(event, separators=(",", ":"), ensure_ascii=True) + "\\n")
+                sys.stderr.write(EVENT_PREFIX + json.dumps(event, separators=(",", ":"), ensure_ascii=True) + "\n")
                 sys.stderr.flush()
             except Exception:
                 pass
