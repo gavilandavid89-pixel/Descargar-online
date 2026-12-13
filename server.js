@@ -1551,27 +1551,33 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                     errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
                                     requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
-                                recordYtDlpEvent('http_request_failed', 'network_error', 'working', {
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent('http_request_failed', stillWaiting ? 'network_request' : 'network_error', stillWaiting ? 'waiting' : 'working', {
                                     requestId, host, method, handler,
+                                    pendingRequests: activeNetworkRequests.size,
                                     errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
                                     requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
                             } else if (event.event === 'http_response_body_completed') {
                                 ytDlpRuntime.network.bodyCompletedCount++;
-                                recordYtDlpEvent('http_response_body_completed', 'network_response_body', 'working', {
-                                    requestId,
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent('http_response_body_completed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
+                                    requestId, pendingRequests: activeNetworkRequests.size,
                                     bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
                             } else if (event.event === 'http_response_body_failed') {
                                 ytDlpRuntime.network.failureCount++;
-                                recordYtDlpEvent('http_response_body_failed', 'network_response_body', 'working', {
-                                    requestId,
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent('http_response_body_failed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
+                                    requestId, pendingRequests: activeNetworkRequests.size,
                                     errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'TransportError',
                                     bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
                             } else if (event.event === 'http_response_body_closed') {
-                                recordYtDlpEvent('http_response_body_closed', 'network_response_body', 'working', {
-                                    requestId, eofObserved: event.eof_observed === true,
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent('http_response_body_closed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
+                                    requestId, pendingRequests: activeNetworkRequests.size,
+                                    eofObserved: event.eof_observed === true,
                                     bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
                             }
