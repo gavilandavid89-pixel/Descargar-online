@@ -65,6 +65,10 @@ test('la prueba manual de capacidad mezcla descargas 1080p con una transcripció
     assert.match(workflow, /expectedActiveDownloads:\s*3/);
     assert.match(workflow, /x-actual-height/);
     assert.match(workflow, /1600p exacto|1080p exacto/);
+    assert.match(workflow, /push:\s*\n\s*branches: \[main\]/);
+    assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
 });
 
 test('las búsquedas de subtítulos de transcripción comparten el semáforo global de yt-dlp', () => {
