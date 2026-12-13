@@ -113,7 +113,7 @@ test('la descarga compara la altura real de FFprobe con la altura de la pista se
     assert.ok(headers > validation, 'las cabeceras se publican después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
     assert.match(source, /require\('\.\/media-quality'\)/);
-    assert.match(source, /if \(!finalProbe\?\.audio\) throw new Error/);
+    assert.match(source, /if \(!finalProbe\?\.video\) throw new Error/);
 });
 
 test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
@@ -286,7 +286,7 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
 
 test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push\('🔇'\)/);
+    assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
     assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')");
@@ -321,12 +321,12 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 });
 
 
-test('solo muestra el símbolo de silencio cuando no hay audio integrado ni pista separada', () => {
+test('etiqueta como sin audio los formatos sin pista integrada ni combinación disponible', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
     assert.match(server, /canCombineAudio: f\.canCombineAudio/);
-    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio === false\) details\.push/);
+    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
     assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
 });
 
