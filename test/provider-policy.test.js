@@ -416,7 +416,8 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
 test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const details = \[\]/);
-    assert.match(ui, /if \(width > 0 && height > 0\)/);
+    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(ui, /src="\/video-resolution\.js"/);
     assert.match(ui, /if \(rateLabel\) details\.push/);
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
@@ -441,16 +442,19 @@ test('la lista de formatos clasifica todos los proveedores sin referencias globa
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     assert.ok(start >= 0 && end > start, 'debe existir el renderizador de formatos');
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /const isProviderFormat = isGenDownloadFormat \|\| Boolean\(f\.directDownload\)/);
+    assert.match(renderer, /const isProviderFormat = Boolean\(f\.directDownload\) \|\|/);
     assert.match(renderer, /formatId\.startsWith\('cobalt-direct'\)/);
     assert.match(renderer, /formatId\.startsWith\('tiktok-direct-'\)/);
     assert.match(renderer, /!isProviderFormat/);
 });
 
-test('GenDownload muestra la etiqueta de calidad sin presentarla como alto en píxeles', () => {
+test('la etiqueta de resolución prefiere dimensiones verificables y conserva la etiqueta del proveedor si faltan', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /const isGenDownloadFormat = String\(f\.formatId \|\| ''\)\.startsWith\('gendownload-'\)/);
-    assert.match(ui, /\(f\.directDownload \|\| isGenDownloadFormat\).*f\.quality/);
+    const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
+    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(helper, /Math\.min\(width, height\)/);
+    assert.match(helper, /if \(quality\) return quality/);
+    assert.match(helper, /Alto: .* px/);
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
