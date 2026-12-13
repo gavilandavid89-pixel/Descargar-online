@@ -39,8 +39,7 @@ function isAllowedGenDownloadStreamUrl(value) {
 }
 
 
-function describeProviderPayloadShape(value, path = '
-, output = [], limit = 1200) {
+function describeProviderPayloadShape(value, path = 'root', output = [], limit = 1200) {
     if (output.length >= limit) return output;
     const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
     if (Array.isArray(value)) {
