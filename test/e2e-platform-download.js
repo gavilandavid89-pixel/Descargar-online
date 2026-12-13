@@ -183,9 +183,10 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const selectedHeight=Number(selected.height);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
-  const heightMatches=actualHeight===selectedHeight;
-  const headerMatches=actualHeightHeader===actualHeight;
   const widthKnown=Number(selected.width)>0;
+  const qualityHeight=Math.min(actualWidth,actualHeight);
+  const heightMatches=widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight;
+  const headerMatches=actualHeightHeader===actualHeight;
   const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
@@ -193,10 +194,11 @@ async function testPlatform(platform,rawUrl,hosts){
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
-   note:'FFprobe verificó la altura real y se exige coincidencia exacta con la pista seleccionada y con la cabecera del servidor'
+   effectiveQualityHeight:qualityHeight,
+   note:'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
   };
   if(!heightMatches)
-   throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+actualHeight+'p en el archivo entregado');
+   throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
   if(!headerMatches)
    throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
   if(!widthMatches)
