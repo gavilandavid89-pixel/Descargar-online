@@ -41,6 +41,12 @@ jobs:
           cat /tmp/health.json || true
           exit 1
 
+      - name: Install FFmpeg for independent resolution verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
+
       - name: Run two independent exact-1080p format resolutions and three concurrent downloads
         env:
           BASE_URL: https://descargar-online.onrender.com
@@ -49,6 +55,8 @@ jobs:
           node <<'NODE'
           const { randomBytes } = require('node:crypto');
           const { performance } = require('node:perf_hooks');
+          const fs = require('node:fs/promises');
+          const { execFileSync } = require('node:child_process');
           const base = process.env.BASE_URL;
           const videoUrls = JSON.parse(process.env.VIDEO_URLS);
           const timeout = ms => AbortSignal.timeout(ms);
@@ -154,19 +162,18 @@ jobs:
                 const message = (await response.text()).slice(0, 500);
                 throw new Error(kind + ' HTTP ' + response.status + ': ' + message);
               }
-              const actualHeight = Number(response.headers.get('x-actual-height') || 0);
-              if (expectedHeight && actualHeight !== expectedHeight) {
-                await response.body?.cancel();
-                throw new Error(kind + ' devolvió ' + actualHeight + 'p en lugar de 1080p exacto');
-              }
+              const actualHeightHeader = Number(response.headers.get('x-actual-height') || 0);
               const reader = response.body?.getReader();
               if (!reader) throw new Error(kind + ' response has no body');
               let bytes = 0;
+              const chunks = [];
               try {
                 while (true) {
                   const part = await reader.read();
                   if (part.done) break;
-                  bytes += part.value?.byteLength || 0;
+                  const chunk = Buffer.from(part.value || []);
+                  bytes += chunk.length;
+                  chunks.push(chunk);
                   if (bytes > 120 * 1024 * 1024) {
                     await reader.cancel();
                     throw new Error(kind + ' test file exceeded 120 MB safety cap');
@@ -176,7 +183,31 @@ jobs:
                 try { reader.releaseLock(); } catch {}
               }
               if (bytes < 1024) throw new Error(kind + ' returned too few bytes: ' + bytes);
-              return { kind, jobId, status: response.status, actualHeight: actualHeight || null, bytes, elapsedMs: Math.round(performance.now() - start) };
+              const filePath = '/tmp/render-capacity-' + kind + '-' + jobId + '.media';
+              try {
+                await fs.writeFile(filePath, Buffer.concat(chunks));
+                const probe = JSON.parse(execFileSync('ffprobe', [
+                  '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
+                  '-of', 'json', filePath
+                ], { encoding: 'utf8', timeout: 20000 }));
+                const video = (probe.streams || []).find(stream => stream.codec_type === 'video');
+                const audio = (probe.streams || []).some(stream => stream.codec_type === 'audio');
+                const actualHeight = Number(video?.height || 0);
+                if (kind === 'audio' && !audio) throw new Error('audio file has no audio stream');
+                if (expectedHeight && actualHeight !== expectedHeight) {
+                  throw new Error(kind + ' FFprobe found ' + actualHeight + 'p instead of selected 1080p');
+                }
+                if (expectedHeight && actualHeightHeader !== actualHeight) {
+                  throw new Error(kind + ' header height ' + actualHeightHeader + 'p differs from FFprobe ' + actualHeight + 'p');
+                }
+                return {
+                  kind, jobId, status: response.status,
+                  actualHeight: actualHeight || null, actualHeightHeader: actualHeightHeader || null,
+                  bytes, elapsedMs: Math.round(performance.now() - start)
+                };
+              } finally {
+                await fs.rm(filePath, { force: true }).catch(() => {});
+              }
             } finally {
               state.done = true;
               await watcher;
