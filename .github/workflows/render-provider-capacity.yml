@@ -1,11 +1,11 @@
 name: Render provider capacity test
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/render-provider-capacity.yml"
   workflow_dispatch:
+
+concurrency:
+  group: render-provider-capacity
+  cancel-in-progress: true
 
 permissions:
   contents: read
