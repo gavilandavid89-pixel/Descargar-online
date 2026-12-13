@@ -6,6 +6,10 @@ async function raceProviders(providers, parentSignal, options = {}) {
             typeof provider.name !== 'string' || !provider.name.trim())) {
         throw new TypeError('Se requieren al menos dos proveedores válidos para iniciar una carrera.');
     }
+    const names = providers.map(provider => provider.name);
+    if (new Set(names).size !== names.length) {
+        throw new TypeError('Cada proveedor debe tener un nombre único dentro de la carrera.');
+    }
     const timeoutMs = Number(options.timeoutMs || 0);
     if (timeoutMs && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000)) {
         throw new RangeError('El límite de la carrera debe estar entre 1000 y 120000 ms.');
@@ -18,6 +22,7 @@ async function raceProviders(providers, parentSignal, options = {}) {
 
     const controller = new AbortController();
     let timer;
+    let winnerSelected = false;
     const providerStates = new Map(providers.map(provider => [provider.name, { state: 'waiting' }]));
     const publishTick = () => {
         if (typeof options.onTick !== 'function') return;
@@ -55,8 +60,16 @@ async function raceProviders(providers, parentSignal, options = {}) {
         })
         .then(value => {
             if (value === null || value === undefined || value === false) {
-                throw new Error('El proveedor ' + name + ' no devolvió un resultado válido.');
+                const error = new Error('El proveedor no devolvió un resultado válido.');
+                error.code = 'INVALID_PROVIDER_RESULT';
+                throw error;
             }
+            if (controller.signal.aborted || winnerSelected) {
+                const error = abortError(controller.signal.reason);
+                error.name = 'AbortError';
+                throw error;
+            }
+            winnerSelected = true;
             const state = providerStates.get(name);
             state.state = 'success';
             state.finishedAt = Date.now();
@@ -65,9 +78,10 @@ async function raceProviders(providers, parentSignal, options = {}) {
         })
         .catch(error => {
             const state = providerStates.get(name);
-            state.state = controller.signal.aborted ? 'cancelled' : 'failed';
+            state.state = controller.signal.aborted || winnerSelected ? 'cancelled' : 'failed';
             state.finishedAt = Date.now();
-            state.error = String(error?.message || error).slice(0, 180);
+            const code = String(error?.code || '');
+            state.errorCode = /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'PROVIDER_FAILED';
             publishTick();
             throw error;
         }));

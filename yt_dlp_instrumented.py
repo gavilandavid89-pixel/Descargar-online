@@ -4,14 +4,53 @@
 Only host, method, handler, status, duration and exception class are emitted.
 URLs, paths, query strings, request/response headers and bodies are never logged.
 """
+import ipaddress
 import json
 import os
+import socket
 import sys
 import time
 from urllib.parse import urlsplit
 
 
 EVENT_PREFIX = "YTDLP_NET "
+
+
+def install_public_dns_guard(socket_module=socket, cache_ttl=30, max_entries=256, clock=time.monotonic):
+    """Reject non-global DNS answers and pin validated getaddrinfo results briefly."""
+    original_getaddrinfo = socket_module.getaddrinfo
+    cache = {}
+
+    def guarded_getaddrinfo(host, port, *args, **kwargs):
+        hostname = str(host or "").strip("[]").lower()
+        key = (hostname, port, args, tuple(sorted(kwargs.items())))
+        now = clock()
+        cached = cache.get(key)
+        if cached and now - cached[0] < cache_ttl:
+            return cached[1]
+        try:
+            literal = ipaddress.ip_address(hostname.split("%", 1)[0])
+            if not literal.is_global:
+                raise OSError("Blocked non-public network destination")
+        except ValueError:
+            pass
+        records = original_getaddrinfo(host, port, *args, **kwargs)
+        addresses = []
+        for record in records:
+            try:
+                addresses.append(ipaddress.ip_address(str(record[4][0]).split("%", 1)[0]))
+            except (ValueError, IndexError, TypeError):
+                raise OSError("Unverifiable network destination")
+        if not addresses or any(not address.is_global for address in addresses):
+            raise OSError("Blocked non-public network destination")
+        if len(cache) >= max_entries:
+            oldest = min(cache, key=lambda item: cache[item][0])
+            cache.pop(oldest, None)
+        cache[key] = (now, records)
+        return records
+
+    socket_module.getaddrinfo = guarded_getaddrinfo
+    return original_getaddrinfo
 
 
 def install_network_instrumentation(request_handler_cls, emit):
@@ -135,6 +174,8 @@ def install_network_instrumentation(request_handler_cls, emit):
 def main():
     if os.environ.get("YTDLP_NETWORK_DIAGNOSTICS") == "1":
         from yt_dlp.networking.common import RequestHandler
+
+        install_public_dns_guard()
 
         def emit(event):
             try:

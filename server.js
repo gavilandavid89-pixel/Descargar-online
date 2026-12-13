@@ -34,9 +34,15 @@ const YOUTUBE_STATUS_TTL = 5 * 60 * 1000;
 function setYoutubeExtractionStatus(id, patch) {
     if (!/^[a-f0-9]{12}$/i.test(String(id || ''))) return;
     const now = Date.now();
-    for (const [key, value] of youtubeExtractionStatuses) if (now - value.updatedAt > YOUTUBE_STATUS_TTL) youtubeExtractionStatuses.delete(key);
+    for (const [key, value] of youtubeExtractionStatuses) {
+        if (now - value.updatedAt > YOUTUBE_STATUS_TTL) youtubeExtractionStatuses.delete(key);
+    }
     const current = youtubeExtractionStatuses.get(id) || { status: 'starting', providers: {}, createdAt: now };
+    youtubeExtractionStatuses.delete(id);
     youtubeExtractionStatuses.set(id, { ...current, ...patch, updatedAt: now });
+    while (youtubeExtractionStatuses.size > 512) {
+        youtubeExtractionStatuses.delete(youtubeExtractionStatuses.keys().next().value);
+    }
 }
 
 // Concurrencia controlada: todas las solicitudes se encolan; no se rechazan por cantidad.
@@ -103,22 +109,52 @@ function isPrivateAddress(address) {
     const family = net.isIP(address);
     if (family === 4) {
         const p = address.split('.').map(Number);
-        return p[0] === 0 || p[0] === 10 || p[0] === 127 ||
-            (p[0] === 169 && p[1] === 254) ||
-            (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-            (p[0] === 192 && p[1] === 168) ||
-            (p[0] === 100 && p[1] >= 64 && p[1] <= 127) ||
-            p[0] >= 224;
+        const inRange = (base, mask) => {
+            const value = p.reduce((acc, octet) => (acc * 256) + octet, 0);
+            const network = base.split('.').map(Number).reduce((acc, octet) => (acc * 256) + octet, 0);
+            const block = Math.pow(2, 32 - mask);
+            return Math.floor(value / block) === Math.floor(network / block);
+        };
+        return [
+            ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10],
+            ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+            ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24],
+            ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+            ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]
+        ].some(([base, mask]) => inRange(base, mask));
     }
     if (family === 6) {
         const normalized = address.toLowerCase().split('%')[0];
-        return normalized === '::' || normalized === '::1' ||
-            normalized.startsWith('fc') || normalized.startsWith('fd') ||
-            normalized.startsWith('fe8') || normalized.startsWith('fe9') ||
-            normalized.startsWith('fea') || normalized.startsWith('feb') ||
-            normalized.startsWith('::ffff:') || !/^[23]/.test(normalized);
+        return !/^[23]/.test(normalized) ||
+            normalized.startsWith('2001:db8:') ||
+            normalized.startsWith('2001:10:') ||
+            normalized.startsWith('2002:') ||
+            normalized.startsWith('::ffff:');
     }
     return true;
+}
+
+async function resolveAndAssertPublicHost(hostname, message = 'El enlace resuelve a una dirección no pública.') {
+    const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) throw new Error(message);
+    if (net.isIP(host)) {
+        if (isPrivateAddress(host)) throw new Error(message);
+        return [];
+    }
+    let timer;
+    try {
+        const records = await Promise.race([
+            dns.lookup(host, { all: true, verbatim: true }),
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('DNS_TIMEOUT')), 3000); })
+        ]);
+        if (!records.length || records.some(record => isPrivateAddress(record.address))) throw new Error(message);
+        return records;
+    } catch (error) {
+        if (error?.message === message) throw error;
+        throw new Error(error?.message === 'DNS_TIMEOUT' ? 'La resolución DNS superó el tiempo permitido.' : 'No se pudo validar la dirección pública del enlace.');
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 async function assertPublicHttpsUrl(value) {
@@ -126,18 +162,7 @@ async function assertPublicHttpsUrl(value) {
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
         throw new Error('Solo se admiten enlaces HTTPS públicos para archivos directos.');
     }
-    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
-        throw new Error('El enlace no apunta a un servidor público válido.');
-    }
-    if (net.isIP(hostname)) {
-        if (isPrivateAddress(hostname)) throw new Error('No se permiten direcciones de red privadas.');
-    } else {
-        const records = await dns.lookup(hostname, { all: true, verbatim: true });
-        if (!records.length || records.some(record => isPrivateAddress(record.address))) {
-            throw new Error('El enlace resuelve a una dirección no pública.');
-        }
-    }
+    await resolveAndAssertPublicHost(parsed.hostname, 'No se permiten direcciones de red privadas.');
     return parsed;
 }
 
@@ -149,23 +174,11 @@ async function assertPublicHttpUrl(value) {
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
         throw new Error('Solo se admiten enlaces HTTP o HTTPS públicos, sin credenciales.');
     }
-    const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-    if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
-        throw new Error('No se permiten direcciones locales o privadas.');
-    }
-    if (net.isIP(hostname)) {
-        if (isPrivateAddress(hostname)) throw new Error('No se permiten direcciones de red privadas.');
-    } else {
-        let records;
-        try { records = await dns.lookup(hostname, { all: true, verbatim: true }); }
-        catch { throw new Error('No se pudo resolver el dominio del enlace.'); }
-        if (!records.length || records.some(record => isPrivateAddress(record.address))) {
-            throw new Error('El enlace resuelve a una dirección no pública.');
-        }
-    }
+    await resolveAndAssertPublicHost(parsed.hostname);
     return parsed;
 }
 
+async function fetchPublicImage
 async function fetchPublicImage(url, method = 'HEAD', signal = undefined) {
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
@@ -510,6 +523,7 @@ function runBinary(args, options = {}) {
         const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
         const child = spawn(binary, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
+            detached: options.killProcessGroup === true,
             env: options.env ? { ...process.env, ...options.env } : process.env
         });
         const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000;
@@ -527,9 +541,16 @@ function runBinary(args, options = {}) {
         let timedOut = false;
         let timeoutHandle;
         let killHandle;
+        let groupTerminationRequested = false;
+        const signalChildTree = signal => {
+            if (options.killProcessGroup === true && Number.isInteger(child.pid) && child.pid > 1) {
+                try { process.kill(-child.pid, signal); return; } catch {}
+            }
+            try { child.kill(signal); } catch {}
+        };
         const cleanup = () => {
             clearTimeout(timeoutHandle);
-            clearTimeout(killHandle);
+            if (!groupTerminationRequested) clearTimeout(killHandle);
             options.signal?.removeEventListener('abort', abortChild);
         };
         const finish = (fn, value) => {
@@ -539,13 +560,11 @@ function runBinary(args, options = {}) {
             fn(value);
         };
         const abortChild = () => {
-            if (child.exitCode === null && !child.killed) {
-                child.kill('SIGTERM');
-                killHandle = setTimeout(() => {
-                    if (child.exitCode === null) child.kill('SIGKILL');
-                }, killGraceMs);
-                killHandle.unref?.();
-            }
+            if (child.exitCode !== null || child.killed || groupTerminationRequested) return;
+            groupTerminationRequested = true;
+            signalChildTree('SIGTERM');
+            killHandle = setTimeout(() => signalChildTree('SIGKILL'), killGraceMs);
+            killHandle.unref?.();
         };
         timeoutHandle = setTimeout(() => {
             timedOut = true;
@@ -555,20 +574,25 @@ function runBinary(args, options = {}) {
         if (options.signal?.aborted) abortChild();
         else options.signal?.addEventListener('abort', abortChild, { once: true });
         if (typeof options.onSpawn === 'function') child.once('spawn', () => { try { options.onSpawn(child.pid); } catch {} });
-        child.stdout.on('data', d => { if (stdout.length < 8 * 1024 * 1024) stdout += d.toString(); });
+        child.stdout.on('data', d => {
+            const remaining = (8 * 1024 * 1024) - stdout.length;
+            if (remaining > 0) stdout += d.toString().slice(0, remaining);
+        });
         let stderrLineBuffer = '';
         const emitStderrLines = chunk => {
             stderrLineBuffer += chunk.toString();
             const lines = stderrLineBuffer.split(/\r?\n/);
             stderrLineBuffer = lines.pop() || '';
+            if (stderrLineBuffer.length > 16 * 1024) stderrLineBuffer = '';
             for (const line of lines) {
-                if (typeof options.onStderrLine === 'function' && line.trim()) {
+                if (line.length <= 16 * 1024 && typeof options.onStderrLine === 'function' && line.trim()) {
                     try { options.onStderrLine(line); } catch {}
                 }
             }
         };
         child.stderr.on('data', d => {
-            if (stderr.length < 256 * 1024) stderr += d.toString();
+            const remaining = (256 * 1024) - stderr.length;
+            if (remaining > 0) stderr += d.toString().slice(0, remaining);
             emitStderrLines(d);
         });
         child.on('error', error => finish(reject, error));
@@ -1428,7 +1452,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             state: 'starting', phase: 'starting',
                             eventCount: 0, lastActivityAt: null, lastEvent: null,
                             activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null,
-                            network: { requestCount: 0, responseCount: 0, failureCount: 0, httpErrorCount: 0, bodyCompletedCount: 0, pendingRequests: 0, lastStatus: null, lastHost: null }
+                            network: { requestCount: 0, responseCount: 0, failureCount: 0, httpErrorCount: 0, bodyCompletedCount: 0, pendingRequests: 0, droppedTrackingCount: 0, lastStatus: null, lastHost: null }
                         };
                         latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
@@ -1521,6 +1545,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             const method = typeof event.method === 'string' && /^[A-Z]{1,12}$/.test(event.method) ? event.method : 'GET';
                             const handler = typeof event.handler === 'string' ? event.handler.replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 48) : 'unknown';
                             if (event.event === 'http_request_started') {
+                                if (activeNetworkRequests.has(requestId)) return true;
+                                if (activeNetworkRequests.size >= 64) {
+                                    ytDlpRuntime.network.droppedTrackingCount++;
+                                    recordYtDlpEvent('http_request_tracking_limit', 'network_request', 'waiting', {
+                                        pendingRequests: activeNetworkRequests.size
+                                    });
+                                    return true;
+                                }
                                 const startedAt = Date.now();
                                 activeNetworkRequests.set(requestId, { startedAt, host, method, handler });
                                 ytDlpRuntime.network.requestCount++;
@@ -1637,6 +1669,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
+                                killProcessGroup: true,
                                 env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
                                 redactStderr: true,
                                 onStderrLine: onYtDlpStderrLine,
@@ -2935,7 +2968,10 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
     const id = String(req.params.diagnosticId || '');
     if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de estado no válido.' });
     const status = youtubeExtractionStatuses.get(id);
-    if (!status || Date.now() - status.updatedAt > YOUTUBE_STATUS_TTL) return res.status(404).json({ error: 'Estado de extracción no disponible.' });
+    if (!status || Date.now() - status.updatedAt > YOUTUBE_STATUS_TTL) {
+        youtubeExtractionStatuses.delete(id);
+        return res.status(404).json({ error: 'Estado de extracción no disponible.' });
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.json({ diagnosticId: id, ...status });
 });

@@ -88,3 +88,40 @@ test('raceProviders publishes actual provider state transitions without syntheti
     assert.ok(snapshots.some(snapshot => snapshot.fast?.state === 'success'));
     assert.ok(snapshots.some(snapshot => snapshot.slow?.state === 'processing'));
 });
+
+
+test('raceProviders rejects duplicate provider names before starting either provider', async () => {
+    let started = false;
+    await assert.rejects(raceProviders([
+        { name: 'same', run: async () => { started = true; return true; } },
+        { name: 'same', run: async () => { started = true; return true; } }
+    ]), TypeError);
+    assert.equal(started, false);
+});
+
+test('raceProviders never publishes a late provider as a second winner', async () => {
+    let releaseLate;
+    const snapshots = [];
+    const pendingLate = new Promise(resolve => { releaseLate = resolve; });
+    const result = await raceProviders([
+        { name: 'winner', run: async () => ({ formats: ['720p'] }) },
+        { name: 'late', run: async () => pendingLate }
+    ], undefined, { onTick: snapshot => snapshots.push(snapshot) });
+    releaseLate({ formats: ['1080p'] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(result.provider, 'winner');
+    assert.ok(snapshots.some(snapshot => snapshot.late?.state === 'cancelled'));
+    assert.equal(snapshots.at(-1).late?.state, 'cancelled');
+});
+
+test('raceProviders exposes safe error codes, never provider exception messages', async () => {
+    const snapshots = [];
+    await assert.rejects(raceProviders([
+        { name: 'one', run: async () => { throw Object.assign(new Error('https://secret.invalid/file?token=abc'), { code: 'E_PRIVATE' }); } },
+        { name: 'two', run: async () => false }
+    ], undefined, { onTick: snapshot => snapshots.push(snapshot) }));
+    const serialized = JSON.stringify(snapshots);
+    assert.equal(serialized.includes('secret.invalid'), false);
+    assert.equal(serialized.includes('token=abc'), false);
+    assert.equal(snapshots.at(-1).one.errorCode, 'E_PRIVATE');
+});

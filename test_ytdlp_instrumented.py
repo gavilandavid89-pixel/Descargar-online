@@ -1,6 +1,8 @@
 import importlib.util
 import pathlib
+import socket
 import unittest
+from types import SimpleNamespace
 
 
 MODULE_PATH = pathlib.Path(__file__).resolve().parents[0] / "yt_dlp_instrumented.py"
@@ -32,6 +34,35 @@ class FakeResponse:
 
 
 class InstrumentationTests(unittest.TestCase):
+    def test_public_dns_guard_rejects_private_addresses(self):
+        fake_socket = SimpleNamespace(getaddrinfo=lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+        ])
+        MODULE.install_public_dns_guard(fake_socket)
+        with self.assertRaises(OSError):
+            fake_socket.getaddrinfo("rebind.example", 443, 0, socket.SOCK_STREAM)
+
+    def test_public_dns_guard_pins_validated_answer_against_rebinding(self):
+        calls = []
+        def lookup(host, port, *args, **kwargs):
+            calls.append(host)
+            address = "93.184.216.34" if len(calls) == 1 else "127.0.0.1"
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))]
+        fake_socket = SimpleNamespace(getaddrinfo=lookup)
+        MODULE.install_public_dns_guard(fake_socket)
+        first = fake_socket.getaddrinfo("stable.example", 443, 0, socket.SOCK_STREAM)
+        second = fake_socket.getaddrinfo("stable.example", 443, 0, socket.SOCK_STREAM)
+        self.assertEqual(first, second)
+        self.assertEqual(calls, ["stable.example"])
+
+    def test_public_dns_guard_rejects_private_ip_literals_without_dns(self):
+        calls = []
+        fake_socket = SimpleNamespace(getaddrinfo=lambda *args, **kwargs: calls.append(args) or [])
+        MODULE.install_public_dns_guard(fake_socket)
+        with self.assertRaises(OSError):
+            fake_socket.getaddrinfo("169.254.169.254", 443, 0, socket.SOCK_STREAM)
+        self.assertEqual(calls, [])
+
     def test_records_request_headers_and_body_eof_without_url_secrets(self):
         events = []
 
