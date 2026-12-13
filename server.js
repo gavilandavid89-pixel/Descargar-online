@@ -12,6 +12,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight } = require('./media-quality');
+const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { createResourceAdmissionController } = require('./resource-admission');
@@ -783,38 +784,6 @@ function normalizeAudioFormats(output) {
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
         formatId: String(f.format_id)
     }));
-}
-
-const GENDOWNLOAD_MEDIA_HOSTS = Object.freeze([
-    'gendownload.com', 'dl.gendownload.com',
-    'fbcdn.net', 'cdninstagram.com',
-    'tiktokcdn.com', 'tiktokcdn-us.com', 'byteoversea.com',
-    'ibytedtos.com', 'bytefcdn-oversea.com', 'tiktokv.com',
-    'googlevideo.com'
-]);
-
-function isAllowedGenDownloadMediaHost(hostname) {
-    const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
-    return GENDOWNLOAD_MEDIA_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
-}
-
-function isAllowedGenDownloadStreamUrl(value) {
-    try {
-        const parsed = new URL(value);
-        const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-            !isAllowedGenDownloadMediaHost(hostname)) return false;
-        // GenDownload's own signed stream URLs must retain their expected path
-        // and token shape. Known social CDNs may be returned directly by the API.
-        if (hostname === 'gendownload.com' || hostname === 'dl.gendownload.com') {
-            return parsed.pathname === '/api/stream' &&
-                Boolean(parsed.searchParams.get('t')) &&
-                /^\d+$/.test(parsed.searchParams.get('i') || '');
-        }
-        return true;
-    } catch {
-        return false;
-    }
 }
 
 function getFormatHeight(format) {
