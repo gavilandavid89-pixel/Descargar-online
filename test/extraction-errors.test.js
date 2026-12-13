@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
 
 const cases = [
+    ['QUALITY_NOT_AVAILABLE', 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.'],
+    ['PROVIDER_QUALITY_MISMATCH', 'El proveedor declaró 1600p, pero el archivo recibido mide 800p. Se canceló la entrega.'],
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
@@ -66,8 +68,10 @@ test('las rutas públicas muestran el mensaje catalogado o literalmente 137', ()
     assert.equal(String(diagnosticCode(null)), '137');
 });
 
-test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => {
+test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => {
     const messages = {
+        QUALITY_NOT_AVAILABLE: 'La calidad seleccionada ya no está disponible. Analiza el enlace otra vez o elige otra resolución.',
+        PROVIDER_QUALITY_MISMATCH: 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.',
         UNSUPPORTED_PLATFORM: 'Plataforma no compatible.',
         LOGIN_REQUIRED: 'La plataforma exige iniciar sesión.',
         RATE_LIMITED: 'Demasiadas solicitudes; bloqueo temporal.',
@@ -84,6 +88,8 @@ test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => 
         SERVER_ERROR: 'Error interno del servidor de nuestra web.'
     };
     const examples = {
+        QUALITY_NOT_AVAILABLE: 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.',
+        PROVIDER_QUALITY_MISMATCH: 'El proveedor declaró 1600p, pero el archivo recibido mide 800p.',
         UNSUPPORTED_PLATFORM: 'Unsupported URL',
         LOGIN_REQUIRED: 'Login required',
         RATE_LIMITED: 'HTTP Error 429',

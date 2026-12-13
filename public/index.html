@@ -523,6 +523,11 @@
                     }[provider.phase] || 'actividad detectada') + ' · eventos reales: ' + Number(provider.eventCount || 0);
                 }
                 if (name === 'yt-dlp' && provider.state === 'waiting') {
+                    if (provider.phase === 'resource_queue') {
+                        const details = provider.lastEventDetails || {};
+                        return label + ' · esperando cupo de ejecución' +
+                            (Number(details.queueDepth || 0) ? ' · en cola: ' + Number(details.queueDepth) : '');
+                    }
                     if (provider.phase === 'network_request') {
                         const details = provider.lastEventDetails || {};
                         const pending = Number(provider.network?.pendingRequests || details.pendingRequests || 1);

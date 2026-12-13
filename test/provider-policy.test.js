@@ -50,11 +50,81 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     const getInfoStart = source.indexOf('async function getInfo(');
     assert.notEqual(getInfoStart, -1);
     const apiCall = source.indexOf('youtubeApiInfo = await getYouTubeApiInfo(url)', getInfoStart);
-    const extractorCall = source.indexOf('runBinary(extractArgs', getInfoStart);
+    const extractorCall = source.indexOf('runYtDlp(extractArgs', getInfoStart);
     assert.ok(apiCall > getInfoStart, 'la API debe consultarse dentro de getInfo');
     assert.ok(extractorCall > apiCall, 'la extracción de formatos debe ejecutarse después de la API');
     assert.match(source, /formats:\s*\[\]/);
     assert.match(source, /infoOnly:\s*true/);
+});
+
+test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones concurrentes', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
+    assert.match(workflow, /transcribeFromSource/);
+    assert.match(workflow, /\/api\/transcription\/jobs\/from-source/);
+    assert.match(workflow, /transcriptionJobs:\s*2/);
+    assert.match(workflow, /expectedActiveTranscriptions:\s*1/);
+    assert.match(workflow, /expectedQueuedTranscriptions:\s*1/);
+    assert.match(workflow, /queuedTranscriptions !== 1/);
+    assert.match(workflow, /activeTranscriptions !== 1/);
+    assert.match(workflow, /expectedActiveDownloads:\s*3/);
+    assert.match(workflow, /x-actual-height/);
+    assert.match(workflow, /execFileSync\('ffprobe'/);
+    assert.match(workflow, /FFprobe found/);
+    assert.match(workflow, /1600p exacto|1080p exacto/);
+    assert.match(workflow, /push:\s*\n\s*branches: \[main\]/);
+    assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /commit: process\.env\.RENDER_GIT_COMMIT \|\| null/);
+});
+
+test('el script Node de la prueba de capacidad compila antes de llegar a producción', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
+    const match = workflow.match(/node <<'NODE'\n([\s\S]*?)\n\s+NODE/);
+    assert.ok(match, 'debe existir un bloque Node ejecutable');
+    const script = match[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
+    assert.doesNotThrow(() => new (require('node:vm').Script)(script));
+});
+
+test('las búsquedas de subtítulos de transcripción comparten el semáforo global de yt-dlp', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const manager = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
+    assert.match(server, /createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore \}\)/);
+    assert.match(manager, /options\.ytDlpSemaphore\.acquire/);
+    assert.match(manager, /extractorSlot\?\.release\(\)/);
+    assert.match(manager, /yt_dlp_extractor_slot_queued/);
+    assert.match(manager, /yt_dlp_extractor_slot_acquired/);
+});
+
+test('la selección de calidad nunca sustituye una pista solicitada por otra de menor resolución', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('const exact = info.formats', source.indexOf("app.post('/api/download-best'"));
+    const end = source.indexOf('const selectedHeight = Number(selected.height)', start);
+    const selection = source.slice(start, end);
+    assert.match(selection, /const selected = requestedFormat \|\| exact/);
+    assert.doesNotMatch(selection, /height\) < height|lowerOrEqual/);
+    assert.match(selection, /No se sustituirá automáticamente por una resolución inferior/);
+});
+
+test('la descarga compara la altura real de FFprobe con la altura de la pista seleccionada antes de enviar el archivo', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const validation = source.indexOf('const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height)');
+    const headers = source.indexOf("res.setHeader('X-Actual-Height', String(finalProbe.height))");
+    const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
+    assert.ok(validation >= 0, 'la altura se verifica con FFprobe');
+    assert.ok(headers > validation, 'las cabeceras se publican después de validar');
+    assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
+    assert.match(source, /require\('\.\/media-quality'\)/);
+});
+
+test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /const ytDlpExtractionSemaphore = createSemaphore\(MAX_CONCURRENT_YTDLP_EXTRACTORS\)/);
+    assert.match(source, /async function runYtDlp\(args, options = \{\}\) \{[\s\S]*?ytDlpExtractionSemaphore\.acquire\(options\.signal/);
+    assert.equal((source.match(/await runBinary\(/g) || []).length, 4,
+        'solo el wrapper global y las tres rutas de descarga pueden invocar runBinary directamente');
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal \}\)/);
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal \}\)/);
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
 test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor perdedor', () => {
@@ -187,7 +257,7 @@ test('TikTok short-link resolver uses yt-dlp only to obtain a canonical public U
             } catch { return false; }
         },
         buildBaseArgs: () => ({ jsRuntimes: 'deno', userAgent: 'TikTok test UA' }),
-        runBinary: async (args, options) => {
+        runYtDlp: async (args, options) => {
             capturedArgs = args;
             capturedOptions = options;
             return { stdout: JSON.stringify({ webpage_url: 'https://www.tiktok.com/@creator/video/123456789' }) };
@@ -482,7 +552,7 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
     assert.match(server, /findSelectedAudio/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
-    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription \}\)\)/);
+    assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore \}\)\)/);
 });
 
 test('la normalización de pistas de audio conserva únicamente metadatos técnicos reales', () => {
@@ -571,8 +641,12 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     assert.match(race, /new Set\(names\)\.size/);
     assert.match(race, /winnerSelected/);
     assert.match(race, /errorCode/);
-    assert.match(server, /const downloadWaiters = \[\]/);
-    assert.match(server, /function acquireDownloadSlot\(\)/);
+    assert.match(server, /const downloadSemaphore = createSemaphore\(MAX_ACTIVE_DOWNLOADS\)/);
+    assert.match(server, /function acquireDownloadSlot\(signal\)/);
+    assert.match(server, /sourceSlot = await acquireDownloadSlot\(timeout\.signal\)/);
+    assert.match(server, /sourceSlot\.release\(\)/);
+    assert.match(server, /slot = await acquireDownloadSlot\(controller\.signal\)/);
+    assert.match(server, /slot = await acquireDownloadSlot\(downloadAbortController\.signal\)/);
 });
 
 

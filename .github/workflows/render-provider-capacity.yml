@@ -1,0 +1,259 @@
+name: Render provider capacity test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/render-provider-capacity.yml"
+      - "server.js"
+      - "media-quality.js"
+      - "transcription/**"
+  workflow_dispatch:
+
+concurrency:
+  group: render-provider-capacity
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  production-capacity:
+    name: Mixed 1080p downloads and transcription against Render production
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Wait for production health and the exact deployed commit
+        env:
+          BASE_URL: https://descargar-online.onrender.com
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          for attempt in $(seq 1 60); do
+            code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 25 "$BASE_URL/api/health" || true)
+            commit=$(jq -r '.commit // empty' /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json && [ "$commit" = "$EXPECTED_COMMIT" ]; then
+              echo "Production is healthy on the expected commit $commit."
+              exit 0
+            fi
+            echo "Waiting for expected production commit ($attempt/60, HTTP $code, commit ${commit:-unknown}, expected $EXPECTED_COMMIT)..."
+            sleep 5
+          done
+          cat /tmp/health.json || true
+          exit 1
+
+      - name: Install FFmpeg for independent resolution verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
+
+      - name: Run two independent exact-1080p format resolutions and three concurrent downloads
+        env:
+          BASE_URL: https://descargar-online.onrender.com
+          VIDEO_URLS: '["https://www.youtube.com/watch?v=U_GQ65c2jrk","https://www.youtube.com/watch?v=ma6wr5mTsbg"]'
+        run: |
+          node <<'NODE'
+          const { randomBytes } = require('node:crypto');
+          const { performance } = require('node:perf_hooks');
+          const fs = require('node:fs/promises');
+          const { execFileSync } = require('node:child_process');
+          const base = process.env.BASE_URL;
+          const videoUrls = JSON.parse(process.env.VIDEO_URLS);
+          const timeout = ms => AbortSignal.timeout(ms);
+          const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+          const started = performance.now();
+
+          async function getFormats(url) {
+            const response = await fetch(base + '/api/formats', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ url }),
+              signal: timeout(240000)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error('formats HTTP ' + response.status + ': ' + (data.error || 'no detail'));
+            const video = (data.formats || []).find(item => Number(item.height) === 1080 && item.formatId);
+            const audio = (data.audioFormats || []).find(item => item.formatId);
+            if (!video || !audio) {
+              const available = [...new Set((data.formats || []).map(item => Number(item.height)).filter(Boolean))].sort((a,b)=>a-b);
+              throw new Error('Fuente sin 1080p exacto: ' + url + '. Alturas disponibles: ' + available.join(', '));
+            }
+            return { video, audio, diagnosticId: data.diagnosticId, duration: Number(data.duration || 0) };
+          }
+
+          async function watchDownload(jobId, state) {
+            while (!state.done) {
+              await sleep(2500);
+              if (state.done) break;
+              try {
+                const response = await fetch(base + '/api/download-status/' + jobId, {
+                  signal: timeout(15000), cache: 'no-store'
+                });
+                if (!response.ok) continue;
+                const data = await response.json();
+                const signature = [data.status, data.phase, data.percent, data.bytesSent].join('|');
+                if (signature !== state.lastSignature) {
+                  state.lastSignature = signature;
+                  console.log('DOWNLOAD_PROGRESS ' + JSON.stringify({ jobId, status: data.status, phase: data.phase, percent: data.percent, bytesSent: data.bytesSent }));
+                }
+              } catch {}
+            }
+          }
+
+          async function transcribeFromSource(formatId) {
+            const start = performance.now();
+            const created = await fetch(base + '/api/transcription/jobs/from-source', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ formatId }),
+              signal: timeout(60000)
+            });
+            const createdData = await created.json().catch(() => ({}));
+            if (!created.ok || !/^[a-f0-9]{32}$/.test(String(createdData.id || ''))) {
+              throw new Error('transcription HTTP ' + created.status + ': ' + (createdData.error || 'invalid job'));
+            }
+            const jobId = createdData.id;
+            const initialStatus = String(createdData.status || 'unknown');
+            let finalStatus = null;
+            while (performance.now() - start < 15 * 60 * 1000) {
+              await sleep(5000);
+              const response = await fetch(base + '/api/transcription/jobs/' + jobId, {
+                signal: timeout(15000), cache: 'no-store'
+              });
+              if (!response.ok) throw new Error('transcription status HTTP ' + response.status);
+              finalStatus = await response.json();
+              console.log('TRANSCRIPTION_PROGRESS ' + JSON.stringify({
+                jobId, status: finalStatus.status, phase: finalStatus.phase,
+                progress: finalStatus.progress, currentProcess: finalStatus.currentProcess || null
+              }));
+              if (finalStatus.status === 'completed') break;
+              if (finalStatus.status === 'failed') throw new Error('transcription job failed at phase ' + finalStatus.phase);
+            }
+            if (finalStatus?.status !== 'completed') throw new Error('transcription timed out after 15 minutes');
+            const ticksResponse = await fetch(base + '/api/transcription/jobs/' + jobId + '/ticks', {
+              signal: timeout(15000), cache: 'no-store'
+            });
+            if (!ticksResponse.ok) throw new Error('transcription ticks HTTP ' + ticksResponse.status);
+            const tickData = await ticksResponse.json();
+            const tickTypes = [...new Set((tickData.ticks || []).map(tick => tick.type))].sort();
+            if (!tickTypes.includes('job_completed')) throw new Error('transcription completed without a persisted job_completed tick');
+            return {
+              jobId, initialStatus, status: finalStatus.status, elapsedMs: Math.round(performance.now() - start),
+              tickCount: (tickData.ticks || []).length,
+              path: tickTypes.includes('subtitle_lookup_completed') ? 'subtitles' :
+                tickTypes.includes('external_transcription_completed') ? 'external-provider' : 'local-fallback',
+              tickTypes
+            };
+          }
+
+          async function consumeDownload(kind, url, body, expectedHeight = null) {
+            const jobId = randomBytes(12).toString('hex');
+            const state = { done: false, lastSignature: '' };
+            const watcher = watchDownload(jobId, state);
+            const start = performance.now();
+            try {
+              const endpoint = kind === 'audio' ? '/api/download-audio' : '/api/download-best';
+              const response = await fetch(base + endpoint, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ ...body, jobId }),
+                signal: timeout(600000)
+              });
+              if (!response.ok) {
+                const message = (await response.text()).slice(0, 500);
+                throw new Error(kind + ' HTTP ' + response.status + ': ' + message);
+              }
+              const actualHeightHeader = Number(response.headers.get('x-actual-height') || 0);
+              const reader = response.body?.getReader();
+              if (!reader) throw new Error(kind + ' response has no body');
+              let bytes = 0;
+              const chunks = [];
+              try {
+                while (true) {
+                  const part = await reader.read();
+                  if (part.done) break;
+                  const chunk = Buffer.from(part.value || []);
+                  bytes += chunk.length;
+                  chunks.push(chunk);
+                  if (bytes > 120 * 1024 * 1024) {
+                    await reader.cancel();
+                    throw new Error(kind + ' test file exceeded 120 MB safety cap');
+                  }
+                }
+              } finally {
+                try { reader.releaseLock(); } catch {}
+              }
+              if (bytes < 1024) throw new Error(kind + ' returned too few bytes: ' + bytes);
+              const filePath = '/tmp/render-capacity-' + kind + '-' + jobId + '.media';
+              try {
+                await fs.writeFile(filePath, Buffer.concat(chunks));
+                const probe = JSON.parse(execFileSync('ffprobe', [
+                  '-v', 'error', '-show_entries', 'stream=codec_type,width,height',
+                  '-of', 'json', filePath
+                ], { encoding: 'utf8', timeout: 20000 }));
+                const video = (probe.streams || []).find(stream => stream.codec_type === 'video');
+                const audio = (probe.streams || []).some(stream => stream.codec_type === 'audio');
+                const actualHeight = Number(video?.height || 0);
+                if (kind === 'audio' && !audio) throw new Error('audio file has no audio stream');
+                if (expectedHeight && actualHeight !== expectedHeight) {
+                  throw new Error(kind + ' FFprobe found ' + actualHeight + 'p instead of selected 1080p');
+                }
+                if (expectedHeight && actualHeightHeader !== actualHeight) {
+                  throw new Error(kind + ' header height ' + actualHeightHeader + 'p differs from FFprobe ' + actualHeight + 'p');
+                }
+                return {
+                  kind, jobId, status: response.status,
+                  actualHeight: actualHeight || null, actualHeightHeader: actualHeightHeader || null,
+                  bytes, elapsedMs: Math.round(performance.now() - start)
+                };
+              } finally {
+                await fs.rm(filePath, { force: true }).catch(() => {});
+              }
+            } finally {
+              state.done = true;
+              await watcher;
+            }
+          }
+
+          (async () => {
+            if (!Array.isArray(videoUrls) || videoUrls.length !== 2) throw new Error('Se requieren exactamente dos fuentes de video.');
+            // Two distinct, previously verified 1080p sources; each request receives its own provider-issued format token.
+            const resolved = await Promise.all(videoUrls.map(async url => ({ url, formats: await getFormats(url) })));
+            console.log('FORMATS_OK ' + JSON.stringify(resolved.map(item => ({
+              diagnosticId: item.formats.diagnosticId,
+              selectedHeight: item.formats.video.height,
+              videoFormat: item.formats.video.formatId,
+              duration: item.formats.duration
+            }))));
+            const first = resolved[0];
+            const downloadsPromise = Promise.all([
+              consumeDownload('audio', first.url, { url: first.url, formatId: String(first.formats.audio.formatId) }),
+              ...resolved.map((item, index) => consumeDownload(
+                'video-' + (index + 1),
+                item.url,
+                { url: item.url, height: 1080, formatId: String(item.formats.video.formatId) },
+                1080
+              ))
+            ]);
+            const transcriptionPromise = Promise.all(
+              resolved.map(item => transcribeFromSource(String(item.formats.audio.formatId)))
+            );
+            const [downloads, transcriptions] = await Promise.all([downloadsPromise, transcriptionPromise]);
+            const queuedTranscriptions = transcriptions.filter(item => item.initialStatus === 'queued').length;
+            const activeTranscriptions = transcriptions.filter(item => item.initialStatus === 'processing').length;
+            if (queuedTranscriptions !== 1 || activeTranscriptions !== 1) {
+              throw new Error('Expected one active and one queued transcription, got active=' + activeTranscriptions + ' queued=' + queuedTranscriptions);
+            }
+            const summary = {
+              result: 'PASS',
+              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 3, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
+              downloadResults: downloads,
+              transcriptionResults: transcriptions,
+              elapsedMs: Math.round(performance.now() - started)
+            };
+            console.log('CAPACITY_TEST_SUMMARY ' + JSON.stringify(summary));
+          })().catch(error => {
+            console.error('CAPACITY_TEST_FAILED ' + String(error?.stack || error));
+            process.exitCode = 1;
+          });
+          NODE

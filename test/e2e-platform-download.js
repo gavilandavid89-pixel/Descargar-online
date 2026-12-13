@@ -177,22 +177,26 @@ async function testPlatform(platform,rawUrl,hosts){
   const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
-  const hasSelectedDimensions=Number(selected.width)>0&&Number(selected.height)>0;
-  const providerDimensionsMatch=hasSelectedDimensions
-    ? actualWidth===Number(selected.width)&&actualHeight===Number(selected.height)
-    : null;
+  const selectedHeight=Number(selected.height);
+  const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
+  const heightMatches=actualHeight===selectedHeight;
+  const headerMatches=actualHeightHeader===actualHeight;
+  const widthKnown=Number(selected.width)>0;
+  const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
-   providerReportedWidth:Number(selected.width||0),providerReportedHeight:Number(selected.height||0),
-   providerDimensionsComplete:hasSelectedDimensions,
-   actualWidth,actualHeight,verifiedByFfprobe:true,
-   providerDimensionsMatch,
-   note:hasSelectedDimensions
-    ? 'FFprobe verificó las dimensiones reales y se compararon con las dimensiones completas del proveedor'
-    : 'El proveedor informó '+String(selected.quality||selected.height+'p')+' como nivel de calidad, no dimensiones completas; FFprobe verificó '+actualWidth+'×'+actualHeight+' px reales'
+   providerReportedWidth:Number(selected.width||0),providerReportedHeight:selectedHeight,
+   actualWidth,actualHeight,actualHeightHeader,
+   verifiedByFfprobe:true,
+   heightMatches,widthMatches,headerMatches,
+   note:'FFprobe verificó la altura real y se exige coincidencia exacta con la pista seleccionada y con la cabecera del servidor'
   };
-  if(hasSelectedDimensions&&!providerDimensionsMatch)
-   throw new Error('La resolución real ('+actualWidth+'x'+actualHeight+') no coincide con las dimensiones informadas ('+selected.width+'x'+selected.height+')');
+  if(!heightMatches)
+   throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+actualHeight+'p en el archivo entregado');
+  if(!headerMatches)
+   throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
+  if(!widthMatches)
+   throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+selected.width+' px)');
   p.download.success=true;
   const ls=logs();
   const dline=ls.filter(l=>(l.includes('[download delivered]')||l.includes('[provider direct delivery]')||l.includes('[mobile direct delivery]')||l.includes('[download failed]'))&&(l.includes('"platform":"'+platform+'"')||l.includes('platform='+platform))).at(-1);

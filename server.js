@@ -11,6 +11,8 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
+const { assertDeliveredVideoHeight } = require('./media-quality');
+const { createSemaphore } = require('./yt-dlp-semaphore');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -50,8 +52,14 @@ const configuredMaxActiveDownloads = Number.parseInt(process.env.MAX_ACTIVE_DOWN
 const MAX_ACTIVE_DOWNLOADS = Number.isFinite(configuredMaxActiveDownloads)
     ? Math.max(1, Math.min(4, configuredMaxActiveDownloads))
     : 2;
-let activeDownloadCount = 0;
-const downloadWaiters = [];
+// yt-dlp fallback is CPU-heavy on Render's fractional CPU allocation. Keep one
+// extractor active by default; GenDownload provider requests remain parallel.
+const configuredMaxConcurrentYtDlpExtractors = Number.parseInt(process.env.MAX_CONCURRENT_YTDLP_EXTRACTORS || '1', 10);
+const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentYtDlpExtractors)
+    ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
+    : 1;
+const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
+const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 const downloadJobs = new Map();
 
 function updateDownloadJob(jobId, patch) {
@@ -64,21 +72,8 @@ function updateDownloadJob(jobId, patch) {
     downloadJobs.set(jobId, { ...current, ...patch, updatedAt: now });
 }
 
-function acquireDownloadSlot() {
-    if (activeDownloadCount < MAX_ACTIVE_DOWNLOADS) {
-        activeDownloadCount++;
-        return Promise.resolve({ waitMs: 0, release: releaseDownloadSlot });
-    }
-    const queuedAt = Date.now();
-    return new Promise(resolve => downloadWaiters.push(() => {
-        resolve({ waitMs: Date.now() - queuedAt, release: releaseDownloadSlot });
-    }));
-}
-
-function releaseDownloadSlot() {
-    const next = downloadWaiters.shift();
-    if (next) next();
-    else activeDownloadCount = Math.max(0, activeDownloadCount - 1);
+function acquireDownloadSlot(signal) {
+    return downloadSemaphore.acquire(signal);
 }
 
 app.disable('x-powered-by');
@@ -95,7 +90,7 @@ app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 // Transcripción aislada: rutas, cola, temporales y motor propios.
-app.use('/api/transcription', createTranscriptionRouter({ resolveSource: resolveAudioSourceForTranscription }));
+app.use('/api/transcription', createTranscriptionRouter({ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore }));
 app.set('trust proxy', 1);
 
 function normalizeUrl(value) {
@@ -644,6 +639,27 @@ function runBinary(args, options = {}) {
             }
         });
     });
+}
+
+async function runYtDlp(args, options = {}) {
+    const slot = await ytDlpExtractionSemaphore.acquire(options.signal, stats => {
+        try { options.onSemaphoreQueued?.(stats); } catch {}
+        console.info('[yt-dlp extraction queued]', JSON.stringify({
+            active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit
+        }));
+    });
+    try {
+        const stats = ytDlpExtractionSemaphore.getStats();
+        const acquired = {
+            waitMs: slot.waitMs, queued: slot.queued,
+            active: stats.active, queueDepth: stats.queued, limit: stats.limit
+        };
+        try { options.onSemaphoreAcquired?.(acquired); } catch {}
+        if (slot.queued) console.info('[yt-dlp extraction slot acquired]', JSON.stringify(acquired));
+        return await runBinary(args, options);
+    } finally {
+        slot.release();
+    }
 }
 
 function normalizeFormats(output, platform = '') {
@@ -1693,12 +1709,18 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             recordYtDlpEvent(event, phase, state);
                         };
                         try {
-                            const result = await runBinary(extractArgs, {
+                            const result = await runYtDlp(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
                                 killProcessGroup: true,
                                 env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
                                 redactStderr: true,
+                                onSemaphoreQueued: ({ active, queueDepth, limit }) => {
+                                    recordYtDlpEvent('yt_dlp_extractor_slot_queued', 'resource_queue', 'waiting', { active, queueDepth, limit });
+                                },
+                                onSemaphoreAcquired: ({ waitMs, queued, active, queueDepth, limit }) => {
+                                    recordYtDlpEvent('yt_dlp_extractor_slot_acquired', 'resource_slot', 'working', { waitMs, queued, active, queueDepth, limit });
+                                },
                                 onStderrLine: onYtDlpStderrLine,
                                 onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
@@ -1798,7 +1820,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
             console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
             const extractorStartedAt = Date.now();
-            const result = await runBinary(extractArgs, {
+            const result = await runYtDlp(extractArgs, {
                 timeoutMs: initialExtractorTimeout, signal,
                 ...(platform === 'youtube' ? { killGraceMs: 250 } : {})
             });
@@ -1856,7 +1878,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     '--extractor-args', 'youtube:player_client=ios,web_safari',
                     ...extractArgs
                 ];
-                const alternate = await runBinary(alternateArgs, { timeoutMs: remainingExtractorTimeout(35000), signal, killGraceMs: 250 });
+                const alternate = await runYtDlp(alternateArgs, { timeoutMs: remainingExtractorTimeout(35000), signal, killGraceMs: 250 });
                 output = JSON.parse(alternate.stdout);
                 console.info('[youtube alternate player success]', JSON.stringify({
                     diagnosticId,
@@ -1951,9 +1973,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (!output && ['youtube', 'tiktok'].includes(platform) && firstExtractError.code !== 'ETIMEDOUT' && firstExtractError.code !== 'ABORT_ERR') {
             try {
                 if (platform !== 'youtube') {
-                    await runBinary(['--rm-cache-dir'], { timeoutMs: 15000 });
+                    await runYtDlp(['--rm-cache-dir'], { timeoutMs: 15000 });
                 }
-                const retry = await runBinary(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+                const retry = await runYtDlp(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                 output = JSON.parse(retry.stdout);
             } catch (retryError) {
                 // TikTok puede devolver el HTML público aunque falle su extractor yt-dlp.
@@ -2122,9 +2144,10 @@ app.get('/api/download-status/:jobId', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-    // Keep the public health response minimal; do not disclose runtime/tool versions.
+    // Expose only the deployed source revision so external checks can wait for
+    // the exact Render deploy; do not disclose runtime or tool versions.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true });
+    res.json({ ok: true, commit: process.env.RENDER_GIT_COMMIT || null });
 });
 
 app.post('/api/info', async (req, res) => {
@@ -2491,7 +2514,7 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
             const creatorTimeoutMs = creatorYtDlpDeadline
                 ? Math.max(1, creatorYtDlpDeadline - Date.now())
                 : 60000;
-            const result = await runBinary(argsFor(candidate.url, candidate.api), { timeoutMs: creatorTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+            const result = await runYtDlp(argsFor(candidate.url, candidate.api), { timeoutMs: creatorTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
             const parsed = JSON.parse(result.stdout);
             if (!parsed || typeof parsed !== 'object') throw new Error('La fuente devolvió datos vacíos.');
             const parsedEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
@@ -2583,7 +2606,7 @@ async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
     if (base.jsRuntimes) args.push('--js-runtimes', base.jsRuntimes);
     if (base.userAgent) args.push('--user-agent', base.userAgent);
     args.push('--', sourceUrl);
-    const result = await runBinary(args, { timeoutMs: 45000 });
+    const result = await runYtDlp(args, { timeoutMs: 45000 });
     const output = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
     if (!output) throw new Error('yt-dlp no devolvió metadatos para resolver el enlace corto.');
     const info = JSON.parse(output);
@@ -2736,7 +2759,7 @@ app.post('/api/creator/feed', async (req, res) => {
                     if (base.userAgent) infoArgs.push('--user-agent', base.userAgent);
                     infoArgs.push('--', url);
                     const infoTimeoutMs = platform === 'youtube' ? 10000 : 90000;
-                    const infoResult = await runBinary(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+                    const infoResult = await runYtDlp(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                     const info = JSON.parse(infoResult.stdout);
                     creatorUrl = String(info.channel_url || info.uploader_url || info.playlist_webpage_url || '');
                     if (!creatorUrl) throw new Error('La plataforma no reveló una URL pública de perfil para este vídeo.');
@@ -2794,7 +2817,7 @@ app.post('/api/gallery', async (req, res) => {
     if (base.jsRuntimes) args.unshift('--js-runtimes', base.jsRuntimes);
     if (base.userAgent) args.unshift('--user-agent', base.userAgent);
     try {
-        const { stdout } = await runBinary(args, { timeoutMs: 45000 });
+        const { stdout } = await runYtDlp(args, { timeoutMs: 45000 });
         const parsedJson = JSON.parse(stdout.trim().split('\n').filter(Boolean).pop());
         const rawEntries = Array.isArray(parsedJson.entries) ? parsedJson.entries : [];
         const entries = rawEntries.slice(0, 20).map((entry, index) => {
@@ -3667,7 +3690,17 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+            const sourceSlot = await acquireDownloadSlot(timeout.signal);
+            try {
+                const downloadStats = downloadSemaphore.getStats();
+                console.info('[transcription source queue]', JSON.stringify({
+                    platform, waitMs: sourceSlot.waitMs, active: downloadStats.active,
+                    queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS
+                }));
+                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+            } finally {
+                sourceSlot.release();
+            }
         }
         const stat = await fs.promises.stat(outputPath);
         if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
@@ -3700,7 +3733,7 @@ app.post('/api/download-audio', async (req, res) => {
     let clientDisconnected = false, slot, tempDir;
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
-        slot = await acquireDownloadSlot();
+        slot = await acquireDownloadSlot(controller.signal);
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
@@ -3746,7 +3779,8 @@ app.post('/api/download-audio', async (req, res) => {
         const message = publicError.error;
         console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:publicError.failureCode,elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
         updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
-        if(!res.headersSent) res.status(502).json({error:message}); else res.destroy(error);
+        if(!clientDisconnected && !res.destroyed && !res.headersSent) res.status(502).json({error:message});
+        else if(!res.destroyed && !res.writableEnded) res.destroy(error);
     } finally {
         if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
         if(slot) slot.release();
@@ -3792,9 +3826,13 @@ app.post('/api/download-best', async (req, res) => {
     });
     let slot;
     try {
-        slot = await acquireDownloadSlot();
+        slot = await acquireDownloadSlot(downloadAbortController.signal);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
+        if (clientDisconnected || res.destroyed) {
+            updateDownloadJob(jobId, { status: 'cancelled', phase: 'cancelled', message: 'La descarga se canceló antes de obtener un cupo.' });
+            return;
+        }
         console.error('[download preparation failed]', JSON.stringify({ jobId, code: error?.code, message: detail.slice(0, 1000) }));
         const safeMessage = /busy|limit|queue/i.test(detail)
             ? 'Hay muchas descargas en curso. Espera un momento y vuelve a intentarlo.'
@@ -3803,7 +3841,8 @@ app.post('/api/download-best', async (req, res) => {
         return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
     updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'esperando proveedor', percent: 25 });
-    console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
+    const downloadStats = downloadSemaphore.getStats();
+    console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: downloadStats.active, queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS }));
     let tempDir;
     const id = crypto.randomBytes(8).toString('hex');
     try {
@@ -3828,13 +3867,12 @@ app.post('/api/download-best', async (req, res) => {
         const exact = info.formats
             .filter(f => Number(f.height) === height)
             .sort(compareFormatBitrate)[0];
-        const lowerOrEqual = info.formats
-            .filter(f => Number(f.height) < height)
-            .sort((a, b) => Number(b.height) - Number(a.height) || compareFormatBitrate(a, b));
-        const selected = requestedFormat || exact || lowerOrEqual[0];
+        // No degradar silenciosamente una selección. Si se pidió 1600p, nunca
+        // elegir 800p como sustituto solo porque sea la siguiente altura menor.
+        const selected = requestedFormat || exact;
 
         if (!selected) {
-            throw new Error('No hay una pista de vídeo en esa calidad ni una calidad inferior disponible.');
+            throw new Error('No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.');
         }
 
         const selectedHeight = Number(selected.height);
@@ -3979,8 +4017,16 @@ app.post('/api/download-best', async (req, res) => {
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
         if (!finalProbe?.video) throw new Error('El archivo final no contiene vídeo.');
         if (!finalProbe?.audio) throw new Error('El archivo final no contiene audio; se canceló la descarga para no entregar un archivo incompleto.');
-        // La altura real se informa desde ffprobe; no se reescala ni se rechaza
-        // el original por diferir de la altura solicitada en la interfaz.
+        // La altura anunciada por el proveedor no basta: FFprobe debe confirmar
+        // que el archivo recibido conserva exactamente la calidad seleccionada.
+        // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
+        // entregamos como si fuera la resolución pedida.
+        const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height);
+        console.info('[download quality verified]', JSON.stringify({
+            platform, requestedHeight: height, selectedHeight,
+            actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
+            provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
+        }));
 
         const stat = await fs.promises.stat(finalPath);
         if (!stat.size) throw new Error('El archivo generado está vacío.');
