@@ -80,7 +80,7 @@ test('el script Node de la prueba de capacidad compila antes de llegar a producc
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
     const match = workflow.match(/node <<'NODE'\n([\s\S]*?)\n\s+NODE/);
     assert.ok(match, 'debe existir un bloque Node ejecutable');
-    const script = match[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\\n');
+    const script = match[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
     assert.doesNotThrow(() => new (require('node:vm').Script)(script));
 });
 
