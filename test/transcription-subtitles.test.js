@@ -91,8 +91,16 @@ test('el manager entrega subtítulos directamente sin cargar Whisper ni converti
         await fs.writeFile(fakeYtDlp, fakeScript);
         await fs.chmod(fakeYtDlp, 0o755);
         const { createTranscriptionManager } = require('../transcription/manager');
+        let semaphoreReleases = 0;
+        const ytDlpSemaphore = {
+            acquire: async (_signal, onQueued) => {
+                onQueued?.({ active: 1, queueDepth: 1, limit: 1 });
+                return { queued: true, waitMs: 17, release: () => { semaphoreReleases++; } };
+            },
+            getStats: () => ({ active: 1, queued: 0, limit: 1 })
+        };
         const manager = createTranscriptionManager({
-            root: path.join(root, 'jobs'), ytDlp: fakeYtDlp,
+            root: path.join(root, 'jobs'), ytDlp: fakeYtDlp, ytDlpSemaphore,
             model: path.join(root, 'missing-whisper-model'),
             ffmpeg: path.join(root, 'missing-ffmpeg'),
             ffprobe: path.join(root, 'missing-ffprobe')
@@ -112,6 +120,9 @@ test('el manager entrega subtítulos directamente sin cargar Whisper ni converti
         assert.ok(file);
         assert.match(await fs.readFile(file.path, 'utf8'), /Texto recuperado desde subtítulos/);
         const history = await manager.getTicks(job.id);
+        assert.equal(semaphoreReleases, 1, 'el cupo compartido debe liberarse al terminar la extracción de subtítulos');
+        assert.ok(history.ticks.some(tick => tick.type === 'yt_dlp_extractor_slot_queued'));
+        assert.ok(history.ticks.some(tick => tick.type === 'yt_dlp_extractor_slot_acquired'));
         assert.ok(history.ticks.some(tick => tick.type === 'subtitle_lookup_completed'));
         assert.ok(!history.ticks.some(tick => tick.type === 'whisper_inference_started'));
         assert.ok(!history.ticks.some(tick => tick.type === 'audio_conversion_started'));
