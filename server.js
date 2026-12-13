@@ -520,8 +520,8 @@ function runBinary(args, options = {}) {
         let stderr = '';
         const getSafeStderr = () => options.redactStderr
             ? stderr
-                .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[URL_REDACTED]')
-                .replace(/((?:cookie|set-cookie|authorization|proxy-authorization)\\b[^:\\r\\n]*:\\s*)[^\\r\\n]*/gi, '$1[REDACTED]')
+                .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL_REDACTED]')
+                .replace(/((?:cookie|set-cookie|authorization|proxy-authorization)\b[^:\r\n]*:\s*)[^\r\n]*/gi, '$1[REDACTED]')
             : stderr;
         let settled = false;
         let timedOut = false;
