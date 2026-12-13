@@ -545,6 +545,7 @@ function runBinary(args, options = {}) {
         timeoutHandle.unref?.();
         if (options.signal?.aborted) abortChild();
         else options.signal?.addEventListener('abort', abortChild, { once: true });
+        if (typeof options.onSpawn === 'function') { try { options.onSpawn(child.pid); } catch {} }
         child.stdout.on('data', d => { if (stdout.length < 8 * 1024 * 1024) stdout += d.toString(); });
         let stderrLineBuffer = '';
         const emitStderrLines = chunk => {
@@ -1414,9 +1415,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         }));
                         const extractorStartedAt = Date.now();
                         const ytDlpRuntime = {
-                            state: 'alive', phase: 'starting',
-                            aliveTicks: 0, executionTicks: 0, activityTicks: 0,
-                            lastActivityAt: null, lastEvent: null
+                            state: 'starting', phase: 'starting',
+                            eventCount: 0, lastActivityAt: null, lastEvent: null
                         };
                         latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
@@ -1435,33 +1435,38 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             });
                         };
                         const onYtDlpStderrLine = line => {
-                            // No exponemos ni almacenamos URLs, cabeceras, cookies ni el texto bruto del log.
-                            const isNetworkWait = /Downloading (?:webpage|API JSON|.*?manifest|m3u8 information|.*?information)|Requesting header/i.test(line);
-                            const isYtDlpEvent = /\[(?:youtube|youtube:tab|debug|info|warning)\]/i.test(line) ||
-                                /Extracting URL|Downloading|Parsing|Extracting|Resolved|formats? found/i.test(line);
-                            if (!isYtDlpEvent) return;
-                            ytDlpRuntime.state = isNetworkWait ? 'waiting' : 'working';
-                            ytDlpRuntime.phase = isNetworkWait ? 'network' : 'execution';
-                            ytDlpRuntime.activityTicks++;
+                            // Solo contamos eventos reales de yt-dlp; el texto bruto nunca sale del servidor.
+                            const value = String(line || '').toLowerCase();
+                            let phase = null;
+                            let state = 'working';
+                            let event = 'extractor_event';
+                            if (/downloading webpage/.test(value)) {
+                                phase = 'page_request'; state = 'waiting'; event = 'page_request_started';
+                            } else if (/downloading .*?(?:api json|player api|player.*json)/.test(value)) {
+                                phase = 'player_api'; state = 'waiting'; event = 'player_api_request_started';
+                            } else if (/downloading .*?(?:manifest|m3u8 information)|requesting header/.test(value)) {
+                                phase = 'manifest'; state = 'waiting'; event = 'manifest_request_started';
+                            } else if (/extracting url|extracting .*?information|parsing/.test(value)) {
+                                phase = 'extracting'; state = 'working'; event = 'extractor_parsing';
+                            } else if (/available formats|formats? found|resolved/.test(value)) {
+                                phase = 'resolving_formats'; state = 'working'; event = 'formats_resolved';
+                            } else if (/\\[(?:youtube|youtube:tab|debug|info|warning)\\]/i.test(line)) {
+                                phase = 'extractor'; state = 'working'; event = 'extractor_log_event';
+                            } else {
+                                return;
+                            }
+                            ytDlpRuntime.state = state;
+                            ytDlpRuntime.phase = phase;
+                            ytDlpRuntime.eventCount++;
                             ytDlpRuntime.lastActivityAt = Date.now();
-                            ytDlpRuntime.lastEvent = isNetworkWait ? 'network_request' : 'extractor_activity';
+                            ytDlpRuntime.lastEvent = event;
                             publishYtDlpRuntime(true);
                         };
-                        // Dos relojes independientes: ejecución cada 1 s y continuidad cada 2 s.
-                        const executionTimer = setInterval(() => {
-                            if (raceSignal.aborted || ytDlpRuntime.state !== 'working') return;
-                            ytDlpRuntime.executionTicks++;
-                            publishYtDlpRuntime(true);
-                        }, 1000);
-                        const aliveTimer = setInterval(() => {
-                            if (raceSignal.aborted) return;
-                            ytDlpRuntime.aliveTicks++;
-                            publishYtDlpRuntime(true);
-                        }, 2000);
                         try {
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
-                                onStderrLine: onYtDlpStderrLine
+                                onStderrLine: onYtDlpStderrLine,
+                            onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
                         const parsed = JSON.parse(result.stdout);
                         const validFormats = normalizeFormats(parsed, platform);
@@ -1474,15 +1479,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             formats: validFormats.length,
                             mode: 'parallel-race'
                         }));
-                        clearInterval(executionTimer);
-                        clearInterval(aliveTimer);
                         ytDlpRuntime.state = 'completed';
                         ytDlpRuntime.phase = 'finished';
                         publishYtDlpRuntime(true);
                         return parsed;
                         } catch (error) {
-                            clearInterval(executionTimer);
-                        clearInterval(aliveTimer);
                             ytDlpRuntime.state = raceSignal.aborted ? 'cancelled' : 'failed';
                             ytDlpRuntime.phase = 'finished';
                             publishYtDlpRuntime(true);
