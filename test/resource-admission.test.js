@@ -108,5 +108,5 @@ test('public download status never exposes queue position or resource metrics', 
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(ui, /queueDepth|en cola:\s*\d+|esperando cupo de ejecución/i);
     assert.doesNotMatch(ui, /En cola de procesamiento/i);
-    assert.match(ui, /queue\|queued\|cola/i);
+    assert.match(ui, /queue|queued|cola/i);
 });
