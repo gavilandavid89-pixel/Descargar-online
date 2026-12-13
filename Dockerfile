@@ -67,7 +67,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py
+RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
+ && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
+ && test "$(/opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version)" = "$(/usr/local/bin/yt-dlp --version)"
 EXPOSE 3000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["node","server.js"]
