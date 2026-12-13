@@ -1416,7 +1416,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         const extractorStartedAt = Date.now();
                         const ytDlpRuntime = {
                             state: 'starting', phase: 'starting',
-                            eventCount: 0, lastActivityAt: null, lastEvent: null
+                            eventCount: 0, lastActivityAt: null, lastEvent: null,
+                            activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null
                         };
                         latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
@@ -1433,6 +1434,33 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                 tickAt: now,
                                 elapsedMs: now - raceStartedAt
                             });
+                        };
+                        const recordYtDlpEvent = (event, phase, state, details = {}) => {
+                            const now = Date.now();
+                            ytDlpRuntime.state = state;
+                            ytDlpRuntime.phase = phase;
+                            ytDlpRuntime.eventCount++;
+                            ytDlpRuntime.lastActivityAt = now;
+                            ytDlpRuntime.lastEvent = event;
+                            ytDlpRuntime.lastEventDetails = details;
+                            publishYtDlpRuntime(true);
+                        };
+                        const closeYtDlpWait = (outcome, details = {}) => {
+                            const activeWait = ytDlpRuntime.activeWait;
+                            if (!activeWait) return false;
+                            const endedAt = Date.now();
+                            const wait = {
+                                phase: activeWait.phase,
+                                startedAt: activeWait.startedAt,
+                                endedAt,
+                                durationMs: Math.max(0, endedAt - activeWait.startedAt),
+                                outcome,
+                                ...details
+                            };
+                            ytDlpRuntime.activeWait = null;
+                            ytDlpRuntime.lastWait = wait;
+                            recordYtDlpEvent(outcome, 'wait_finished', outcome === 'wait_failed' ? 'failed' : 'working', wait);
+                            return true;
                         };
                         const onYtDlpStderrLine = line => {
                             // Solo contamos eventos reales de yt-dlp; el texto bruto nunca sale del servidor.
@@ -1455,12 +1483,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             } else {
                                 return;
                             }
-                            ytDlpRuntime.state = state;
-                            ytDlpRuntime.phase = phase;
-                            ytDlpRuntime.eventCount++;
-                            ytDlpRuntime.lastActivityAt = Date.now();
-                            ytDlpRuntime.lastEvent = event;
-                            publishYtDlpRuntime(true);
+                            if (state === 'waiting') {
+                                if (ytDlpRuntime.activeWait) closeYtDlpWait('wait_superseded');
+                                ytDlpRuntime.activeWait = { phase, startedAt: Date.now() };
+                                ytDlpRuntime.waitCount++;
+                            } else if (ytDlpRuntime.activeWait) {
+                                // El extractor volvió a emitir actividad; no afirmamos haber observado el HTTP body.
+                                closeYtDlpWait('wait_ended_after_extractor_activity', { resumedBy: event });
+                            }
+                            recordYtDlpEvent(event, phase, state);
                         };
                         try {
                             const result = await runBinary(extractArgs, {
@@ -1484,8 +1515,25 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         publishYtDlpRuntime(true);
                         return parsed;
                         } catch (error) {
-                            ytDlpRuntime.state = raceSignal.aborted ? 'cancelled' : 'failed';
+                            const cancelled = raceSignal.aborted;
+                            if (ytDlpRuntime.activeWait) {
+                                const rawCode = error?.code;
+                                const failureCode = Number.isInteger(rawCode) ? rawCode
+                                    : (/^[A-Z0-9_]{1,32}$/.test(String(rawCode || '')) ? String(rawCode) : 'PROCESS_ERROR');
+                                closeYtDlpWait(cancelled ? 'wait_cancelled' : 'wait_failed', {
+                                    failureCode,
+                                    processState: cancelled ? 'cancelled' : 'failed'
+                                });
+                            }
+                            ytDlpRuntime.state = cancelled ? 'cancelled' : 'failed';
                             ytDlpRuntime.phase = 'finished';
+                            ytDlpRuntime.lastEvent = cancelled ? 'process_cancelled' : 'process_failed';
+                            ytDlpRuntime.lastActivityAt = Date.now();
+                            ytDlpRuntime.eventCount++;
+                            ytDlpRuntime.lastEventDetails = {
+                                failureCode: Number.isInteger(error?.code) ? error.code
+                                    : (/^[A-Z0-9_]{1,32}$/.test(String(error?.code || '')) ? String(error.code) : 'PROCESS_ERROR')
+                            };
                             publishYtDlpRuntime(true);
                             throw error;
                         }
