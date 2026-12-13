@@ -507,7 +507,11 @@ function contentDisposition(name, height, extension = 'mp4') {    const safeExte
 
 function runBinary(args, options = {}) {
     return new Promise((resolve, reject) => {
-        const child = spawn(YTDLP_BINARY, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
+        const child = spawn(binary, args, {
+            stdio: ['ignore', 'pipe', 'pipe'],
+            env: options.env ? { ...process.env, ...options.env } : process.env
+        });
         const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000;
         const killGraceMs = Number.isFinite(Number(options.killGraceMs)) && Number(options.killGraceMs) >= 0
             ? Number(options.killGraceMs)
