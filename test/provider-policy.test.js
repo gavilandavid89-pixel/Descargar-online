@@ -64,7 +64,7 @@ test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones conc
     assert.match(workflow, /transcriptionJobs:\s*2/);
     assert.match(workflow, /expectedActiveTranscriptions:\s*1/);
     assert.match(workflow, /expectedQueuedTranscriptions:\s*1/);
-    assert.match(workflow, /queuePosition >= 2/);
+    assert.match(workflow, /initialStatus === 'queued'/);
     assert.match(workflow, /expectedActiveDownloads:\s*3/);
     assert.match(workflow, /x-actual-height/);
     assert.match(workflow, /execFileSync\('ffprobe'/);
