@@ -57,6 +57,16 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
+test('las búsquedas de subtítulos de transcripción comparten el semáforo global de yt-dlp', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const manager = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
+    assert.match(server, /createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore \}\)/);
+    assert.match(manager, /options\.ytDlpSemaphore\.acquire/);
+    assert.match(manager, /extractorSlot\?\.release\(\)/);
+    assert.match(manager, /yt_dlp_extractor_slot_queued/);
+    assert.match(manager, /yt_dlp_extractor_slot_acquired/);
+});
+
 test('la selección de calidad nunca sustituye una pista solicitada por otra de menor resolución', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('const exact = info.formats', source.indexOf("app.post('/api/download-best'"));
