@@ -14,6 +14,7 @@ const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight } = require('./media-quality');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
+const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -61,6 +62,23 @@ const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentY
     : 1;
 const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
+// La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
+// obtuvieron un cupo conservan su slot y continúan hasta finalizar normalmente.
+const resourceAdmissionController = createResourceAdmissionController(downloadSemaphore, {
+    pauseAt: 70,
+    resumeAt: 55,
+    intervalMs: 2000,
+    onChange: event => {
+        if (event.error) {
+            console.warn('[resource admission] sample unavailable:', event.error.message);
+            return;
+        }
+        const cpu = Number.isFinite(event.sample?.cpuPercent) ? event.sample.cpuPercent.toFixed(1) + '%' : 'n/a';
+        const memory = Number.isFinite(event.sample?.memoryPercent) ? event.sample.memoryPercent.toFixed(1) + '%' : 'n/a';
+        console.info('[resource admission]', JSON.stringify({ paused: event.paused, cpu, memory, reason: event.reason }));
+    }
+});
+resourceAdmissionController.start();
 const downloadJobs = new Map();
 
 function updateDownloadJob(jobId, patch) {
