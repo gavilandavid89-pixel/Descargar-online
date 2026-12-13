@@ -28,6 +28,26 @@ test('cgroup sampler calculates CPU relative to the container quota', async () =
     assert.equal(second.memoryPercent, 40);
 });
 
+
+test('startup keeps admissions closed until CPU and memory metrics are known', async () => {
+    const semaphore = createSemaphore(1);
+    let sample = { cpuPercent: null, memoryPercent: 20 };
+    const controller = createResourceAdmissionController(semaphore, {
+        sampleResources: async () => sample
+    });
+    const queuedPromise = semaphore.acquire();
+    await controller.checkNow();
+    assert.equal(controller.getState().paused, true);
+    assert.equal(semaphore.getStats().queued, 1);
+
+    sample = { cpuPercent: 30, memoryPercent: 20 };
+    await controller.checkNow();
+    const slot = await queuedPromise;
+    assert.equal(controller.getState().paused, false);
+    slot.release();
+    controller.stop();
+});
+
 test('resource pressure pauses only new admissions and lets active work finish', async () => {
     const semaphore = createSemaphore(1);
     const active = await semaphore.acquire();
