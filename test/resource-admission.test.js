@@ -29,6 +29,36 @@ test('cgroup sampler calculates CPU relative to the container quota', async () =
 });
 
 
+
+test('cgroup sampler falls back to cgroup v1 when v2 files are unavailable', async () => {
+    let usageNs = 1000000000;
+    let timestamp = 1000000;
+    const readFile = async file => {
+        if (file.endsWith('/cpu.stat') || file.endsWith('/cpu.max') ||
+            file.endsWith('/memory.current') || file.endsWith('/memory.max')) {
+            const error = new Error('not found');
+            error.code = 'ENOENT';
+            throw error;
+        }
+        if (file.endsWith('/cpuacct.usage')) return String(usageNs);
+        if (file.endsWith('/cpu.cfs_quota_us')) return '100000';
+        if (file.endsWith('/cpu.cfs_period_us')) return '100000';
+        if (file.endsWith('/memory.usage_in_bytes')) return '400';
+        if (file.endsWith('/memory.limit_in_bytes')) return '1000';
+        const error = new Error('Unexpected cgroup path: ' + file);
+        error.code = 'ENOENT';
+        throw error;
+    };
+    const sampler = createCgroupResourceSampler({ readFile, now: () => timestamp });
+    const first = await sampler();
+    assert.equal(first.cpuPercent, null);
+    usageNs += 700000000;
+    timestamp += 1000000;
+    const second = await sampler();
+    assert.equal(second.cpuPercent, 70);
+    assert.equal(second.memoryPercent, 40);
+});
+
 test('startup keeps admissions closed until CPU and memory metrics are known', async () => {
     const semaphore = createSemaphore(1);
     let sample = { cpuPercent: null, memoryPercent: 20 };
