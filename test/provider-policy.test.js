@@ -66,7 +66,7 @@ test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones conc
     assert.match(workflow, /expectedQueuedTranscriptions:\s*1/);
     assert.match(workflow, /queuedTranscriptions !== 1/);
     assert.match(workflow, /activeTranscriptions !== 1/);
-    assert.match(workflow, /expectedActiveDownloads:\s*3/);
+    assert.match(workflow, /expectedActiveDownloads:\s*2/);
     assert.match(workflow, /x-actual-height/);
     assert.match(workflow, /execFileSync\('ffprobe'/);
     assert.match(workflow, /FFprobe found/);
@@ -95,14 +95,14 @@ test('las búsquedas de subtítulos de transcripción comparten el semáforo glo
     assert.match(manager, /yt_dlp_extractor_slot_acquired/);
 });
 
-test('la selección de calidad nunca sustituye una pista solicitada por otra de menor resolución', () => {
+test('la selección de calidad usa una política centralizada y nunca degrada la resolución', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const start = source.indexOf('const exact = info.formats', source.indexOf("app.post('/api/download-best'"));
-    const end = source.indexOf('const selectedHeight = Number(selected.height)', start);
-    const selection = source.slice(start, end);
-    assert.match(selection, /const selected = requestedFormat \|\| exact/);
-    assert.doesNotMatch(selection, /height\) < height|lowerOrEqual/);
-    assert.match(selection, /No se sustituirá automáticamente por una resolución inferior/);
+    const policy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
+    assert.match(source, /selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(policy, /format\.formatId\) === token && Number\(format\.height\) === height/);
+    assert.match(policy, /EXACT_QUALITY_UNAVAILABLE/);
+    assert.match(policy, /SELECTED_FORMAT_UNAVAILABLE/);
+    assert.doesNotMatch(policy, /lowerOrEqual|height\) <= height/);
 });
 
 test('la descarga compara la altura real de FFprobe con la altura de la pista seleccionada antes de enviar el archivo', () => {
