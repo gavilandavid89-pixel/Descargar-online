@@ -1,4 +1,4 @@
-name: GenDownload raw API forensic inventory
+name: GenDownload raw API forensic inventory # rerun with URL metadata capture
 
 on:
   push:
