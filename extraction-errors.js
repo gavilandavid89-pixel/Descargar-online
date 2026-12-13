@@ -4,7 +4,7 @@ function classifyExtractionFailure(platform, detail) {
     const text = String(detail || '').toLowerCase();
     const result = (code, availability, message) => ({ code, availability, message });
 
-    if (/provider_quality_mismatch|el proveedor declar[oó] \\d+p, pero el archivo recibido mide \\d+p|altura real.*no coincide.*seleccionad/.test(text)) {
+    if (/provider_quality_mismatch|el proveedor declar[oó] \d+p, pero el archivo recibido mide \d+p|altura real.*no coincide.*seleccionad/.test(text)) {
         return result('PROVIDER_QUALITY_MISMATCH', 'unknown', 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.');
     }
 
