@@ -320,6 +320,7 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     assert.match(server, /failureCode/);
     assert.match(server, /wait_cancelled/);
     assert.match(server, /wait_ended_after_extractor_activity/);
+    assert.match(server, /wait_ended_with_process_success/);
     assert.doesNotMatch(server, /executionTimer|aliveTimer|executionTicks|aliveTicks/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /Estado actualizado recientemente/);
