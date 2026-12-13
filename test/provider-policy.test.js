@@ -66,6 +66,8 @@ test('la prueba de capacidad mezcla descargas 1080p con dos transcripciones conc
     assert.match(workflow, /expectedQueuedTranscriptions:\s*1/);
     assert.match(workflow, /expectedActiveDownloads:\s*3/);
     assert.match(workflow, /x-actual-height/);
+    assert.match(workflow, /execFileSync\('ffprobe'/);
+    assert.match(workflow, /FFprobe found/);
     assert.match(workflow, /1600p exacto|1080p exacto/);
     assert.match(workflow, /push:\s*\n\s*branches: \[main\]/);
     assert.match(workflow, /EXPECTED_COMMIT: \$\{\{ github\.sha \}\}/);
