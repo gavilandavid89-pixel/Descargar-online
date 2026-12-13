@@ -1,4 +1,4 @@
-name: Render provider capacity test
+name: Render mixed workload capacity test (downloads + transcription)
 
 on:
   push:
