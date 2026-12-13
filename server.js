@@ -2158,9 +2158,10 @@ app.get('/api/download-status/:jobId', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-    // Keep the public health response minimal; do not disclose runtime/tool versions.
+    // Expose only the deployed source revision so external checks can wait for
+    // the exact Render deploy; do not disclose runtime or tool versions.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true });
+    res.json({ ok: true, commit: process.env.RENDER_GIT_COMMIT || null });
 });
 
 app.post('/api/info', async (req, res) => {
