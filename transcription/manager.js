@@ -91,16 +91,31 @@ function createTranscriptionManager(options={}){
     patch(job,{status:'processing',phase:'checking-subtitles',progress:1,message:'Buscando subtítulos disponibles'});
     record(job,'subtitle_lookup_started',{process:'yt-dlp'});
     const subtitleDirectory=path.join(job.directory,'subtitles');
-    const subtitle=await tryExtractSubtitles({
-     sourceUrl:job.subtitleSourceUrl,
-     outputDirectory:subtitleDirectory,
-     binary:ytDlp,
-     runProcess,
-     onActivity:processActivity(job,'yt-dlp'),
-     onTikTokActivity:processActivity(job,'subtitle-extractor'),
-     timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000),
-     tiktokTimeoutMs:Number(process.env.TRANSCRIPTION_TIKTOK_SUBTITLE_TIMEOUT_MS||30000)
-    });
+    let subtitle;
+    let extractorSlot=null;
+    try {
+     if(options.ytDlpSemaphore){
+      extractorSlot=await options.ytDlpSemaphore.acquire(undefined,stats=>{
+       record(job,'yt_dlp_extractor_slot_queued',stats);
+      });
+      record(job,'yt_dlp_extractor_slot_acquired',{
+       waitMs:extractorSlot.waitMs,queued:extractorSlot.queued,
+       ...options.ytDlpSemaphore.getStats()
+      });
+     }
+     subtitle=await tryExtractSubtitles({
+      sourceUrl:job.subtitleSourceUrl,
+      outputDirectory:subtitleDirectory,
+      binary:ytDlp,
+      runProcess,
+      onActivity:processActivity(job,'yt-dlp'),
+      onTikTokActivity:processActivity(job,'subtitle-extractor'),
+      timeoutMs:Number(process.env.TRANSCRIPTION_SUBTITLE_TIMEOUT_MS||15000),
+      tiktokTimeoutMs:Number(process.env.TRANSCRIPTION_TIKTOK_SUBTITLE_TIMEOUT_MS||30000)
+     });
+    } finally {
+     extractorSlot?.release();
+    }
     if(subtitle){
      const transcript=path.join(job.directory,'transcript.txt');
      await fs.promises.writeFile(transcript,subtitle.text+'\n','utf8');
