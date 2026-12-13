@@ -136,7 +136,7 @@ test('raceProviders can retain a metadata provider briefly after GenDownload win
             });
             return { formats: ['720p', '1080p'] };
         } }
-    ], undefined, { retainProviders: ['yt-dlp'], retainTimeoutMs: 1000 });
+    ], undefined, { retainOnWinner: 'gendownload', retainProviders: ['yt-dlp'], retainTimeoutMs: 1000 });
     assert.equal(winner.provider, 'gendownload');
     assert.equal(winner.value.formats[0], '1080p');
     assert.equal(winner.retainedResults[0].provider, 'yt-dlp');
