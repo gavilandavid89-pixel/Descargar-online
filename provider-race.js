@@ -15,6 +15,7 @@ async function raceProviders(providers, parentSignal, options = {}) {
         Array.isArray(options.retainProviders) ? options.retainProviders.filter(name => names.includes(name)) : []
     );
     const retainTimeoutMs = Number(options.retainTimeoutMs || 20000);
+    const retainOnWinner = String(options.retainOnWinner || '');
     if (retainedProviderNames.size && (!Number.isSafeInteger(retainTimeoutMs) || retainTimeoutMs < 1000 || retainTimeoutMs > 120000)) {
         throw new RangeError('El límite para recopilar metadatos debe estar entre 1000 y 120000 ms.');
     }
@@ -98,7 +99,7 @@ async function raceProviders(providers, parentSignal, options = {}) {
 
     try {
         const winner = await Promise.race([Promise.any(attempts), cancellation]);
-        if (retainedProviderNames.size && retainedProviderNames.has(winner.provider)) {
+        if (retainedProviderNames.size && winner.provider === retainOnWinner) {
             const retainedAttempts = [...retainedProviderNames]
                 .filter(name => name !== winner.provider)
                 .map(name => attemptsByName.get(name))
