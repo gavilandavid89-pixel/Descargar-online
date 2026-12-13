@@ -12,7 +12,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
-const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
+const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { createResourceAdmissionController } = require('./resource-admission');
@@ -784,6 +784,10 @@ function normalizeAudioFormats(output) {
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
         formatId: String(f.format_id)
     }));
+}
+
+function isAllowedGenDownloadStreamUrl(value) {
+    return isAllowedGenDownloadStreamUrlPolicy(value);
 }
 
 function getFormatHeight(format) {
