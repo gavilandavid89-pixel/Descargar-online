@@ -1,6 +1,8 @@
 import importlib.util
 import pathlib
 import socket
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 
@@ -145,3 +147,22 @@ class InstrumentationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_http_request_slots_are_released_when_response_closes(self):
+        events = []
+        class Handler:
+            RH_NAME = "FakeHTTP"
+            def send(self, request):
+                return FakeResponse(chunks=(b"body",))
+        MODULE.install_network_instrumentation(Handler, events.append, max_inflight=1)
+        first = Handler().send(FakeRequest())
+        second = []
+        worker = threading.Thread(target=lambda: second.append(Handler().send(FakeRequest())))
+        worker.start()
+        time.sleep(0.05)
+        self.assertEqual(second, [])
+        first.close()
+        worker.join(timeout=1)
+        self.assertEqual(len(second), 1)
+        second[0].close()

@@ -9,6 +9,7 @@ import json
 import os
 import socket
 import sys
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -53,9 +54,15 @@ def install_public_dns_guard(socket_module=socket, cache_ttl=30, max_entries=256
     return original_getaddrinfo
 
 
-def install_network_instrumentation(request_handler_cls, emit):
+def install_network_instrumentation(request_handler_cls, emit, max_inflight=8):
     request_sequence = 0
     patched_response_classes = set()
+    semaphore = threading.BoundedSemaphore(max(1, min(32, int(max_inflight))))
+
+    def release_slot(meta):
+        if meta and not meta.get("slot_released"):
+            meta["slot_released"] = True
+            semaphore.release()
 
     def patch_response_class(response_cls):
         if response_cls in patched_response_classes:
@@ -80,6 +87,7 @@ def install_network_instrumentation(request_handler_cls, emit):
                         "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
                         "error_type": type(error).__name__,
                     })
+                    release_slot(meta)
                 raise
             finally:
                 if meta:
@@ -92,6 +100,7 @@ def install_network_instrumentation(request_handler_cls, emit):
                     "request_id": meta["request_id"],
                     "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
                 })
+                release_slot(meta)
             return result
 
         def tracked_close(response, *args, **kwargs):
@@ -104,6 +113,7 @@ def install_network_instrumentation(request_handler_cls, emit):
                     "duration_ms": max(0, int((time.monotonic() - meta["started"]) * 1000)),
                     "eof_observed": False,
                 })
+                release_slot(meta)
             return original_close(response, *args, **kwargs)
 
         response_cls.read = tracked_read
@@ -124,6 +134,17 @@ def install_network_instrumentation(request_handler_cls, emit):
         method = str(getattr(request, "method", "GET") or "GET").upper()[:12]
         handler_name = str(getattr(handler, "RH_NAME", type(handler).__name__))[:48]
 
+        if not semaphore.acquire(timeout=10):
+            emit({
+                "event": "http_request_failed",
+                "request_id": request_id,
+                "host": host,
+                "method": method,
+                "handler": handler_name,
+                "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
+                "error_type": "NetworkConcurrencyLimit",
+            })
+            raise TimeoutError("yt-dlp network concurrency limit reached")
         emit({
             "event": "http_request_started",
             "request_id": request_id,
@@ -143,6 +164,7 @@ def install_network_instrumentation(request_handler_cls, emit):
                 "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
                 "error_type": type(error).__name__,
             })
+            semaphore.release()
             raise
 
         try:
@@ -150,12 +172,11 @@ def install_network_instrumentation(request_handler_cls, emit):
                 "request_id": request_id,
                 "started": started,
                 "body_terminal": False,
+                "slot_released": False,
             }
             patch_response_class(type(response))
         except Exception:
-            # Header timing remains observable even if a third-party response
-            # object prevents attaching the optional body lifecycle observer.
-            pass
+            semaphore.release()
 
         emit({
             "event": "http_response_headers",

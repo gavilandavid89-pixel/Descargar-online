@@ -584,3 +584,13 @@ test('las redirecciones de TikTok se validan salto a salto antes de abrir el des
     assert.match(server, /validateUrl: parsed => parsed\.protocol === 'https:' && isTikTokMediaUrl/);
     assert.doesNotMatch(server.slice(server.indexOf('async function getTikTokWebInfo'), server.indexOf('async function downloadTikTokDirect')), /redirect: 'follow'/);
 });
+
+
+test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render', () => {
+    const wrapper = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
+    assert.match(wrapper, /BoundedSemaphore/);
+    assert.match(wrapper, /max_inflight=8/);
+    assert.match(wrapper, /semaphore\.acquire\(timeout=10\)/);
+    assert.match(wrapper, /release_slot\(meta\)/);
+    assert.match(wrapper, /semaphore\.release\(\)/);
+});
