@@ -308,6 +308,10 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const networkObserver = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
+    const updateScript = fs.readFileSync(path.join(__dirname, '..', 'update-ytdlp.sh'), 'utf8');
+    assert.match(updateScript, /yt-dlp\\[default\\]==\\$NEW_VERSION/);
+    assert.match(updateScript, /PYTHON_VENV/);
+    assert.match(updateScript, /instrumentado/);
     assert.match(server, /YTDLP_INSTRUMENTED_BINARY/);
     assert.match(server, /YTDLP_NETWORK_DIAGNOSTICS: '1'/);
     assert.match(server, /http_request_started/);
