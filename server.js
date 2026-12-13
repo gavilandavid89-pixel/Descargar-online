@@ -654,6 +654,27 @@ function runBinary(args, options = {}) {
     });
 }
 
+async function runYtDlp(args, options = {}) {
+    const slot = await ytDlpExtractionSemaphore.acquire(options.signal, stats => {
+        try { options.onSemaphoreQueued?.(stats); } catch {}
+        console.info('[yt-dlp extraction queued]', JSON.stringify({
+            active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit
+        }));
+    });
+    try {
+        const stats = ytDlpExtractionSemaphore.getStats();
+        const acquired = {
+            waitMs: slot.waitMs, queued: slot.queued,
+            active: stats.active, queueDepth: stats.queued, limit: stats.limit
+        };
+        try { options.onSemaphoreAcquired?.(acquired); } catch {}
+        if (slot.queued) console.info('[yt-dlp extraction slot acquired]', JSON.stringify(acquired));
+        return await runBinary(args, options);
+    } finally {
+        slot.release();
+    }
+}
+
 function normalizeFormats(output, platform = '') {
     const all = Array.isArray(output.formats) ? output.formats : [];
     const hasSeparateAudioTrack = all.some(f =>
@@ -1700,24 +1721,19 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             }
                             recordYtDlpEvent(event, phase, state);
                         };
-                        let ytDlpSlot = null;
                         try {
-                            ytDlpSlot = await ytDlpExtractionSemaphore.acquire(raceSignal, ({ active, queueDepth, limit }) => {
-                                recordYtDlpEvent('yt_dlp_extractor_slot_queued', 'resource_queue', 'waiting', {
-                                    active, queueDepth, limit
-                                });
-                            });
-                            recordYtDlpEvent('yt_dlp_extractor_slot_acquired', 'resource_slot', 'working', {
-                                waitMs: ytDlpSlot.waitMs,
-                                queued: ytDlpSlot.queued,
-                                ...ytDlpExtractionSemaphore.getStats()
-                            });
-                            const result = await runBinary(extractArgs, {
+                            const result = await runYtDlp(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
                                 killProcessGroup: true,
                                 env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
                                 redactStderr: true,
+                                onSemaphoreQueued: ({ active, queueDepth, limit }) => {
+                                    recordYtDlpEvent('yt_dlp_extractor_slot_queued', 'resource_queue', 'waiting', { active, queueDepth, limit });
+                                },
+                                onSemaphoreAcquired: ({ waitMs, queued, active, queueDepth, limit }) => {
+                                    recordYtDlpEvent('yt_dlp_extractor_slot_acquired', 'resource_slot', 'working', { waitMs, queued, active, queueDepth, limit });
+                                },
                                 onStderrLine: onYtDlpStderrLine,
                                 onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
@@ -1766,8 +1782,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             }
                             publishYtDlpRuntime(true);
                             throw error;
-                        } finally {
-                            ytDlpSlot?.release();
                         }
                     }
                 }
@@ -1819,7 +1833,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
             console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
             const extractorStartedAt = Date.now();
-            const result = await runBinary(extractArgs, {
+            const result = await runYtDlp(extractArgs, {
                 timeoutMs: initialExtractorTimeout, signal,
                 ...(platform === 'youtube' ? { killGraceMs: 250 } : {})
             });
@@ -1877,7 +1891,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     '--extractor-args', 'youtube:player_client=ios,web_safari',
                     ...extractArgs
                 ];
-                const alternate = await runBinary(alternateArgs, { timeoutMs: remainingExtractorTimeout(35000), signal, killGraceMs: 250 });
+                const alternate = await runYtDlp(alternateArgs, { timeoutMs: remainingExtractorTimeout(35000), signal, killGraceMs: 250 });
                 output = JSON.parse(alternate.stdout);
                 console.info('[youtube alternate player success]', JSON.stringify({
                     diagnosticId,
@@ -1972,9 +1986,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (!output && ['youtube', 'tiktok'].includes(platform) && firstExtractError.code !== 'ETIMEDOUT' && firstExtractError.code !== 'ABORT_ERR') {
             try {
                 if (platform !== 'youtube') {
-                    await runBinary(['--rm-cache-dir'], { timeoutMs: 15000 });
+                    await runYtDlp(['--rm-cache-dir'], { timeoutMs: 15000 });
                 }
-                const retry = await runBinary(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+                const retry = await runYtDlp(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                 output = JSON.parse(retry.stdout);
             } catch (retryError) {
                 // TikTok puede devolver el HTML público aunque falle su extractor yt-dlp.
@@ -2512,7 +2526,7 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
             const creatorTimeoutMs = creatorYtDlpDeadline
                 ? Math.max(1, creatorYtDlpDeadline - Date.now())
                 : 60000;
-            const result = await runBinary(argsFor(candidate.url, candidate.api), { timeoutMs: creatorTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+            const result = await runYtDlp(argsFor(candidate.url, candidate.api), { timeoutMs: creatorTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
             const parsed = JSON.parse(result.stdout);
             if (!parsed || typeof parsed !== 'object') throw new Error('La fuente devolvió datos vacíos.');
             const parsedEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
@@ -2604,7 +2618,7 @@ async function resolveTikTokVideoUrlForMetadata(sourceUrl) {
     if (base.jsRuntimes) args.push('--js-runtimes', base.jsRuntimes);
     if (base.userAgent) args.push('--user-agent', base.userAgent);
     args.push('--', sourceUrl);
-    const result = await runBinary(args, { timeoutMs: 45000 });
+    const result = await runYtDlp(args, { timeoutMs: 45000 });
     const output = result.stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
     if (!output) throw new Error('yt-dlp no devolvió metadatos para resolver el enlace corto.');
     const info = JSON.parse(output);
@@ -2757,7 +2771,7 @@ app.post('/api/creator/feed', async (req, res) => {
                     if (base.userAgent) infoArgs.push('--user-agent', base.userAgent);
                     infoArgs.push('--', url);
                     const infoTimeoutMs = platform === 'youtube' ? 10000 : 90000;
-                    const infoResult = await runBinary(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
+                    const infoResult = await runYtDlp(infoArgs, { timeoutMs: infoTimeoutMs, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                     const info = JSON.parse(infoResult.stdout);
                     creatorUrl = String(info.channel_url || info.uploader_url || info.playlist_webpage_url || '');
                     if (!creatorUrl) throw new Error('La plataforma no reveló una URL pública de perfil para este vídeo.');
@@ -2815,7 +2829,7 @@ app.post('/api/gallery', async (req, res) => {
     if (base.jsRuntimes) args.unshift('--js-runtimes', base.jsRuntimes);
     if (base.userAgent) args.unshift('--user-agent', base.userAgent);
     try {
-        const { stdout } = await runBinary(args, { timeoutMs: 45000 });
+        const { stdout } = await runYtDlp(args, { timeoutMs: 45000 });
         const parsedJson = JSON.parse(stdout.trim().split('\n').filter(Boolean).pop());
         const rawEntries = Array.isArray(parsedJson.entries) ? parsedJson.entries : [];
         const entries = rawEntries.slice(0, 20).map((entry, index) => {
