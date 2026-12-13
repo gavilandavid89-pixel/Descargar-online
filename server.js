@@ -3573,13 +3573,13 @@ async function downloadGenDownloadVideo(url, destination, signal) {
         if (!response.ok || !response.body) {
             const errorType = String(response.headers.get('content-type') || '').toLowerCase();
             let providerError = '';
-            if (errorType.includes('application/json') || errorType.includes('text/plain')) {
-                const errorLength = Number(response.headers.get('content-length') || 0);
-                if (!errorLength || errorLength <= 4096) {
-                    providerError = (await response.text().catch(() => '')).slice(0, 1000);
-                } else {
-                    await response.body?.cancel().catch(() => {});
-                }
+            if ((errorType.includes('application/json') || errorType.includes('text/plain')) &&
+                Number(response.headers.get('content-length') || 0) > 0 &&
+                Number(response.headers.get('content-length') || 0) <= 4096) {
+                const errorText = await response.text().catch(() => '');
+                providerError = /link expired|expired.*extract/i.test(errorText)
+                    ? 'link_expired'
+                    : 'provider_error_response';
             } else {
                 await response.body?.cancel().catch(() => {});
             }
