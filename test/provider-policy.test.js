@@ -681,3 +681,17 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /release_slot\(meta\)/);
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
+
+test('GenDownload-first YouTube analysis retains yt-dlp metadata and exposes independent choices', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
+    const merge = fs.readFileSync(path.join(__dirname, '..', 'format-provider-merge.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /retainProviders:\s*\['yt-dlp'\]/);
+    assert.match(server, /retainTimeoutMs:\s*20000/);
+    assert.match(server, /mergeAlternativeVideoFormats\(/);
+    assert.match(server, /sourceLabel:\s*'GenDownload'/);
+    assert.match(race, /winner\.retainedResults/);
+    assert.match(merge, /sourceLabel/);
+    assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
+});
