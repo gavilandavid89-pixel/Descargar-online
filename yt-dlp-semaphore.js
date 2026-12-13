@@ -67,7 +67,7 @@ function createSemaphore(limit = 1) {
             queue.push(waiter);
             signal?.addEventListener('abort', waiter.onAbort, { once: true });
             try {
-                onQueued?.({ active, queueDepth: queue.length, limit: maxActive, paused });
+                onQueued?.({ active, queueDepth: queue.length, limit: maxActive });
             } catch {}
             if (signal?.aborted) waiter.onAbort();
             else pump();
@@ -80,7 +80,7 @@ function createSemaphore(limit = 1) {
     }
 
     function getStats() {
-        return { active, queued: queue.length, limit: maxActive, paused };
+        return { active, queued: queue.length, limit: maxActive };
     }
 
     return { acquire, getStats, setPaused };
