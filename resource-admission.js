@@ -52,7 +52,7 @@ function createResourceAdmissionController(semaphore, options = {}) {
         throw new TypeError('El semáforo debe permitir pausar nuevas admisiones.');
     }
     const pauseAt = Number.isFinite(options.pauseAt) ? options.pauseAt : 70;
-    const resumeAt = Number.isFinite(options.resumeAt) ? options.resumeAt : 55;
+    const resumeAt = Number.isFinite(options.resumeAt) ? options.resumeAt : 65;
     const intervalMs = Number.isFinite(options.intervalMs) ? options.intervalMs : 2000;
     if (resumeAt < 0 || pauseAt > 100 || resumeAt >= pauseAt || intervalMs < 250) {
         throw new RangeError('Los umbrales o el intervalo de admisión no son válidos.');
