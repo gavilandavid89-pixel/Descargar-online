@@ -16,9 +16,9 @@ const formats = [
     { formatId: 'unknown1600', height: 1600, hasAudio: null, canCombineAudio: false }
 ];
 
-test('hides explicitly silent formats but retains unknown audio metadata for final validation', () => {
+test('advertises video formats with audio, without audio, or unknown audio metadata', () => {
     assert.equal(isAdvertisableVideoFormat(formats[0]), true);
-    assert.equal(isAdvertisableVideoFormat(formats[3]), false);
+    assert.equal(isAdvertisableVideoFormat(formats[3]), true);
     assert.equal(isAdvertisableVideoFormat(formats[4]), true);
     assert.equal(isAdvertisableVideoFormat(formats[5]), true);
     assert.equal(selectExactVideoFormat(formats, 1600, 'unknown1600').formatId, 'unknown1600');
@@ -39,10 +39,7 @@ test('an opaque selected format token must still match the exact height', () => 
         () => selectExactVideoFormat(formats, 1600, 'v800'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
     );
-    assert.throws(
-        () => selectExactVideoFormat(formats, 1600, 'silent1600'),
-        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
-    );
+    assert.equal(selectExactVideoFormat(formats, 1600, 'silent1600').formatId, 'silent1600');
 });
 
 test('combining separate audio is allowed only when the extractor confirms it', () => {
