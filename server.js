@@ -1594,6 +1594,16 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             } else {
                                 return;
                             }
+                            if (ytDlpRuntime.activeWait?.requestId) {
+                                // Los mensajes del extractor no cierran una petición HTTP real: solo la respuesta de red puede hacerlo.
+                                recordYtDlpEvent(
+                                    state === 'waiting' ? 'extractor_wait_signal_during_http_wait' : 'extractor_activity_during_http_wait',
+                                    'network_request',
+                                    'waiting',
+                                    { pendingRequests: activeNetworkRequests.size, extractorEvent: event }
+                                );
+                                return;
+                            }
                             if (state === 'waiting') {
                                 if (ytDlpRuntime.activeWait) closeYtDlpWait('wait_superseded');
                                 ytDlpRuntime.activeWait = { phase, startedAt: Date.now() };
