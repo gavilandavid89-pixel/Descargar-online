@@ -12,9 +12,9 @@ permissions:
 
 jobs:
   production-capacity:
-    name: Mixed provider load against Render production
+    name: Mixed 1080p provider load against Render production
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Wait for production health
         env:
@@ -32,25 +32,31 @@ jobs:
           cat /tmp/health.json || true
           exit 1
 
-      - name: Prepare short speech sample
+      - name: Prepare three-minute speech workload
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           mkdir -p /tmp/capacity-test
           curl -fL --retry 3 https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o /tmp/capacity-test/jfk.wav
           test -s /tmp/capacity-test/jfk.wav
-          ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 /tmp/capacity-test/jfk.wav
+          ffmpeg -hide_banner -loglevel error -stream_loop 30 -i /tmp/capacity-test/jfk.wav -t 180 -ac 1 -ar 16000 -c:a pcm_s16le /tmp/capacity-test/speech-180s.wav -y
+          ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 /tmp/capacity-test/speech-180s.wav
+          test "$(stat -c%s /tmp/capacity-test/speech-180s.wav)" -lt 15000000
 
-      - name: Run simultaneous audio, video and transcription requests
+      - name: Run concurrent 1080p audio, video and transcription requests
         env:
           BASE_URL: https://descargar-online.onrender.com
           TEST_URL: https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB
+          VIDEO_REQUESTS: "2"
+          TRANSCRIPTION_REQUESTS: "3"
         run: |
           node <<'NODE'
           const fs = require('node:fs');
           const { performance } = require('node:perf_hooks');
           const base = process.env.BASE_URL;
           const url = process.env.TEST_URL;
+          const videoRequests = Number(process.env.VIDEO_REQUESTS || 2);
+          const transcriptionRequests = Number(process.env.TRANSCRIPTION_REQUESTS || 3);
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
           const timeout = ms => AbortSignal.timeout(ms);
           const started = performance.now();
@@ -64,26 +70,32 @@ jobs:
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error('formats HTTP ' + response.status + ': ' + (data.error || 'no detail'));
-            const video = (data.formats || [])
-              .filter(item => Number(item.height) > 0 && item.formatId)
-              .sort((a, b) => Number(a.height) - Number(b.height))[0];
+            const video = (data.formats || []).find(item => Number(item.height) === 1080 && item.formatId);
             const audio = (data.audioFormats || []).find(item => item.formatId);
-            if (!video || !audio) throw new Error('No se encontraron simultáneamente formatos de video y audio.');
+            if (!video || !audio) {
+              const available = [...new Set((data.formats || []).map(item => Number(item.height)).filter(Boolean))].sort((a,b)=>a-b);
+              throw new Error('La fuente de prueba no ofrece 1080p exacto. Alturas disponibles: ' + available.join(', '));
+            }
             return { video, audio, diagnosticId: data.diagnosticId };
           }
 
-          async function consumeDownload(kind, body) {
+          async function consumeDownload(kind, body, expectedHeight = null) {
             const start = performance.now();
             const endpoint = kind === 'audio' ? '/api/download-audio' : '/api/download-best';
             const response = await fetch(base + endpoint, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify(body),
-              signal: timeout(360000)
+              signal: timeout(600000)
             });
             if (!response.ok) {
               const message = (await response.text()).slice(0, 500);
               throw new Error(kind + ' HTTP ' + response.status + ': ' + message);
+            }
+            const actualHeight = Number(response.headers.get('x-actual-height') || 0);
+            if (expectedHeight && actualHeight < expectedHeight) {
+              await response.body?.cancel();
+              throw new Error(kind + ' devolvió ' + actualHeight + 'p en lugar de 1080p o superior');
             }
             const reader = response.body?.getReader();
             if (!reader) throw new Error(kind + ' response has no body');
@@ -93,21 +105,21 @@ jobs:
                 const part = await reader.read();
                 if (part.done) break;
                 bytes += part.value?.byteLength || 0;
-                if (bytes > 35 * 1024 * 1024) {
+                if (bytes > 120 * 1024 * 1024) {
                   await reader.cancel();
-                  throw new Error(kind + ' test file exceeded 35 MB safety cap');
+                  throw new Error(kind + ' test file exceeded 120 MB safety cap');
                 }
               }
             } finally {
               try { reader.releaseLock(); } catch {}
             }
             if (bytes < 1024) throw new Error(kind + ' returned too few bytes: ' + bytes);
-            return { kind, status: response.status, contentType: response.headers.get('content-type'), bytes, elapsedMs: Math.round(performance.now() - start) };
+            return { kind, status: response.status, actualHeight: actualHeight || null, bytes, elapsedMs: Math.round(performance.now() - start) };
           }
 
           async function submitTranscription(wav) {
             const form = new FormData();
-            form.append('file', new Blob([wav], { type: 'audio/wav' }), 'jfk.wav');
+            form.append('file', new Blob([wav], { type: 'audio/wav' }), 'speech-180s.wav');
             const response = await fetch(base + '/api/transcription/jobs', {
               method: 'POST', body: form, signal: timeout(120000)
             });
@@ -119,7 +131,7 @@ jobs:
           }
 
           async function waitForTranscriptions(jobs) {
-            const deadline = Date.now() + 15 * 60 * 1000;
+            const deadline = Date.now() + 20 * 60 * 1000;
             const latest = new Map();
             while (Date.now() < deadline) {
               let done = 0;
@@ -134,37 +146,33 @@ jobs:
               }
               console.log('TRANSCRIPTION_PROGRESS ' + JSON.stringify([...latest.entries()].map(([id, s]) => ({ id, status: s.status, phase: s.phase }))));
               if (done === jobs.length) return [...latest.entries()].map(([id, state]) => ({ id, status: state.status, phase: state.phase, elapsedMs: state.updatedAt - state.createdAt }));
-              await sleep(3000);
+              await sleep(5000);
             }
             throw new Error('Timed out waiting for all transcription jobs: ' + JSON.stringify([...latest.values()].map(x => ({ status: x.status, phase: x.phase }))));
           }
 
           (async () => {
             const formats = await getFormats();
-            console.log('FORMATS_OK ' + JSON.stringify({ diagnosticId: formats.diagnosticId, videoHeight: formats.video.height, audioFormat: formats.audio.ext || 'audio' }));
-            const wav = new Uint8Array(fs.readFileSync('/tmp/capacity-test/jfk.wav'));
+            console.log('FORMATS_OK ' + JSON.stringify({ diagnosticId: formats.diagnosticId, videoHeight: formats.video.height, videoFormat: formats.video.formatId, audioFormat: formats.audio.ext || 'audio' }));
+            const wav = new Uint8Array(fs.readFileSync('/tmp/capacity-test/speech-180s.wav'));
 
-            // The server's download semaphore should admit two active jobs and queue the rest.
-            // The transcription manager should admit one active job plus two waiting jobs.
-            // All six requests start in the same test window to exercise mixed resource pressure.
-            const transcriptionUploads = Promise.all([1, 2, 3].map(() => submitTranscription(wav)));
+            const transcriptionUploads = Promise.all(Array.from({ length: transcriptionRequests }, () => submitTranscription(wav)));
             const downloadTasks = [
               consumeDownload('audio', { url, formatId: String(formats.audio.formatId) }),
-              consumeDownload('video-1', { url, height: Number(formats.video.height), formatId: String(formats.video.formatId) }),
-              consumeDownload('video-2', { url, height: Number(formats.video.height), formatId: String(formats.video.formatId) })
+              ...Array.from({ length: videoRequests }, (_, index) =>
+                consumeDownload('video-' + (index + 1), { url, height: 1080, formatId: String(formats.video.formatId) }, 1080))
             ];
+
             const [jobs, downloads] = await Promise.all([transcriptionUploads, Promise.all(downloadTasks)]);
             console.log('TRANSCRIPTION_ACCEPTED ' + JSON.stringify(jobs.map(job => ({ status: job.initialStatus, phase: job.phase }))));
             console.log('DOWNLOADS_COMPLETED ' + JSON.stringify(downloads));
-
             const transcriptions = await waitForTranscriptions(jobs);
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 2, transcriptionUploads: 3 },
+              requestMix: { audioDownloads: 1, videoDownloads: videoRequests, transcriptionUploads: transcriptionRequests, videoHeight: 1080 },
               downloadResults: downloads,
               transcriptionResults: transcriptions,
-              elapsedMs: Math.round(performance.now() - started),
-              note: 'Mixed production load; 3 transcription jobs accepted, 3 downloads completed.'
+              elapsedMs: Math.round(performance.now() - started)
             };
             console.log('CAPACITY_TEST_SUMMARY ' + JSON.stringify(summary));
           })().catch(error => {
@@ -172,4 +180,3 @@ jobs:
             process.exitCode = 1;
           });
           NODE
-
