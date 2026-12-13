@@ -104,7 +104,7 @@ app.use(express.json({ limit: '32kb' }));
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 // Transcripción aislada: rutas, cola, temporales y motor propios.
-app.use('/api/transcription', createTranscriptionRouter({ resolveSource: resolveAudioSourceForTranscription }));
+app.use('/api/transcription', createTranscriptionRouter({ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore }));
 app.set('trust proxy', 1);
 
 function normalizeUrl(value) {
