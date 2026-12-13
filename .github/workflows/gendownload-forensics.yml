@@ -19,6 +19,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install FFmpeg for independent media inspection
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffprobe -version
       - name: Validate forensic probe syntax
         run: node --check test/gendownload-forensics.js
       - name: Query GenDownload directly and inventory every returned field
