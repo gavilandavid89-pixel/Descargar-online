@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
 
 const cases = [
+    ['PROVIDER_QUALITY_MISMATCH', 'El proveedor declaró 1600p, pero el archivo recibido mide 800p. Se canceló la entrega.'],
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
@@ -66,8 +67,9 @@ test('las rutas públicas muestran el mensaje catalogado o literalmente 137', ()
     assert.equal(String(diagnosticCode(null)), '137');
 });
 
-test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => {
+test('los 15 errores nuevos muestran exactamente los mensajes acordados', () => {
     const messages = {
+        PROVIDER_QUALITY_MISMATCH: 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.',
         UNSUPPORTED_PLATFORM: 'Plataforma no compatible.',
         LOGIN_REQUIRED: 'La plataforma exige iniciar sesión.',
         RATE_LIMITED: 'Demasiadas solicitudes; bloqueo temporal.',
@@ -84,6 +86,7 @@ test('los 14 errores nuevos muestran exactamente los mensajes acordados', () => 
         SERVER_ERROR: 'Error interno del servidor de nuestra web.'
     };
     const examples = {
+        PROVIDER_QUALITY_MISMATCH: 'El proveedor declaró 1600p, pero el archivo recibido mide 800p.',
         UNSUPPORTED_PLATFORM: 'Unsupported URL',
         LOGIN_REQUIRED: 'Login required',
         RATE_LIMITED: 'HTTP Error 429',
