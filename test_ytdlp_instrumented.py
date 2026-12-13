@@ -3,7 +3,7 @@ import pathlib
 import unittest
 
 
-MODULE_PATH = pathlib.Path(__file__).resolve().parents[1] / "yt_dlp_instrumented.py"
+MODULE_PATH = pathlib.Path(__file__).resolve().parents[0] / "yt_dlp_instrumented.py"
 SPEC = importlib.util.spec_from_file_location("yt_dlp_instrumented", MODULE_PATH)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
