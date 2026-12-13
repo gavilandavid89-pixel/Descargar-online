@@ -14,6 +14,25 @@ const SOURCES = [
 const ENDPOINT = 'https://gendownload.com/api/extract';
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const MAX_STREAM_PROBES = 30;
+const SAFE_URL_METADATA_KEYS = new Set([
+  'bitrate', 'width', 'height', 'fps', 'framerate', 'duration',
+  'filesize', 'size', 'clen', 'quality', 'resolution', 'itag',
+  'mime', 'type', 'ext', 'format', 'format_id', 'vcodec', 'acodec'
+]);
+
+function extractUrlMetadata(value) {
+  try {
+    const parsed = new URL(value);
+    const query = {};
+    for (const [key, item] of parsed.searchParams.entries()) {
+      if (SAFE_URL_METADATA_KEYS.has(key.toLowerCase())) query[key] = item.slice(0, 200);
+    }
+    return { host: parsed.hostname, path: parsed.pathname, query };
+  } catch {
+    return null;
+  }
+}
+
 
 function safeUrl(value) {
   try {
@@ -181,8 +200,8 @@ async function downloadAndProbeFirstVideo(rawResponse) {
       return { index, label: format.label ?? null, status: response.status, skipped: 'declared file exceeds 80 MiB cap', declaredBytes: declared, headers };
     }
     if (!response.ok || !response.body) {
-      await response.body?.cancel().catch(() => {});
-      return { index, label: format.label ?? null, status: response.status, headers, error: 'video stream did not return a readable success response' };
+      const errorBody = await response.text().catch(() => '');
+      return { index, label: format.label ?? null, status: response.status, headers, errorBody: sanitize(errorBody.slice(0, 1200)), error: 'video stream did not return a readable success response' };
     }
     const reader = response.body.getReader();
     const chunks = [];
@@ -244,7 +263,7 @@ async function mapLimit(items, limit, fn) {
     endpoint: ENDPOINT,
     methodology: {
       captures: 'complete JSON response including every top-level and nested property, preserving types and values',
-      redactions: 'all URL query values and credential-like values are redacted; query parameter names remain visible',
+      redactions: 'all URL query values are redacted except a strict whitelist of media metadata keys (for example bitrate/width/height); credential-like values are redacted',
       streamProbes: 'HEAD and GET Range bytes=0-0 for every returned stream URL; then one real video download per platform with FFprobe verification',
       limits: { maxExtractResponseBytes: MAX_RESPONSE_BYTES, maxStreamUrlsPerPlatform: MAX_STREAM_PROBES, concurrentStreamProbes: 2 }
     },
@@ -269,12 +288,20 @@ async function mapLimit(items, limit, fn) {
         probedUrls: selected.length,
         skippedUrls: Math.max(0, result.streamUrls.length - selected.length)
       };
+      // Download one real video immediately after extraction, before HEAD/Range
+      // probes can consume time or encounter short-lived provider URLs.
+      result.downloadProbe = await downloadAndProbeFirstVideo(result.rawResponse);
       result.streamProbes = await mapLimit(selected, 2, async item => ({
         index: item.index,
         type: item.type,
         result: await probeStream(item.url)
       }));
-      result.downloadProbe = await downloadAndProbeFirstVideo(result.rawResponse);
+      result.formatUrlMetadata = (result.rawResponse?.formats || []).map((format, index) => ({
+        index,
+        label: format?.label ?? null,
+        type: format?.type ?? null,
+        urlMetadata: extractUrlMetadata(format?.url)
+      }));
     }
     delete result.streamUrls;
     report.results.push(result);
