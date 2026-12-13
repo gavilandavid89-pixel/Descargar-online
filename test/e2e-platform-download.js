@@ -189,7 +189,7 @@ async function testPlatform(platform,rawUrl,hosts){
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
-   note:'La altura real de FFprobe debe coincidir exactamente con la pista seleccionada y con la cabecera del servidor'
+   note:'FFprobe verificó la altura real y se exige coincidencia exacta con la pista seleccionada y con la cabecera del servidor'
   };
   if(!heightMatches)
    throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+actualHeight+'p en el archivo entregado');
