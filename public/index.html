@@ -941,7 +941,7 @@
                 // Preferimos una etiqueta única basada en el lado corto cuando hay
                 // ambas dimensiones; si faltan, conservamos la etiqueta del proveedor
                 // o mostramos únicamente la dimensión que realmente conocemos.
-                const resolutionLabel = getVideoResolutionLabel(f);
+                const resolutionLabel = globalThis.getVideoResolutionLabel(f);
                 if (resolutionLabel) details.push(resolutionLabel);
 
                 const sizeLabel = formatBytes(f.filesize);
