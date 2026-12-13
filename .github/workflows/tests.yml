@@ -29,3 +29,5 @@ jobs:
         run: npm test
       - name: Test yt-dlp network instrumentation
         run: python3 -m unittest test_ytdlp_instrumented.py
+      - name: Validate yt-dlp update script
+        run: sh -n update-ytdlp.sh
