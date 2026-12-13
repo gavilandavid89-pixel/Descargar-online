@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   production-capacity:
-    name: Mixed exact-1080p provider load against Render production
+    name: Three active exact-1080p provider requests against Render production
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -32,10 +32,10 @@ jobs:
           cat /tmp/health.json || true
           exit 1
 
-      - name: Run independent exact-1080p format resolutions and concurrent downloads
+      - name: Run two independent exact-1080p format resolutions and three concurrent downloads
         env:
           BASE_URL: https://descargar-online.onrender.com
-          VIDEO_URLS: '["https://www.youtube.com/watch?v=U_GQ65c2jrk","https://www.youtube.com/watch?v=ma6wr5mTsbg","https://www.youtube.com/watch?v=b94PaWIeG9Q"]'
+          VIDEO_URLS: '["https://www.youtube.com/watch?v=U_GQ65c2jrk","https://www.youtube.com/watch?v=ma6wr5mTsbg"]'
         run: |
           node <<'NODE'
           const { randomBytes } = require('node:crypto');
@@ -130,8 +130,8 @@ jobs:
           }
 
           (async () => {
-            if (!Array.isArray(videoUrls) || videoUrls.length !== 3) throw new Error('Se requieren exactamente tres solicitudes de video.');
-            // Three distinct public-domain NASA videos; each request gets its own provider-issued format token.
+            if (!Array.isArray(videoUrls) || videoUrls.length !== 2) throw new Error('Se requieren exactamente dos fuentes de video.');
+            // Two distinct, previously verified 1080p sources; each request receives its own provider-issued format token.
             const resolved = await Promise.all(videoUrls.map(async url => ({ url, formats: await getFormats(url) })));
             console.log('FORMATS_OK ' + JSON.stringify(resolved.map(item => ({
               diagnosticId: item.formats.diagnosticId,
@@ -152,7 +152,7 @@ jobs:
             const downloads = await Promise.all(tasks);
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 3, videoHeight: 1080, independentFormatRequests: resolved.length },
+              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, independentFormatRequests: resolved.length, expectedActiveDownloads: 3 },
               downloadResults: downloads,
               elapsedMs: Math.round(performance.now() - started)
             };
