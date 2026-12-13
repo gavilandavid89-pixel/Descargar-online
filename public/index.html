@@ -518,7 +518,7 @@
             });
             const fresh = Number(status.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
             element.textContent = labels.length
-                ? labels.join(' · ') + (fresh ? ' · Actividad confirmada' : ' · Esperando actualización')
+                ? labels.join(' · ') + (fresh ? ' · Estado actualizado recientemente' : ' · Sin actualización reciente')
                 : 'Buscando enlaces de descarga…';
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
