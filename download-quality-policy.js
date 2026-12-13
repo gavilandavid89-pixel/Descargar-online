@@ -7,12 +7,29 @@ function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
     const height = Number(format.height);
     const formatId = String(format.formatId || '');
-    return Number.isInteger(height) && height > 0 && height <= 4320 &&
-        formatId.length > 0;
+    const verifiedTier = Number.isInteger(height) && height > 0 && height <= 4320;
+    const explicitlyUnverifiedProviderTier = height === 0 && format.qualityUnverified === true &&
+        formatId.startsWith('gendownload-');
+    return formatId.length > 0 && (verifiedTier || explicitlyUnverifiedProviderTier);
 }
 
 function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = '', platform = '') {
     const height = Number(requestedHeight);
+    const token = String(requestedFormatId || '');
+    if (height === 0 && token) {
+        const unverified = (Array.isArray(formats) ? formats : []).find(format =>
+            isAdvertisableVideoFormat(format) &&
+            format.qualityUnverified === true &&
+            Number(format.height) === 0 &&
+            String(format.formatId) === token
+        );
+        if (!unverified) {
+            const error = new Error('La pista sin resolución declarada ya no está disponible. Vuelve a analizar el enlace.');
+            error.code = 'SELECTED_FORMAT_UNAVAILABLE';
+            throw error;
+        }
+        return unverified;
+    }
     if (!Number.isInteger(height) || height < 1 || height > 4320) {
         const error = new TypeError('La resolución solicitada no es válida.');
         error.code = 'INVALID_REQUESTED_QUALITY';
@@ -20,7 +37,6 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
     }
 
     const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
-    const token = String(requestedFormatId || '');
     let selected = null;
 
     if (token) {
