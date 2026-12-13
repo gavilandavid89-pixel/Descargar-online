@@ -58,7 +58,11 @@ test('resource pressure pauses only new admissions and lets active work finish',
     assert.equal(controller.getState().paused, false);
     const active = await semaphore.acquire();
 
-    sample = { cpuPercent: 72, memoryPercent: 30 };
+    sample = { cpuPercent: 69.9, memoryPercent: 30 };
+    await controller.checkNow();
+    assert.equal(controller.getState().paused, false, 'admission remains open below 70 percent');
+
+    sample = { cpuPercent: 70, memoryPercent: 30 };
     await controller.checkNow();
     assert.equal(controller.getState().paused, true);
     assert.equal(semaphore.getStats().active, 1);
