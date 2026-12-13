@@ -50,12 +50,15 @@ test('startup keeps admissions closed until CPU and memory metrics are known', a
 
 test('resource pressure pauses only new admissions and lets active work finish', async () => {
     const semaphore = createSemaphore(1);
-    const active = await semaphore.acquire();
-    let sample = { cpuPercent: 72, memoryPercent: 30 };
+    let sample = { cpuPercent: 40, memoryPercent: 30 };
     const controller = createResourceAdmissionController(semaphore, {
         sampleResources: async () => sample
     });
+    await controller.checkNow();
+    assert.equal(controller.getState().paused, false);
+    const active = await semaphore.acquire();
 
+    sample = { cpuPercent: 72, memoryPercent: 30 };
     await controller.checkNow();
     assert.equal(controller.getState().paused, true);
     assert.equal(semaphore.getStats().active, 1);
@@ -83,12 +86,14 @@ test('resource pressure pauses only new admissions and lets active work finish',
 
 test('recovery admits queued downloads one at a time and preserves FIFO order', async () => {
     const semaphore = createSemaphore(2);
-    const activeA = await semaphore.acquire();
-    const activeB = await semaphore.acquire();
-    let sample = { cpuPercent: 72, memoryPercent: 30 };
+    let sample = { cpuPercent: 40, memoryPercent: 30 };
     const controller = createResourceAdmissionController(semaphore, {
         sampleResources: async () => sample
     });
+    await controller.checkNow();
+    const activeA = await semaphore.acquire();
+    const activeB = await semaphore.acquire();
+    sample = { cpuPercent: 72, memoryPercent: 30 };
     await controller.checkNow();
 
     const order = [];
@@ -123,11 +128,14 @@ test('recovery admits queued downloads one at a time and preserves FIFO order', 
 
 test('memory pressure pauses admission even when CPU is low', async () => {
     const semaphore = createSemaphore(2);
-    let sample = { cpuPercent: 20, memoryPercent: 75 };
+    let sample = { cpuPercent: 20, memoryPercent: 40 };
     const controller = createResourceAdmissionController(semaphore, {
         sampleResources: async () => sample
     });
 
+    await controller.checkNow();
+    assert.equal(controller.getState().paused, false);
+    sample = { cpuPercent: 20, memoryPercent: 75 };
     await controller.checkNow();
     assert.equal(controller.getState().paused, true);
 
@@ -143,11 +151,14 @@ test('memory pressure pauses admission even when CPU is low', async () => {
 
 test('unknown metrics cannot falsely resume a paused admission gate', async () => {
     const semaphore = createSemaphore(1);
-    let sample = { cpuPercent: 80, memoryPercent: 40 };
+    let sample = { cpuPercent: 40, memoryPercent: 40 };
     const controller = createResourceAdmissionController(semaphore, {
         sampleResources: async () => sample
     });
 
+    await controller.checkNow();
+    assert.equal(controller.getState().paused, false);
+    sample = { cpuPercent: 80, memoryPercent: 40 };
     await controller.checkNow();
     assert.equal(controller.getState().paused, true);
     sample = { cpuPercent: 40, memoryPercent: null };
