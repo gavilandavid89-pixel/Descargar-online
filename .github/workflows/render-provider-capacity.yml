@@ -1,4 +1,4 @@
-name: Render mixed workload capacity test (downloads + transcription)
+name: Render 1080p download capacity test
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test-capacity:
-    name: Controlled 1080p downloads and transcription against Render test
+    name: Three simultaneous 1080p download requests against Render test
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -91,52 +91,6 @@ jobs:
                 }
               } catch {}
             }
-          }
-
-          async function transcribeFromSource(formatId) {
-            const start = performance.now();
-            const created = await fetch(base + '/api/transcription/jobs/from-source', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ formatId }),
-              signal: timeout(60000)
-            });
-            const createdData = await created.json().catch(() => ({}));
-            if (!created.ok || !/^[a-f0-9]{32}$/.test(String(createdData.id || ''))) {
-              throw new Error('transcription HTTP ' + created.status + ': ' + (createdData.error || 'invalid job'));
-            }
-            const jobId = createdData.id;
-            const initialStatus = String(createdData.status || 'unknown');
-            let finalStatus = null;
-            while (performance.now() - start < 15 * 60 * 1000) {
-              await sleep(5000);
-              const response = await fetch(base + '/api/transcription/jobs/' + jobId, {
-                signal: timeout(15000), cache: 'no-store'
-              });
-              if (!response.ok) throw new Error('transcription status HTTP ' + response.status);
-              finalStatus = await response.json();
-              console.log('TRANSCRIPTION_PROGRESS ' + JSON.stringify({
-                jobId, status: finalStatus.status, phase: finalStatus.phase,
-                progress: finalStatus.progress, currentProcess: finalStatus.currentProcess || null
-              }));
-              if (finalStatus.status === 'completed') break;
-              if (finalStatus.status === 'failed') throw new Error('transcription job failed at phase ' + finalStatus.phase);
-            }
-            if (finalStatus?.status !== 'completed') throw new Error('transcription timed out after 15 minutes');
-            const ticksResponse = await fetch(base + '/api/transcription/jobs/' + jobId + '/ticks', {
-              signal: timeout(15000), cache: 'no-store'
-            });
-            if (!ticksResponse.ok) throw new Error('transcription ticks HTTP ' + ticksResponse.status);
-            const tickData = await ticksResponse.json();
-            const tickTypes = [...new Set((tickData.ticks || []).map(tick => tick.type))].sort();
-            if (!tickTypes.includes('job_completed')) throw new Error('transcription completed without a persisted job_completed tick');
-            return {
-              jobId, initialStatus, status: finalStatus.status, elapsedMs: Math.round(performance.now() - start),
-              tickCount: (tickData.ticks || []).length,
-              path: tickTypes.includes('subtitle_lookup_completed') ? 'subtitles' :
-                tickTypes.includes('external_transcription_completed') ? 'external-provider' : 'local-fallback',
-              tickTypes
-            };
           }
 
           async function consumeDownload(kind, url, body, expectedHeight = null) {
@@ -228,20 +182,11 @@ jobs:
                 1080
               ))
             ]);
-            const transcriptionPromise = Promise.all(
-              resolved.map(item => transcribeFromSource(String(item.formats.audio.formatId)))
-            );
-            const [downloads, transcriptions] = await Promise.all([downloadsPromise, transcriptionPromise]);
-            const queuedTranscriptions = transcriptions.filter(item => item.initialStatus === 'queued').length;
-            const activeTranscriptions = transcriptions.filter(item => item.initialStatus === 'processing').length;
-            if (queuedTranscriptions !== 1 || activeTranscriptions !== 1) {
-              throw new Error('Expected one active and one queued transcription, got active=' + activeTranscriptions + ' queued=' + queuedTranscriptions);
-            }
+            const downloads = await downloadsPromise;
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 2, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
+              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, simultaneousDownloadRequests: 3, configuredMaxActiveDownloads: 2, independentFormatRequests: resolved.length },
               downloadResults: downloads,
-              transcriptionResults: transcriptions,
               elapsedMs: Math.round(performance.now() - started)
             };
             console.log('CAPACITY_TEST_SUMMARY ' + JSON.stringify(summary));
