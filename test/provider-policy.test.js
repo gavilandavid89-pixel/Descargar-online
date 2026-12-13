@@ -310,10 +310,13 @@ test('YouTube expone estados de proveedores y ticks de actividad sin revelar URL
     assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
     assert.match(server, /onTick: providers =>/);
     assert.match(server, /tickAt: Date\.now\(\)/);
-    assert.match(race, /heartbeatTimer = setInterval/);
-    assert.match(race, /state\.ticks\+\+/);
+    assert.doesNotMatch(race, /heartbeatTimer|state\.ticks\+\+/);
+    assert.match(server, /eventCount\+\+/);
+    assert.match(server, /onSpawn: \(\) =>/);
+    assert.match(server, /lastActivityAt: Date\.now\(\)/);
+    assert.doesNotMatch(server, /executionTimer|aliveTimer|executionTicks|aliveTicks/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
-    assert.match(ui, /Actividad confirmada/);
+    assert.match(ui, /Estado actualizado recientemente/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
