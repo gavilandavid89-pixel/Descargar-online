@@ -70,12 +70,13 @@ function createResourceAdmissionController(semaphore, options = {}) {
         try {
             const sample = await sampleResources();
             lastSample = sample;
-            const cpu = Number(sample?.cpuPercent);
-            const memory = Number(sample?.memoryPercent);
-            const pressure = (Number.isFinite(cpu) && cpu >= pauseAt) ||
-                (Number.isFinite(memory) && memory >= pauseAt);
-            const recovered = (!Number.isFinite(cpu) || cpu <= resumeAt) &&
-                (!Number.isFinite(memory) || memory <= resumeAt);
+            const cpu = sample?.cpuPercent;
+            const memory = sample?.memoryPercent;
+            const cpuKnown = Number.isFinite(cpu);
+            const memoryKnown = Number.isFinite(memory);
+            const pressure = (cpuKnown && cpu >= pauseAt) || (memoryKnown && memory >= pauseAt);
+            // Never reopen the gate until both cgroup metrics confirm recovery.
+            const recovered = cpuKnown && memoryKnown && cpu <= resumeAt && memory <= resumeAt;
             if (!paused && pressure) {
                 paused = true;
                 semaphore.setPaused(true);
