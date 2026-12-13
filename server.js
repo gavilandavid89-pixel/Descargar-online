@@ -518,6 +518,11 @@ function runBinary(args, options = {}) {
             : 3000;
         let stdout = '';
         let stderr = '';
+        const getSafeStderr = () => options.redactStderr
+            ? stderr
+                .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[URL_REDACTED]')
+                .replace(/((?:cookie|set-cookie|authorization|proxy-authorization)\\b[^:\\r\\n]*:\\s*)[^\\r\\n]*/gi, '$1[REDACTED]')
+            : stderr;
         let settled = false;
         let timedOut = false;
         let timeoutHandle;
@@ -571,17 +576,18 @@ function runBinary(args, options = {}) {
             if (timedOut) {
                 const error = new Error(`yt-dlp superó el límite de ${Math.round(timeoutMs / 1000)} segundos.`);
                 error.code = 'ETIMEDOUT';
-                error.stderr = stderr;
+                error.stderr = getSafeStderr();
                 finish(reject, error);
             } else if (options.signal?.aborted) {
                 const error = new Error('La solicitud fue cancelada porque el cliente se desconectó.');
                 error.code = 'ABORT_ERR';
-                error.stderr = stderr;
+                error.stderr = getSafeStderr();
                 finish(reject, error);
-            } else if (code === 0) finish(resolve, { stdout, stderr });
+            } else if (code === 0) finish(resolve, { stdout, stderr: getSafeStderr() });
             else {
-                const error = new Error(stderr || `yt-dlp terminó con código ${code}`);
-                error.stderr = stderr;
+                const safeStderr = getSafeStderr();
+                const error = new Error(safeStderr || `yt-dlp terminó con código ${code}`);
+                error.stderr = safeStderr;
                 error.code = code;
                 finish(reject, error);
             }
@@ -1631,6 +1637,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
                                 env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
+                                redactStderr: true,
                                 onStderrLine: onYtDlpStderrLine,
                                 onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
