@@ -59,8 +59,7 @@ const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentY
     ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
     : 1;
 const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
-let activeDownloadCount = 0;
-const downloadWaiters = [];
+const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 const downloadJobs = new Map();
 
 function updateDownloadJob(jobId, patch) {
@@ -73,21 +72,8 @@ function updateDownloadJob(jobId, patch) {
     downloadJobs.set(jobId, { ...current, ...patch, updatedAt: now });
 }
 
-function acquireDownloadSlot() {
-    if (activeDownloadCount < MAX_ACTIVE_DOWNLOADS) {
-        activeDownloadCount++;
-        return Promise.resolve({ waitMs: 0, release: releaseDownloadSlot });
-    }
-    const queuedAt = Date.now();
-    return new Promise(resolve => downloadWaiters.push(() => {
-        resolve({ waitMs: Date.now() - queuedAt, release: releaseDownloadSlot });
-    }));
-}
-
-function releaseDownloadSlot() {
-    const next = downloadWaiters.shift();
-    if (next) next();
-    else activeDownloadCount = Math.max(0, activeDownloadCount - 1);
+function acquireDownloadSlot(signal) {
+    return downloadSemaphore.acquire(signal);
 }
 
 app.disable('x-powered-by');
@@ -3704,7 +3690,17 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+            const sourceSlot = await acquireDownloadSlot(timeout.signal);
+            try {
+                const downloadStats = downloadSemaphore.getStats();
+                console.info('[transcription source queue]', JSON.stringify({
+                    platform, waitMs: sourceSlot.waitMs, active: downloadStats.active,
+                    queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS
+                }));
+                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+            } finally {
+                sourceSlot.release();
+            }
         }
         const stat = await fs.promises.stat(outputPath);
         if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
@@ -3737,7 +3733,7 @@ app.post('/api/download-audio', async (req, res) => {
     let clientDisconnected = false, slot, tempDir;
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
-        slot = await acquireDownloadSlot();
+        slot = await acquireDownloadSlot(controller.signal);
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
@@ -3829,7 +3825,7 @@ app.post('/api/download-best', async (req, res) => {
     });
     let slot;
     try {
-        slot = await acquireDownloadSlot();
+        slot = await acquireDownloadSlot(controller.signal);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[download preparation failed]', JSON.stringify({ jobId, code: error?.code, message: detail.slice(0, 1000) }));
@@ -3840,7 +3836,8 @@ app.post('/api/download-best', async (req, res) => {
         return res.status(error.statusCode || 503).json({ error: safeMessage });
     }
     updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'esperando proveedor', percent: 25 });
-    console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: activeDownloadCount, queued: downloadWaiters.length, maxActive: MAX_ACTIVE_DOWNLOADS }));
+    const downloadStats = downloadSemaphore.getStats();
+    console.log('[download queue]', JSON.stringify({ platform, height, waitMs: slot.waitMs, active: downloadStats.active, queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS }));
     let tempDir;
     const id = crypto.randomBytes(8).toString('hex');
     try {
