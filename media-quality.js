@@ -1,25 +1,21 @@
 'use strict';
 
-function assertDeliveredVideoHeight(selectedHeight, actualHeight) {
+function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth = 0, actualWidth = 0) {
     const expected = Number(selectedHeight);
-    const actual = Number(actualHeight);
-    if (!Number.isInteger(expected) || expected < 1 || expected > 4320) {
-        throw new TypeError('La altura del formato seleccionado no es válida.');
+    const actualH = Number(actualHeight);
+    const expectedW = Number(selectedWidth || 0);
+    const actualW = Number(actualWidth || 0);
+    if (!Number.isInteger(expected) || expected < 1 || expected > 4320) throw new TypeError('La resolución seleccionada no es válida.');
+    if (!Number.isInteger(actualH) || actualH < 1 || actualH > 4320 || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
+    // yt-dlp supplies both dimensions; providers exposing only a tier label (e.g. 1080p) are validated against the short edge, so portrait 1080x1920 remains 1080p.
+    const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
+    const dimensionsMatch = expectedW > 0 ? (expectedW === actualW && expected === actualH) : (expected === qualityHeight);
+    if (!dimensionsMatch) {
+        const actualLabel = actualW ? actualW + 'x' + actualH + ' (' + qualityHeight + 'p)' : actualH + 'p';
+        const error = new Error('El proveedor declaró ' + expected + 'p, pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
+        error.code = 'PROVIDER_QUALITY_MISMATCH'; error.expectedHeight = expected; error.actualHeight = qualityHeight; error.actualWidth = actualW || null; throw error;
     }
-    if (!Number.isInteger(actual) || actual < 1 || actual > 4320) {
-        throw new TypeError('No se pudo verificar la altura real del vídeo.');
-    }
-    if (actual !== expected) {
-        const error = new Error(
-            'El proveedor declaró ' + expected + 'p, pero el archivo recibido mide ' + actual +
-            'p. Se canceló la entrega para no sustituir la calidad seleccionada.'
-        );
-        error.code = 'PROVIDER_QUALITY_MISMATCH';
-        error.expectedHeight = expected;
-        error.actualHeight = actual;
-        throw error;
-    }
-    return { expectedHeight: expected, actualHeight: actual, verified: true };
+    return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
 module.exports = { assertDeliveredVideoHeight };
