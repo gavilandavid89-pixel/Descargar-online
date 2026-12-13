@@ -996,7 +996,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 const audioMeta = getAudioFormatMetadata(format);
                 const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null };
                 audioFormats.push(audioFormat);
-                providerAudioFormats.push({ ...audioFormat, url: streamUrl, rawType: type });
+                providerAudioFormats.push({
+                    ...audioFormat, url: streamUrl, rawType: type,
+                    rawFormatKeys: Object.keys(format || {}),
+                    rawMetadata: Object.fromEntries(Object.entries(format || {}).filter(([key]) => key !== 'url'))
+                });
                 return null;
             }
             const height = getFormatHeight(format);
@@ -1149,7 +1153,17 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             audioFormats,
             extractionProvider: 'gendownload'
         };
-        return { data, providerFormats, providerAudioFormats };
+        // Retain the complete non-URL provider payload in the short-lived server cache.
+        // Signed stream URLs remain only in the dedicated internal format records.
+        const rawProviderMetadata = {
+            ...payload,
+            formats: payload.formats.map(format => {
+                if (!format || typeof format !== 'object' || Array.isArray(format)) return format;
+                const { url: _signedStreamUrl, ...metadata } = format;
+                return metadata;
+            })
+        };
+        return { data, providerFormats, providerAudioFormats, rawProviderMetadata };
     } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener('abort', abortFromCaller);
@@ -1439,6 +1453,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 data,
                 providerFormats: external.providerFormats,
                 providerAudioFormats: external.providerAudioFormats || [],
+                providerRawMetadata: external.rawProviderMetadata || null,
                 providerName: 'gendownload'
             };
             if (!options.deferCache) infoCache.set(url, cacheEntry);
