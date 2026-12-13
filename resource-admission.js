@@ -6,7 +6,7 @@ const os = require('os');
 const CGROUP = '/sys/fs/cgroup';
 
 function parseKeyValue(text, key) {
-    const line = String(text || '').split('\n').find(item => item.startsWith(key + ' '));
+    const line = String(text || '').split('\\n').find(item => item.startsWith(key + ' '));
     return line ? Number(line.slice(key.length + 1).trim()) : null;
 }
 
@@ -15,35 +15,97 @@ function createCgroupResourceSampler(options = {}) {
     const now = options.now || (() => Number(process.hrtime.bigint() / 1000n));
     let previousCpu = null;
 
-    return async function sampleResources() {
-        const [cpuStat, cpuMax, memoryCurrent, memoryMax] = await Promise.all([
-            readFile(CGROUP + '/cpu.stat', 'utf8'),
-            readFile(CGROUP + '/cpu.max', 'utf8'),
-            readFile(CGROUP + '/memory.current', 'utf8'),
-            readFile(CGROUP + '/memory.max', 'utf8')
-        ]);
-        const usageUsec = parseKeyValue(cpuStat, 'usage_usec');
-        const [quotaText, periodText] = String(cpuMax).trim().split(/\s+/);
+    async function readFirst(paths) {
+        let lastError = null;
+        for (const file of paths) {
+            try {
+                return String(await readFile(file, 'utf8')).trim();
+            } catch (error) {
+                if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error;
+                lastError = error;
+            }
+        }
+        if (lastError) throw lastError;
+        throw new Error('No se encontraron archivos de métricas cgroup.');
+    }
+
+    async function readV2() {
+        const files = [
+            CGROUP + '/cpu.stat',
+            CGROUP + '/cpu.max',
+            CGROUP + '/memory.current',
+            CGROUP + '/memory.max'
+        ];
+        const values = await Promise.all(files.map(async file => {
+            try { return String(await readFile(file, 'utf8')).trim(); }
+            catch (error) {
+                if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return null;
+                throw error;
+            }
+        }));
+        if (values.some(value => value === null)) return null;
+
+        const usageUsec = parseKeyValue(values[0], 'usage_usec');
+        const [quotaText, periodText] = values[1].split(/\\s+/);
         const quota = quotaText === 'max' ? null : Number(quotaText);
         const period = Number(periodText);
         const quotaCpus = quota > 0 && period > 0 ? quota / period : os.cpus().length;
+        const usedBytes = Number(values[2]);
+        const limitBytes = values[3] === 'max' ? null : Number(values[3]);
+        if (!Number.isFinite(usageUsec) || !Number.isFinite(usedBytes) || !Number.isFinite(limitBytes) || limitBytes <= 0) {
+            return null;
+        }
+        return { usageUsec, quotaCpus, usedBytes, limitBytes };
+    }
+
+    async function readV1() {
+        const [usageNsText, quotaText, periodText, usedText, limitText] = await Promise.all([
+            readFirst([CGROUP + '/cpu,cpuacct/cpuacct.usage', CGROUP + '/cpuacct/cpuacct.usage']),
+            readFirst([CGROUP + '/cpu,cpuacct/cpu.cfs_quota_us', CGROUP + '/cpu/cpu.cfs_quota_us']),
+            readFirst([CGROUP + '/cpu,cpuacct/cpu.cfs_period_us', CGROUP + '/cpu/cpu.cfs_period_us']),
+            readFirst([CGROUP + '/memory/memory.usage_in_bytes']),
+            readFirst([CGROUP + '/memory/memory.limit_in_bytes'])
+        ]);
+        const usageNs = Number(usageNsText);
+        const quota = Number(quotaText);
+        const period = Number(periodText);
+        const usedBytes = Number(usedText);
+        const rawLimit = Number(limitText);
+        // cgroup v1 uses a very large sentinel value when memory is unlimited.
+        const limitBytes = Number.isFinite(rawLimit) && rawLimit > 0 && rawLimit < 2 ** 60 ? rawLimit : null;
+        const quotaCpus = Number.isFinite(quota) && quota > 0 && Number.isFinite(period) && period > 0
+            ? quota / period
+            : os.cpus().length;
+        if (!Number.isFinite(usageNs) || !Number.isFinite(usedBytes) || !Number.isFinite(limitBytes) || limitBytes <= 0) {
+            return null;
+        }
+        return { usageUsec: usageNs / 1000, quotaCpus, usedBytes, limitBytes };
+    }
+
+    return async function sampleResources() {
+        let metrics = await readV2();
+        if (!metrics) metrics = await readV1();
+        if (!metrics) return { cpuPercent: null, memoryPercent: null, usedBytes: null, limitBytes: null };
+
         const timestampUsec = now();
         let cpuPercent = null;
-        if (Number.isFinite(usageUsec) && previousCpu && timestampUsec > previousCpu.timestampUsec) {
+        if (Number.isFinite(metrics.usageUsec) && previousCpu && timestampUsec > previousCpu.timestampUsec) {
             const elapsed = timestampUsec - previousCpu.timestampUsec;
-            const consumed = usageUsec - previousCpu.usageUsec;
-            if (consumed >= 0 && quotaCpus > 0) {
-                cpuPercent = Math.max(0, Math.min(100, consumed / (elapsed * quotaCpus) * 100));
+            const consumed = metrics.usageUsec - previousCpu.usageUsec;
+            if (consumed >= 0 && metrics.quotaCpus > 0) {
+                cpuPercent = Math.max(0, Math.min(100, consumed / (elapsed * metrics.quotaCpus) * 100));
             }
         }
-        previousCpu = { usageUsec, timestampUsec };
-
-        const usedBytes = Number(memoryCurrent);
-        const limitBytes = memoryMax === 'max' ? null : Number(memoryMax);
-        const memoryPercent = Number.isFinite(usedBytes) && Number.isFinite(limitBytes) && limitBytes > 0
-            ? Math.max(0, Math.min(100, usedBytes / limitBytes * 100))
+        previousCpu = { usageUsec: metrics.usageUsec, timestampUsec };
+        const memoryPercent = metrics.limitBytes > 0
+            ? Math.max(0, Math.min(100, metrics.usedBytes / metrics.limitBytes * 100))
             : null;
-        return { cpuPercent, memoryPercent, usedBytes, limitBytes };
+        return {
+            cpuPercent,
+            memoryPercent,
+            usedBytes: metrics.usedBytes,
+            limitBytes: metrics.limitBytes
+        };
     };
 }
 
@@ -77,7 +139,7 @@ function createResourceAdmissionController(semaphore, options = {}) {
             const cpuKnown = Number.isFinite(cpu);
             const memoryKnown = Number.isFinite(memory);
             const pressure = (cpuKnown && cpu >= pauseAt) || (memoryKnown && memory >= pauseAt);
-            // Never reopen the gate until both cgroup metrics confirm recovery.
+            // Both resource metrics must recover to 65% or lower before resuming.
             const recovered = cpuKnown && memoryKnown && cpu <= resumeAt && memory <= resumeAt;
             if (!paused && pressure) {
                 paused = true;
