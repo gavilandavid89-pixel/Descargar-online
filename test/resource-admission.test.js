@@ -3,7 +3,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSemaphore } = require('../yt-dlp-semaphore');
-const { createResourceAdmissionController } = require('../resource-admission');
+const { createResourceAdmissionController, createCgroupResourceSampler } = require('../resource-admission');
+
+test('cgroup sampler calculates CPU relative to the container quota', async () => {
+    let usage = 1000000;
+    let timestamp = 1000000;
+    const readFile = async file => {
+        if (file.endsWith('/cpu.stat')) return 'usage_usec ' + usage + '\\nuser_usec 0\\nsystem_usec 0';
+        if (file.endsWith('/cpu.max')) return '100000 100000';
+        if (file.endsWith('/memory.current')) return '400';
+        if (file.endsWith('/memory.max')) return '1000';
+        throw new Error('Unexpected cgroup path: ' + file);
+    };
+    const sampler = createCgroupResourceSampler({
+        readFile,
+        now: () => timestamp
+    });
+    const first = await sampler();
+    assert.equal(first.cpuPercent, null);
+    usage += 700000;
+    timestamp += 1000000;
+    const second = await sampler();
+    assert.equal(second.cpuPercent, 70);
+    assert.equal(second.memoryPercent, 40);
+});
 
 test('resource pressure pauses only new admissions and lets active work finish', async () => {
     const semaphore = createSemaphore(1);
@@ -84,5 +107,5 @@ test('public download status never exposes queue position or resource metrics', 
     assert.doesNotMatch(route, /en cola n[º#]?\s*\d+/i);
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(ui, /queueDepth|en cola:\s*\d+|esperando cupo de ejecución/i);
-    assert.doesNotMatch(ui, /En cola de procesamiento/i);
+    assert.doesNotMatch(ui, /En cola de procesamiento/i);\n    assert.match(ui, /queue\\|queued\\|cola/i);
 });
