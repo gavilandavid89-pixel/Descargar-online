@@ -64,21 +64,29 @@ const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
 // obtuvieron un cupo conservan su slot y continúan hasta finalizar normalmente.
-const resourceAdmissionController = createResourceAdmissionController(downloadSemaphore, {
-    pauseAt: 70,
-    resumeAt: 65,
-    intervalMs: 1000,
-    onChange: event => {
-        if (event.error) {
-            console.warn('[resource admission] sample unavailable:', event.error.message);
-            return;
+// Enable automatic resource admission on Render, where cgroup metrics describe
+// the service container. Local/CI runs keep the semaphore concurrency cap but
+// do not fail closed on hosts that do not expose container resource counters.
+const resourceAdmissionEnabled = process.env.RESOURCE_ADMISSION_ENABLED === 'true' ||
+    (process.env.RESOURCE_ADMISSION_ENABLED !== 'false' && Boolean(process.env.RENDER_SERVICE_ID));
+const resourceAdmissionController = resourceAdmissionEnabled
+    ? createResourceAdmissionController(downloadSemaphore, {
+        pauseAt: 70,
+        resumeAt: 65,
+        intervalMs: 1000,
+        onChange: event => {
+            if (event.error) {
+                console.warn('[resource admission] sample unavailable:', event.error.message);
+                return;
+            }
+            const cpu = Number.isFinite(event.sample?.cpuPercent) ? event.sample.cpuPercent.toFixed(1) + '%' : 'n/a';
+            const memory = Number.isFinite(event.sample?.memoryPercent) ? event.sample.memoryPercent.toFixed(1) + '%' : 'n/a';
+            console.info('[resource admission]', JSON.stringify({ paused: event.paused, cpu, memory, reason: event.reason }));
         }
-        const cpu = Number.isFinite(event.sample?.cpuPercent) ? event.sample.cpuPercent.toFixed(1) + '%' : 'n/a';
-        const memory = Number.isFinite(event.sample?.memoryPercent) ? event.sample.memoryPercent.toFixed(1) + '%' : 'n/a';
-        console.info('[resource admission]', JSON.stringify({ paused: event.paused, cpu, memory, reason: event.reason }));
-    }
-});
-resourceAdmissionController.start();
+    })
+    : null;
+if (resourceAdmissionController) resourceAdmissionController.start();
+else console.info('[resource admission] disabled outside Render unless explicitly enabled.');
 const downloadJobs = new Map();
 
 function updateDownloadJob(jobId, patch) {
