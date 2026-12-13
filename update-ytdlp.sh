@@ -7,6 +7,7 @@ TMP_PATH="${YTDLP_PATH}.tmp"
 PYTHON_VENV="/opt/yt-dlp-venv"
 TMP_VENV="${PYTHON_VENV}.next"
 BACKUP_VENV="${PYTHON_VENV}.previous"
+VENV_UPDATED=0
 
 echo "[yt-dlp] Comprobando la versión más reciente..."
 if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
@@ -32,7 +33,7 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
       && "$TMP_VENV/bin/python" /app/yt_dlp_instrumented.py --version >/dev/null; then
       if [ -d "$PYTHON_VENV" ]; then mv "$PYTHON_VENV" "$BACKUP_VENV"; fi
       if mv "$TMP_VENV" "$PYTHON_VENV"; then
-        rm -rf "$BACKUP_VENV"
+        VENV_UPDATED=1
       else
         [ ! -d "$BACKUP_VENV" ] || mv "$BACKUP_VENV" "$PYTHON_VENV"
         rm -f "$TMP_PATH"
@@ -48,9 +49,14 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
   fi
 
   if mv -f "$TMP_PATH" "$YTDLP_PATH"; then
+    rm -rf "$BACKUP_VENV"
     echo "[yt-dlp] Versión activa: $("$YTDLP_PATH" --version)"
   else
-    echo "[yt-dlp] No se pudo activar la descarga; se conserva el ejecutable anterior." >&2
+    if [ "$VENV_UPDATED" -eq 1 ] && [ -d "$BACKUP_VENV" ]; then
+      rm -rf "$PYTHON_VENV"
+      mv "$BACKUP_VENV" "$PYTHON_VENV"
+    fi
+    echo "[yt-dlp] No se pudo activar la descarga; se conserva la versión anterior." >&2
     exit 0
   fi
 else
