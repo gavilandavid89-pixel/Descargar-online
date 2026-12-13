@@ -50,11 +50,22 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     const getInfoStart = source.indexOf('async function getInfo(');
     assert.notEqual(getInfoStart, -1);
     const apiCall = source.indexOf('youtubeApiInfo = await getYouTubeApiInfo(url)', getInfoStart);
-    const extractorCall = source.indexOf('runBinary(extractArgs', getInfoStart);
+    const extractorCall = source.indexOf('runYtDlp(extractArgs', getInfoStart);
     assert.ok(apiCall > getInfoStart, 'la API debe consultarse dentro de getInfo');
     assert.ok(extractorCall > apiCall, 'la extracción de formatos debe ejecutarse después de la API');
     assert.match(source, /formats:\s*\[\]/);
     assert.match(source, /infoOnly:\s*true/);
+});
+
+test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /const ytDlpExtractionSemaphore = createSemaphore\(MAX_CONCURRENT_YTDLP_EXTRACTORS\)/);
+    assert.match(source, /async function runYtDlp\(args, options = \{\}\) \{[\s\S]*?ytDlpExtractionSemaphore\.acquire\(options\.signal/);
+    assert.equal((source.match(/await runBinary\(/g) || []).length, 4,
+        'solo el wrapper global y las tres rutas de descarga pueden invocar runBinary directamente');
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal \}\)/);
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal \}\)/);
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
 test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor perdedor', () => {
