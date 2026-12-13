@@ -1638,8 +1638,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                     : (/^[A-Z0-9_]{1,32}$/.test(String(rawCode || '')) ? String(rawCode) : 'PROCESS_ERROR');
                                 closeYtDlpWait(cancelled ? 'wait_cancelled' : 'wait_failed', {
                                     failureCode,
-                                    processState: cancelled ? 'cancelled' : 'failed'
+                                    processState: cancelled ? 'cancelled' : 'failed',
+                                    pendingRequestsAtFailure: activeNetworkRequests.size
                                 });
+                                activeNetworkRequests.clear();
+                                ytDlpRuntime.network.pendingRequests = 0;
                             }
                             ytDlpRuntime.state = cancelled ? 'cancelled' : 'failed';
                             ytDlpRuntime.phase = 'finished';
