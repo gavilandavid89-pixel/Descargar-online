@@ -1450,7 +1450,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                 phase = 'extracting'; state = 'working'; event = 'extractor_parsing';
                             } else if (/available formats|formats? found|resolved/.test(value)) {
                                 phase = 'resolving_formats'; state = 'working'; event = 'formats_resolved';
-                            } else if (/\\[(?:youtube|youtube:tab|debug|info|warning)\\]/i.test(line)) {
+                            } else if (/\[(?:youtube|youtube:tab|debug|info|warning)\]/i.test(line)) {
                                 phase = 'extractor'; state = 'working'; event = 'extractor_log_event';
                             } else {
                                 return;
@@ -1466,7 +1466,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
                                 onStderrLine: onYtDlpStderrLine,
-                            onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
+                                onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
                         const parsed = JSON.parse(result.stdout);
                         const validFormats = normalizeFormats(parsed, platform);
