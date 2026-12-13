@@ -136,12 +136,10 @@ jobs:
             if (!ticksResponse.ok) throw new Error('transcription ticks HTTP ' + ticksResponse.status);
             const tickData = await ticksResponse.json();
             const tickTypes = [...new Set((tickData.ticks || []).map(tick => tick.type))].sort();
-            const queuedTick = (tickData.ticks || []).find(tick => tick.type === 'job_queued');
-            const queuePosition = Number(queuedTick?.queuePosition || 0);
             if (!tickTypes.includes('job_completed')) throw new Error('transcription completed without a persisted job_completed tick');
             return {
               jobId, initialStatus, status: finalStatus.status, elapsedMs: Math.round(performance.now() - start),
-              queuePosition, tickCount: (tickData.ticks || []).length,
+              tickCount: (tickData.ticks || []).length,
               path: tickTypes.includes('subtitle_lookup_completed') ? 'subtitles' :
                 tickTypes.includes('external_transcription_completed') ? 'external-provider' : 'local-fallback',
               tickTypes
