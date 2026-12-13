@@ -960,6 +960,7 @@
                 if (f.qualityUnverified === true) details.push('Resolución por verificar');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
+                if (f.sourceLabel) details.push(String(f.sourceLabel));
                 // Los IDs de formato son internos: se envían al endpoint de descarga,
                 // pero nunca se muestran como texto en la interfaz.
                 label.innerText = details.join(' · ') || 'Formato disponible';
