@@ -33,7 +33,7 @@ function eventsFor(lines,id,platform){
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
 function providerOf(id){id=String(id||'');if(id.startsWith('gendownload-'))return 'gendownload';if(id.startsWith('cobalt-direct'))return 'cobalt';if(id.startsWith('tiktok-direct-'))return 'tiktok-web';return 'yt-dlp'}
-function fmt(f){return {formatId:String(f.formatId||''),provider:providerOf(f.formatId),quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),fps:Number(f.fps||0),rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
+function fmt(f){return {formatId:String(f.formatId||''),provider:providerOf(f.formatId),quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
  const ev=eventsFor(logs(),diagnosticId,platform);
@@ -127,16 +127,20 @@ async function testPlatform(platform,rawUrl,hosts){
    throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
   }
   const info=fr.data;if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
-  if(!Array.isArray(info.formats)||!info.formats.length)throw new Error('/api/formats no devolvió formatos');
+  const audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
+  p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
+  p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
+  p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
+  p.formats.count=p.formats.items.length;
+  collectProviderDiagnostics(p,info.diagnosticId,platform);
+  if(!p.formats.items.length)throw new Error('/api/formats no devolvió formatos de vídeo; pistas de audio independientes: '+audioFormats.length);
+  if(p.formats.items.some(format=>format.hasAudio===false&&!format.canCombineAudio))throw new Error('/api/formats anunció una pista explícitamente sin audio y sin combinación confirmada');
   const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];
   const leakedRateFields=info.formats.some(format=>internalRateFields.some(key=>Object.prototype.hasOwnProperty.call(format,key)));
   if(leakedRateFields)throw new Error('/api/formats expuso campos internos de tasa');
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
-  p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
-  collectProviderDiagnostics(p,info.diagnosticId,platform);
-  const audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
-  p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
+
   if(audioFormats.length){
    report.summary.audioAvailable++;
    const audioSelected=audioFormats[0];const as=Date.now();
