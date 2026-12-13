@@ -88,10 +88,14 @@ function createResourceAdmissionController(semaphore, options = {}) {
                     const queuedAfter = semaphore.getStats?.().queued || 0;
                     if (admitted && queuedAfter > 0) {
                         onChange({ paused: true, sample, reason: 'one_queued_job_admitted' });
-                    } else {
+                    } else if (admitted) {
                         paused = false;
                         semaphore.setPaused(false);
                         onChange({ paused, sample, reason: 'resources_recovered' });
+                    } else {
+                        // No free slot yet. Keep the gate closed until a later
+                        // sample can admit one waiter after an active job finishes.
+                        onChange({ paused: true, sample, reason: 'waiting_for_active_slot' });
                     }
                 } else {
                     paused = false;
