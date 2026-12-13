@@ -964,7 +964,7 @@
                     ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
                     : '';
                 if (rateLabel) details.push(rateLabel);
-                if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
+                if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
                 // Los IDs de formato son internos: se envían al endpoint de descarga,
