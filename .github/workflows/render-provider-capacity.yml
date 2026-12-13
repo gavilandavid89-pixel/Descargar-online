@@ -1,41 +1,34 @@
 name: Render mixed workload capacity test (downloads + transcription)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/render-provider-capacity.yml"
-      - "server.js"
-      - "media-quality.js"
-      - "transcription/**"
   workflow_dispatch:
 
 concurrency:
   group: render-provider-capacity
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  production-capacity:
-    name: Mixed 1080p downloads and transcription against Render production
+  test-capacity:
+    name: Controlled 1080p downloads and transcription against Render test
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - name: Wait for production health and the exact deployed commit
+      - name: Wait for test health and the exact deployed commit
         env:
-          BASE_URL: https://descargar-online.onrender.com
+          BASE_URL: https://descargar-online-instagram-test.onrender.com
           EXPECTED_COMMIT: ${{ github.sha }}
         run: |
           for attempt in $(seq 1 60); do
             code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 25 "$BASE_URL/api/health" || true)
             commit=$(jq -r '.commit // empty' /tmp/health.json 2>/dev/null || true)
             if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json && [ "$commit" = "$EXPECTED_COMMIT" ]; then
-              echo "Production is healthy on the expected commit $commit."
+              echo "Test service is healthy on the expected commit $commit."
               exit 0
             fi
-            echo "Waiting for expected production commit ($attempt/60, HTTP $code, commit ${commit:-unknown}, expected $EXPECTED_COMMIT)..."
+            echo "Waiting for expected test commit ($attempt/60, HTTP $code, commit ${commit:-unknown}, expected $EXPECTED_COMMIT)..."
             sleep 5
           done
           cat /tmp/health.json || true
@@ -49,7 +42,7 @@ jobs:
 
       - name: Run two independent exact-1080p format resolutions and three concurrent downloads
         env:
-          BASE_URL: https://descargar-online.onrender.com
+          BASE_URL: https://descargar-online-instagram-test.onrender.com
           VIDEO_URLS: '["https://www.youtube.com/watch?v=U_GQ65c2jrk","https://www.youtube.com/watch?v=ma6wr5mTsbg"]'
         run: |
           node <<'NODE'
