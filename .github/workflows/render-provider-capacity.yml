@@ -239,8 +239,10 @@ jobs:
               resolved.map(item => transcribeFromSource(String(item.formats.audio.formatId)))
             );
             const [downloads, transcriptions] = await Promise.all([downloadsPromise, transcriptionPromise]);
-            if (!transcriptions.some(item => item.initialStatus === 'queued')) {
-              throw new Error('The two simultaneous transcription requests did not exercise the transcription queue.');
+            const queuedTranscriptions = transcriptions.filter(item => item.initialStatus === 'queued').length;
+            const activeTranscriptions = transcriptions.filter(item => item.initialStatus === 'processing').length;
+            if (queuedTranscriptions !== 1 || activeTranscriptions !== 1) {
+              throw new Error('Expected one active and one queued transcription, got active=' + activeTranscriptions + ' queued=' + queuedTranscriptions);
             }
             const summary = {
               result: 'PASS',
