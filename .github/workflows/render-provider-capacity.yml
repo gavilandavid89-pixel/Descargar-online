@@ -135,10 +135,12 @@ jobs:
             if (!ticksResponse.ok) throw new Error('transcription ticks HTTP ' + ticksResponse.status);
             const tickData = await ticksResponse.json();
             const tickTypes = [...new Set((tickData.ticks || []).map(tick => tick.type))].sort();
+            const queuedTick = (tickData.ticks || []).find(tick => tick.type === 'job_queued');
+            const queuePosition = Number(queuedTick?.queuePosition || 0);
             if (!tickTypes.includes('job_completed')) throw new Error('transcription completed without a persisted job_completed tick');
             return {
               jobId, status: finalStatus.status, elapsedMs: Math.round(performance.now() - start),
-              tickCount: (tickData.ticks || []).length,
+              queuePosition, tickCount: (tickData.ticks || []).length,
               path: tickTypes.includes('subtitle_lookup_completed') ? 'subtitles' :
                 tickTypes.includes('external_transcription_completed') ? 'external-provider' : 'local-fallback',
               tickTypes
@@ -238,6 +240,9 @@ jobs:
               resolved.map(item => transcribeFromSource(String(item.formats.audio.formatId)))
             );
             const [downloads, transcriptions] = await Promise.all([downloadsPromise, transcriptionPromise]);
+            if (!transcriptions.some(item => item.queuePosition > 0)) {
+              throw new Error('The two simultaneous transcription requests did not exercise the transcription queue.');
+            }
             const summary = {
               result: 'PASS',
               requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 3, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
