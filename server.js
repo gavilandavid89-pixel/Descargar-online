@@ -1496,7 +1496,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                     });
                                 }
                             } else {
-                                recordYtDlpEvent(outcome, 'network_request', 'working', waitDetails);
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent(outcome, stillWaiting ? 'network_request' : 'network_response', stillWaiting ? 'waiting' : 'working', {
+                                    ...waitDetails,
+                                    pendingRequests: activeNetworkRequests.size
+                                });
                             }
                             return true;
                         };
@@ -1519,9 +1523,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                 if (ytDlpRuntime.activeWait && !ytDlpRuntime.activeWait.requestId) {
                                     closeYtDlpWait('wait_replaced_by_http_request');
                                 }
+                                ytDlpRuntime.waitCount++;
                                 if (!ytDlpRuntime.activeWait) {
                                     ytDlpRuntime.activeWait = { phase: 'http_request', requestId, startedAt };
-                                    ytDlpRuntime.waitCount++;
                                 }
                                 recordYtDlpEvent('http_request_started', 'network_request', 'waiting', {
                                     requestId, host, method, handler,
@@ -1535,8 +1539,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                                     status,
                                     requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
-                                recordYtDlpEvent('http_response_headers', 'network_response', 'working', {
+                                const stillWaiting = activeNetworkRequests.size > 0;
+                                recordYtDlpEvent('http_response_headers', stillWaiting ? 'network_request' : 'network_response', stillWaiting ? 'waiting' : 'working', {
                                     requestId, host, method, handler, status,
+                                    pendingRequests: activeNetworkRequests.size,
                                     requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
                                 });
                             } else if (event.event === 'http_request_failed') {
