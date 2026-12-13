@@ -1388,6 +1388,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             youtubeExtractorDeadline = Date.now() + 120000;
             const raceStartedAt = Date.now();
             let latestRaceProviderStates = {};
+            let latestYtDlpRuntime = null;
             let winner;
             try {
                 winner = await raceProviders([
@@ -1417,6 +1418,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             aliveTicks: 0, executionTicks: 0, activityTicks: 0,
                             lastActivityAt: null, lastEvent: null
                         };
+                        latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
                         const publishYtDlpRuntime = force => {
                             const now = Date.now();
@@ -1435,7 +1437,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         const onYtDlpStderrLine = line => {
                             // No exponemos ni almacenamos URLs, cabeceras, cookies ni el texto bruto del log.
                             const isNetworkWait = /Downloading (?:webpage|API JSON|.*?manifest|m3u8 information|.*?information)|Requesting header/i.test(line);
-                            const isYtDlpEvent = /\\[(?:youtube|youtube:tab|debug|info|warning)\\]/i.test(line) ||
+                            const isYtDlpEvent = /\[(?:youtube|youtube:tab|debug|info|warning)\]/i.test(line) ||
                                 /Extracting URL|Downloading|Parsing|Extracting|Resolved|formats? found/i.test(line);
                             if (!isYtDlpEvent) return;
                             ytDlpRuntime.state = isNetworkWait ? 'waiting' : 'working';
@@ -1484,8 +1486,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 }
                 ], signal, { timeoutMs: 120000, onTick: providers => {
                     latestRaceProviderStates = providers;
+                    const providerSnapshot = { ...providers };
+                    if (latestYtDlpRuntime) providerSnapshot['yt-dlp'] = {
+                        ...(providers['yt-dlp'] || {}), ...latestYtDlpRuntime
+                    };
                     setYoutubeExtractionStatus(diagnosticId, {
-                        status: 'processing', providers,
+                        status: 'processing', providers: providerSnapshot,
                         tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
                     });
                 } });
