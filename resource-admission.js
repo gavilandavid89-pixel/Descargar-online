@@ -6,7 +6,7 @@ const os = require('os');
 const CGROUP = '/sys/fs/cgroup';
 
 function parseKeyValue(text, key) {
-    const line = String(text || '').split('\\n').find(item => item.startsWith(key + ' '));
+    const line = String(text || '').split(/\r?\n/).find(item => item.startsWith(key + ' '));
     return line ? Number(line.slice(key.length + 1).trim()) : null;
 }
 
@@ -46,7 +46,7 @@ function createCgroupResourceSampler(options = {}) {
         if (values.some(value => value === null)) return null;
 
         const usageUsec = parseKeyValue(values[0], 'usage_usec');
-        const [quotaText, periodText] = values[1].split(/\\s+/);
+        const [quotaText, periodText] = values[1].split(/\s+/);
         const quota = quotaText === 'max' ? null : Number(quotaText);
         const period = Number(periodText);
         const quotaCpus = quota > 0 && period > 0 ? quota / period : os.cpus().length;
