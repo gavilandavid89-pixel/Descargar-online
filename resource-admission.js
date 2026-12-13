@@ -59,7 +59,9 @@ function createResourceAdmissionController(semaphore, options = {}) {
     }
     const sampleResources = options.sampleResources || createCgroupResourceSampler();
     const onChange = typeof options.onChange === 'function' ? options.onChange : () => {};
-    let paused = false;
+    // Fail closed on startup until both resource metrics are available.
+    let paused = true;
+    semaphore.setPaused(true);
     let timer = null;
     let checking = false;
     let lastSample = null;
