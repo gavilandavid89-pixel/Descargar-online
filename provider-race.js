@@ -11,6 +11,13 @@ async function raceProviders(providers, parentSignal, options = {}) {
         throw new TypeError('Cada proveedor debe tener un nombre único dentro de la carrera.');
     }
     const timeoutMs = Number(options.timeoutMs || 0);
+    const retainedProviderNames = new Set(
+        Array.isArray(options.retainProviders) ? options.retainProviders.filter(name => names.includes(name)) : []
+    );
+    const retainTimeoutMs = Number(options.retainTimeoutMs || 20000);
+    if (retainedProviderNames.size && (!Number.isSafeInteger(retainTimeoutMs) || retainTimeoutMs < 1000 || retainTimeoutMs > 120000)) {
+        throw new RangeError('El límite para recopilar metadatos debe estar entre 1000 y 120000 ms.');
+    }
     if (timeoutMs && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000)) {
         throw new RangeError('El límite de la carrera debe estar entre 1000 y 120000 ms.');
     }
@@ -49,6 +56,7 @@ async function raceProviders(providers, parentSignal, options = {}) {
         }
     });
 
+    const attemptsByName = new Map();
     const attempts = providers.map(({ name, run }) => Promise.resolve()
         .then(() => {
             if (controller.signal.aborted) throw abortError(controller.signal.reason);
@@ -64,12 +72,13 @@ async function raceProviders(providers, parentSignal, options = {}) {
                 error.code = 'INVALID_PROVIDER_RESULT';
                 throw error;
             }
-            if (controller.signal.aborted || winnerSelected) {
+            const retainedAfterWinner = winnerSelected && retainedProviderNames.has(name);
+            if (controller.signal.aborted || (winnerSelected && !retainedAfterWinner)) {
                 const error = abortError(controller.signal.reason);
                 error.name = 'AbortError';
                 throw error;
             }
-            winnerSelected = true;
+            if (!winnerSelected) winnerSelected = true;
             const state = providerStates.get(name);
             state.state = 'success';
             state.finishedAt = Date.now();
@@ -78,16 +87,40 @@ async function raceProviders(providers, parentSignal, options = {}) {
         })
         .catch(error => {
             const state = providerStates.get(name);
-            state.state = controller.signal.aborted || winnerSelected ? 'cancelled' : 'failed';
+            state.state = controller.signal.aborted ? 'cancelled' : 'failed';
             state.finishedAt = Date.now();
             const code = String(error?.code || '');
             state.errorCode = /^[A-Z0-9_]{1,40}$/.test(code) ? code : 'PROVIDER_FAILED';
             publishTick();
             throw error;
         }));
+    providers.forEach((provider, index) => attemptsByName.set(provider.name, attempts[index]));
 
     try {
-        return await Promise.race([Promise.any(attempts), cancellation]);
+        const winner = await Promise.race([Promise.any(attempts), cancellation]);
+        if (retainedProviderNames.size && retainedProviderNames.has(winner.provider)) {
+            const retainedAttempts = [...retainedProviderNames]
+                .filter(name => name !== winner.provider)
+                .map(name => attemptsByName.get(name))
+                .filter(Boolean);
+            if (retainedAttempts.length) {
+                let retainTimer;
+                const retainDeadline = new Promise(resolve => {
+                    retainTimer = setTimeout(() => {
+                        controller.abort(new Error('Finalizó el tiempo adicional para recopilar metadatos.'));
+                        resolve();
+                    }, retainTimeoutMs);
+                    retainTimer.unref?.();
+                });
+                await Promise.race([Promise.allSettled(retainedAttempts), retainDeadline, cancellation]);
+                clearTimeout(retainTimer);
+                if (parentSignal?.aborted) throw abortError(parentSignal.reason);
+                winner.retainedResults = (await Promise.allSettled(retainedAttempts))
+                    .filter(result => result.status === 'fulfilled')
+                    .map(result => result.value);
+            } else winner.retainedResults = [];
+        }
+        return winner;
     } finally {
         clearTimeout(timer);
         controller.abort(new Error('La carrera de proveedores ha finalizado.'));
