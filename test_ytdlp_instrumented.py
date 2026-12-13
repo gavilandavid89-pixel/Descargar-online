@@ -21,6 +21,8 @@ class FakeResponse:
         self.closed = False
 
     def read(self, *args, **kwargs):
+        if args and args[0] == 0:
+            return b""
         if not self.chunks:
             return b""
         return self.chunks.pop(0)
@@ -41,6 +43,11 @@ class InstrumentationTests(unittest.TestCase):
 
         MODULE.install_network_instrumentation(Handler, events.append)
         response = Handler().send(FakeRequest())
+        self.assertEqual(response.read(0), b"")
+        self.assertEqual([event["event"] for event in events], [
+            "http_request_started",
+            "http_response_headers",
+        ])
         self.assertEqual(response.read(), b"body")
         self.assertEqual(response.read(), b"")
 
