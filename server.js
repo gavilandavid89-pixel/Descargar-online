@@ -1421,7 +1421,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         const ytDlpRuntime = {
                             state: 'starting', phase: 'starting',
                             eventCount: 0, lastActivityAt: null, lastEvent: null,
-                            activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null
+                            activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null,
+                            network: { requestCount: 0, responseCount: 0, failureCount: 0, bodyCompletedCount: 0, pendingRequests: 0, lastStatus: null, lastHost: null }
                         };
                         latestYtDlpRuntime = ytDlpRuntime;
                         let lastPublishedAt = 0;
@@ -1466,7 +1467,113 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             recordYtDlpEvent(outcome, 'wait_finished', outcome === 'wait_failed' ? 'failed' : 'working', wait);
                             return true;
                         };
+                        const activeNetworkRequests = new Map();
+                        const closeTrackedNetworkRequest = (requestId, outcome, details = {}) => {
+                            const pending = activeNetworkRequests.get(requestId);
+                            if (!pending) return false;
+                            activeNetworkRequests.delete(requestId);
+                            ytDlpRuntime.network.pendingRequests = activeNetworkRequests.size;
+                            const waitDetails = {
+                                requestId,
+                                host: pending.host,
+                                method: pending.method,
+                                handler: pending.handler,
+                                durationMs: Math.max(0, Date.now() - pending.startedAt),
+                                ...details
+                            };
+                            if (ytDlpRuntime.activeWait?.requestId === requestId) {
+                                closeYtDlpWait(outcome, waitDetails);
+                                const next = [...activeNetworkRequests.entries()].sort((a, b) => a[1].startedAt - b[1].startedAt)[0];
+                                if (next) {
+                                    ytDlpRuntime.activeWait = {
+                                        phase: 'http_request',
+                                        requestId: next[0],
+                                        startedAt: next[1].startedAt
+                                    };
+                                    recordYtDlpEvent('http_request_still_pending', 'network_request', 'waiting', {
+                                        pendingRequests: activeNetworkRequests.size,
+                                        host: next[1].host
+                                    });
+                                }
+                            } else {
+                                recordYtDlpEvent(outcome, 'network_request', 'working', waitDetails);
+                            }
+                            return true;
+                        };
+                        const onYtDlpNetworkEvent = line => {
+                            const prefix = 'YTDLP_NET ';
+                            if (!String(line || '').startsWith(prefix)) return false;
+                            let event;
+                            try { event = JSON.parse(String(line).slice(prefix.length)); } catch { return true; }
+                            const requestId = Number(event.request_id);
+                            if (!Number.isSafeInteger(requestId) || requestId < 1) return true;
+                            const host = typeof event.host === 'string' && /^[a-z0-9.-]{1,253}$/i.test(event.host) ? event.host.toLowerCase() : '';
+                            const method = typeof event.method === 'string' && /^[A-Z]{1,12}$/.test(event.method) ? event.method : 'GET';
+                            const handler = typeof event.handler === 'string' ? event.handler.replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 48) : 'unknown';
+                            if (event.event === 'http_request_started') {
+                                const startedAt = Date.now();
+                                activeNetworkRequests.set(requestId, { startedAt, host, method, handler });
+                                ytDlpRuntime.network.requestCount++;
+                                ytDlpRuntime.network.pendingRequests = activeNetworkRequests.size;
+                                ytDlpRuntime.network.lastHost = host || null;
+                                if (ytDlpRuntime.activeWait && !ytDlpRuntime.activeWait.requestId) {
+                                    closeYtDlpWait('wait_replaced_by_http_request');
+                                }
+                                if (!ytDlpRuntime.activeWait) {
+                                    ytDlpRuntime.activeWait = { phase: 'http_request', requestId, startedAt };
+                                    ytDlpRuntime.waitCount++;
+                                }
+                                recordYtDlpEvent('http_request_started', 'network_request', 'waiting', {
+                                    requestId, host, method, handler,
+                                    pendingRequests: activeNetworkRequests.size
+                                });
+                            } else if (event.event === 'http_response_headers') {
+                                const status = Number.isInteger(Number(event.status)) ? Number(event.status) : 0;
+                                ytDlpRuntime.network.responseCount++;
+                                ytDlpRuntime.network.lastStatus = status || null;
+                                closeTrackedNetworkRequest(requestId, 'wait_ended_http_headers_received', {
+                                    status,
+                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                                recordYtDlpEvent('http_response_headers', 'network_response', 'working', {
+                                    requestId, host, method, handler, status,
+                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                            } else if (event.event === 'http_request_failed') {
+                                ytDlpRuntime.network.failureCount++;
+                                closeTrackedNetworkRequest(requestId, 'wait_request_failed', {
+                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
+                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                                recordYtDlpEvent('http_request_failed', 'network_error', 'working', {
+                                    requestId, host, method, handler,
+                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
+                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                            } else if (event.event === 'http_response_body_completed') {
+                                ytDlpRuntime.network.bodyCompletedCount++;
+                                recordYtDlpEvent('http_response_body_completed', 'network_response_body', 'working', {
+                                    requestId,
+                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                            } else if (event.event === 'http_response_body_failed') {
+                                ytDlpRuntime.network.failureCount++;
+                                recordYtDlpEvent('http_response_body_failed', 'network_response_body', 'working', {
+                                    requestId,
+                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'TransportError',
+                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                            } else if (event.event === 'http_response_body_closed') {
+                                recordYtDlpEvent('http_response_body_closed', 'network_response_body', 'working', {
+                                    requestId, eofObserved: event.eof_observed === true,
+                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
+                                });
+                            }
+                            return true;
+                        };
                         const onYtDlpStderrLine = line => {
+                            // El prefijo estructurado proviene de RequestHandler.send; nunca contiene URLs ni cabeceras.
+                            if (onYtDlpNetworkEvent(line)) return;
                             // Solo contamos eventos reales de yt-dlp; el texto bruto nunca sale del servidor.
                             const value = String(line || '').toLowerCase();
                             let phase = null;
@@ -1500,6 +1607,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         try {
                             const result = await runBinary(extractArgs, {
                                 timeoutMs, signal: raceSignal, killGraceMs: 250,
+                                binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
+                                env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
                                 onStderrLine: onYtDlpStderrLine,
                                 onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
                             });
