@@ -1,7 +1,7 @@
 'use strict';
 
-// A format is offered only when its audio path is known: embedded audio or a
-// separate audio stream that the downloader can combine with this exact video.
+// Hide only formats explicitly known to be silent with no separate audio track.
+// Unknown audio metadata is allowed, but the completed file must pass FFprobe audio validation.
 function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
     const height = Number(format.height);
