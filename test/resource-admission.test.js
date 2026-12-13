@@ -14,7 +14,7 @@ test('resource pressure pauses only new admissions and lets active work finish',
     });
 
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, true);
+    assert.equal(controller.getState().paused, true);
     assert.equal(semaphore.getStats().active, 1);
 
     let queuedStarted = false;
@@ -45,15 +45,15 @@ test('memory pressure pauses admission even when CPU is low', async () => {
     });
 
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, true);
+    assert.equal(controller.getState().paused, true);
 
     sample = { cpuPercent: 40, memoryPercent: 60 };
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, true, 'both resources must recover below the resume threshold');
+    assert.equal(controller.getState().paused, true, 'both resources must recover below the resume threshold');
 
     sample = { cpuPercent: 40, memoryPercent: 54 };
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, false);
+    assert.equal(controller.getState().paused, false);
     controller.stop();
 });
 
@@ -65,10 +65,10 @@ test('unknown metrics cannot falsely resume a paused admission gate', async () =
     });
 
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, true);
+    assert.equal(controller.getState().paused, true);
     sample = { cpuPercent: 40, memoryPercent: null };
     await controller.checkNow();
-    assert.equal(semaphore.getStats().paused, true);
+    assert.equal(controller.getState().paused, true);
     controller.stop();
 });
 
