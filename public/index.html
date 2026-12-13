@@ -957,6 +957,7 @@
                     : '';
                 if (rateLabel) details.push(rateLabel);
                 if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
+                if (f.qualityUnverified === true) details.push('Resolución por verificar');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
                 // Los IDs de formato son internos: se envían al endpoint de descarga,
