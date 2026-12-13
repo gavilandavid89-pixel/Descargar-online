@@ -631,8 +631,10 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     assert.match(race, /new Set\(names\)\.size/);
     assert.match(race, /winnerSelected/);
     assert.match(race, /errorCode/);
-    assert.match(server, /const downloadWaiters = \[\]/);
-    assert.match(server, /function acquireDownloadSlot\(\)/);
+    assert.match(server, /const downloadSemaphore = createSemaphore\(MAX_ACTIVE_DOWNLOADS\)/);
+    assert.match(server, /function acquireDownloadSlot\(signal\)/);
+    assert.match(server, /sourceSlot = await acquireDownloadSlot\(timeout\.signal\)/);
+    assert.match(server, /sourceSlot\.release\(\)/);
 });
 
 
