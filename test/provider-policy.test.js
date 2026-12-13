@@ -57,6 +57,16 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
+test('la prueba manual de capacidad mezcla descargas 1080p con una transcripción real', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'render-provider-capacity.yml'), 'utf8');
+    assert.match(workflow, /transcribeFromSource/);
+    assert.match(workflow, /\/api\/transcription\/jobs\/from-source/);
+    assert.match(workflow, /transcriptionJobs:\s*1/);
+    assert.match(workflow, /expectedActiveDownloads:\s*3/);
+    assert.match(workflow, /x-actual-height/);
+    assert.match(workflow, /1600p exacto|1080p exacto/);
+});
+
 test('las búsquedas de subtítulos de transcripción comparten el semáforo global de yt-dlp', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const manager = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'manager.js'), 'utf8');
