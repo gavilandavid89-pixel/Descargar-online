@@ -178,7 +178,6 @@ async function assertPublicHttpUrl(value) {
     return parsed;
 }
 
-async function fetchPublicImage
 async function fetchPublicImage(url, method = 'HEAD', signal = undefined) {
     let current = url;
     for (let redirects = 0; redirects <= 4; redirects++) {
