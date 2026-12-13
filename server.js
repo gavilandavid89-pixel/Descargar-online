@@ -1831,7 +1831,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     winner.value.data.formats = mergedFormats;
                     winner.value.cacheEntry.data.formats = mergedFormats;
                     console.info('[provider format enrichment]', JSON.stringify({
-                        diagnosticId, platform, primaryProvider: 'gendownload', metadataProvider: 'yt-dlp',
+                        diagnosticId, platform, provider: 'yt-dlp', role: 'metadata-enrichment', formats: mergedFormats.filter(format => format.sourceLabel === 'yt-dlp').length,
+                        primaryProvider: 'gendownload', metadataProvider: 'yt-dlp',
                         providerFormats: mergedFormats.filter(format => format.sourceLabel === 'GenDownload').length,
                         alternativeFormats: mergedFormats.filter(format => format.sourceLabel === 'yt-dlp').length,
                         totalFormats: mergedFormats.length
