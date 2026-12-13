@@ -3129,6 +3129,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
         selectors.push(formatId + '+bestaudio/best[height=' + height + ']');
     } else if (formatId && selected.hasAudio === false) {
         // Vídeo genuinamente silencioso: descargar la pista exacta sin añadir audio.
+        selectors.push(formatId);
     } else if (formatId) {
         // Si el proveedor no informa si hay audio, no asumir que falta ni
         // sustituir la pista. Descargar exactamente el formato elegido.
