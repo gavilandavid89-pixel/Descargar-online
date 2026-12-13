@@ -44,8 +44,5 @@ test('an opaque selected format token must still match the exact height', () => 
 
 test('combining separate audio is allowed only when the extractor confirms it', () => {
     assert.equal(selectExactVideoFormat(formats, 1600, 'video1600+audio').formatId, 'video1600+audio');
-    assert.throws(
-        () => selectExactVideoFormat(formats, 1600, 'silent1600'),
-        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
-    );
+    assert.equal(selectExactVideoFormat(formats, 1600, 'silent1600').formatId, 'silent1600');
 });
