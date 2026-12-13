@@ -1,6 +1,13 @@
 name: Render provider capacity test
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/render-provider-capacity.yml"
+      - "server.js"
+      - "media-quality.js"
+      - "transcription/**"
   workflow_dispatch:
 
 concurrency:
@@ -16,17 +23,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - name: Wait for production health
+      - name: Wait for production health and the exact deployed commit
         env:
           BASE_URL: https://descargar-online.onrender.com
+          EXPECTED_COMMIT: ${{ github.sha }}
         run: |
-          for attempt in $(seq 1 40); do
+          for attempt in $(seq 1 60); do
             code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 25 "$BASE_URL/api/health" || true)
-            if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json; then
-              echo "Production is healthy."
+            commit=$(jq -r '.commit // empty' /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json && [ "$commit" = "$EXPECTED_COMMIT" ]; then
+              echo "Production is healthy on the expected commit $commit."
               exit 0
             fi
-            echo "Waiting for production ($attempt/40, HTTP $code)..."
+            echo "Waiting for expected production commit ($attempt/60, HTTP $code, commit ${commit:-unknown}, expected $EXPECTED_COMMIT)..."
             sleep 5
           done
           cat /tmp/health.json || true
