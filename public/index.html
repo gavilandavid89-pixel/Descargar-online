@@ -1247,7 +1247,7 @@
                     const data = await response.json();
                     if (!isCurrentRun()) return;
                     if (!response.ok) throw new Error(data.error || 'No se pudo consultar la transcripción.');
-                    setTranscriptionProgress(data.progress, data.message);
+                    setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : data.message);
                     if (data.status === 'completed' && data.canDownload) {
                         transcriptionDownload.disabled = false;
                         transcriptionDownload.classList.remove('text-slate-500');
@@ -1299,7 +1299,7 @@
                     if (runToken !== transcriptionRunToken) return;
                     if (!response.ok || !data.id) throw new Error(data.error || 'No se pudo iniciar la transcripción.');
                     transcriptionJobId = data.id;
-                    setTranscriptionProgress(data.progress, data.message || 'Preparando transcripción');
+                    setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : (data.message || 'Preparando transcripción'));
                     pollTranscription(transcriptionJobId, runToken);
                     startButton.textContent = 'Transcripción en curso';
                 } catch (error) {
@@ -1341,7 +1341,7 @@
                     return;
                 }
                 transcriptionJobId = data.id;
-                setTranscriptionProgress(data.progress, data.message || 'Preparando transcripción');
+                setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : (data.message || 'Preparando transcripción'));
                 pollTranscription(transcriptionJobId, runToken);
             });
             request.addEventListener('error', () => {
