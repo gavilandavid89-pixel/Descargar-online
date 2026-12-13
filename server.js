@@ -1071,31 +1071,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             format.estimatedBitrateKbps = 0;
         }
 
-        // No eliminamos resoluciones aunque el proveedor reporte tamaños repetidos.
-        // El bitrate declarado por el proveedor se conserva separado de una estimación
-        // calculada a partir del tamaño del archivo y la duración total.
-        // Esta estimación incluye audio/contenedor si los hay; no equivale al bitrate puro de vídeo.
-        for (const format of providerFormats) {
-            const size = Number(format.filesize || 0);
-            // Si el proveedor repite tamaños entre calidades y no pudimos verificar
-            // el tamaño real con Content-Range, no inventamos un bitrate estimado.
-            // Las opciones se mantienen visibles; solo se omite el dato no fiable.
-            const sizeIsTrustworthy = !suspiciousRepeatedYoutubeSizes ||
-                Number(format.probedFilesize || 0) > 0;
-            const estimated = sizeIsTrustworthy && size > 0 && duration > 0
-                ? (size * 8) / duration / 1000
-                : 0;
-            format.estimatedBitrateKbps = Number.isFinite(estimated) && estimated > 0 ? estimated : 0;
-            if (suspiciousRepeatedYoutubeSizes && !Number(format.probedFilesize || 0)) {
-                format.filesize = null;
-            }
-        }
-        const estimatesById = new Map(providerFormats.map(format => [format.formatId, format.estimatedBitrateKbps]));
-        const verifiedSizesById = new Map(providerFormats.map(format => [format.formatId, Number(format.probedFilesize || 0) > 0]));
-        for (const format of formats) {
-            format.estimatedBitrateKbps = Number(estimatesById.get(format.formatId) || 0);
-            format.sizeVerified = Boolean(verifiedSizesById.get(format.formatId));
-        }
+        // GenDownload's declared bitrate and filesize are retained as reported metadata,
+        // but we do not derive a bitrate estimate from an unverified filesize.
         console.info('[gendownload raw response inventory]', JSON.stringify({
             platform,
             topLevelKeys: Object.keys(payload),
