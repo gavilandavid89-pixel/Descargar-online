@@ -246,7 +246,7 @@ jobs:
             }
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 2, expectedQueuedDownloads: 1, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
+              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 2, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
               downloadResults: downloads,
               transcriptionResults: transcriptions,
               elapsedMs: Math.round(performance.now() - started)
