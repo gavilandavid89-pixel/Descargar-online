@@ -146,7 +146,13 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
     assert.match(source, /payload\.formats\.length > 100/);
-    assert.match(source, /probeProviderFileSize\(format\.url, controller\.signal/);
+    const genDownloadBlock = source.slice(
+        source.indexOf('async function getGenDownloadInfo('),
+        source.indexOf('async function getCobaltDirectInfo(', source.indexOf('async function getGenDownloadInfo('))
+    );
+    assert.doesNotMatch(genDownloadBlock, /probeProviderFileSize\(/,
+        'el análisis no debe consumir enlaces firmados mediante HEAD o Range');
+    assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range sobre enlaces firmados durante el análisis/);
     assert.match(source, /deferCache: true/);
     assert.match(source, /Solo el ganador puede publicar datos de proveedor en la caché/);
 });
@@ -154,7 +160,8 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal\)/);
-    assert.match(source, /redirect: 'error'/);
+    assert.match(source, /fetchValidatedPublicUrl\(url, \{[\s\S]*?maxRedirects: 4/);
+    assert.match(source, /validateUrl: parsed => parsed\.protocol === 'https:' && isAllowedGenDownloadStreamUrl\(parsed\.toString\(\)\)/);
     assert.match(source, /const maxBytes = 512 \* 1024 \* 1024/);
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
