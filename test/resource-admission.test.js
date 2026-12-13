@@ -9,7 +9,7 @@ test('cgroup sampler calculates CPU relative to the container quota', async () =
     let usage = 1000000;
     let timestamp = 1000000;
     const readFile = async file => {
-        if (file.endsWith('/cpu.stat')) return 'usage_usec ' + usage + '\\nuser_usec 0\\nsystem_usec 0';
+        if (file.endsWith('/cpu.stat')) return 'usage_usec ' + usage + '\nuser_usec 0\nsystem_usec 0';
         if (file.endsWith('/cpu.max')) return '100000 100000';
         if (file.endsWith('/memory.current')) return '400';
         if (file.endsWith('/memory.max')) return '1000';
