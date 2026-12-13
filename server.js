@@ -11,6 +11,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
+const { mergeAlternativeVideoFormats } = require('./format-provider-merge');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
@@ -1418,6 +1419,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 infoOnly: false,
                 notice: undefined
             } : providerData;
+            if (Array.isArray(data.formats)) data.formats = data.formats.map(format => ({ ...format, sourceLabel: 'GenDownload' }));
             const cacheEntry = {
                 time: Date.now(),
                 data,
@@ -1783,7 +1785,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                         }
                     }
                 }
-                ], signal, { timeoutMs: 120000, onTick: providers => {
+                ], signal, {
+                    timeoutMs: 120000,
+                    // Si GenDownload gana, dejamos que yt-dlp termine un breve análisis
+                    // de metadatos. Sus formatos se añaden como opciones independientes.
+                    retainProviders: ['yt-dlp'],
+                    retainTimeoutMs: 20000,
+                    onTick: providers => {
                     latestRaceProviderStates = providers;
                     const providerSnapshot = { ...providers };
                     if (latestYtDlpRuntime) providerSnapshot['yt-dlp'] = {
@@ -1814,7 +1822,24 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
             }));
             if (winner.provider === 'gendownload') {
-                // Solo el ganador puede publicar datos de proveedor en la caché.
+                // Solo el ganador publica datos; yt-dlp aporta opciones descargables independientes.
+                const retainedYtDlp = (winner.retainedResults || []).find(result => result.provider === 'yt-dlp');
+                if (retainedYtDlp?.value) {
+                    const alternativeFormats = normalizeFormats(retainedYtDlp.value, platform);
+                    const mergedFormats = mergeAlternativeVideoFormats(winner.value.data.formats, alternativeFormats, 'yt-dlp');
+                    winner.value.data.formats = mergedFormats;
+                    winner.value.cacheEntry.data.formats = mergedFormats;
+                    console.info('[provider format enrichment]', JSON.stringify({
+                        diagnosticId, platform, primaryProvider: 'gendownload', metadataProvider: 'yt-dlp',
+                        providerFormats: mergedFormats.filter(format => format.sourceLabel === 'GenDownload').length,
+                        alternativeFormats: mergedFormats.filter(format => format.sourceLabel === 'yt-dlp').length,
+                        totalFormats: mergedFormats.length
+                    }));
+                } else {
+                    console.info('[provider format enrichment unavailable]', JSON.stringify({
+                        diagnosticId, platform, primaryProvider: 'gendownload', metadataProvider: 'yt-dlp'
+                    }));
+                }
                 infoCache.set(url, winner.value.cacheEntry);
                 return winner.value.data;
             }
