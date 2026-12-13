@@ -27,7 +27,8 @@ function isAllowedGenDownloadStreamUrl(value) {
 
         // Signed GenDownload links have a strict endpoint/token contract.
         // Known social media CDNs may be returned directly by the extraction API.
-        if (hostname === 'gendownload.com' || hostname === 'dl.gendownload.com') {
+        if (hostname === 'gendownload.com' || hostname.endsWith('.gendownload.com')) {
+            if (!['gendownload.com', 'dl.gendownload.com'].includes(hostname)) return false;
             return parsed.pathname === '/api/stream' &&
                 Boolean(parsed.searchParams.get('t')) &&
                 /^\d+$/.test(parsed.searchParams.get('i') || '');
