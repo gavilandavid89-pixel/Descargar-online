@@ -504,7 +504,8 @@
                         const status = Number(details.status || 0);
                         return label + ' · respuesta HTTP ' + (status || 'recibida') +
                             (details.host ? ' de ' + details.host : '') +
-                            ' · respuestas: ' + Number(provider.network?.responseCount || 0);
+                            ' · respuestas: ' + Number(provider.network?.responseCount || 0) +
+                            ' · HTTP 4xx/5xx: ' + Number(provider.network?.httpErrorCount || 0);
                     }
                     if (provider.phase === 'network_response_body') {
                         return label + ' · leyendo respuesta HTTP' +
