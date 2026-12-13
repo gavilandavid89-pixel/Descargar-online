@@ -18,4 +18,21 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
-module.exports = { assertDeliveredVideoHeight };
+function assertDetectedVideoDimensions(actualHeight, actualWidth) {
+    const height = Number(actualHeight);
+    const width = Number(actualWidth);
+    if (!Number.isInteger(width) || width < 1 || width > 7680 ||
+        !Number.isInteger(height) || height < 1 || height > 4320) {
+        throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo descargado.');
+    }
+    return {
+        expectedHeight: null,
+        actualHeight: height,
+        actualWidth: width,
+        qualityHeight: Math.min(width, height),
+        verified: true,
+        verificationMode: 'detected-after-download'
+    };
+}
+
+module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions };
