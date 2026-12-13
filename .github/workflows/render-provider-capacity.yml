@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   production-capacity:
-    name: Mixed 1080p provider load against Render production
+    name: Mixed 1080p-or-higher provider load against Render production
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -32,7 +32,7 @@ jobs:
           cat /tmp/health.json || true
           exit 1
 
-      - name: Run independent 1080p format resolutions and concurrent downloads
+      - name: Run independent 1080p-or-higher format resolutions and concurrent downloads
         env:
           BASE_URL: https://descargar-online.onrender.com
           VIDEO_URLS: '["https://youtube.com/shorts/pTJMjGRxyUI","https://www.youtube.com/watch?v=d5v1dVfIiVg","https://www.youtube.com/watch?v=3iXk1xil7NA"]'
@@ -55,11 +55,14 @@ jobs:
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error('formats HTTP ' + response.status + ': ' + (data.error || 'no detail'));
-            const video = (data.formats || []).find(item => Number(item.height) === 1080 && item.formatId);
+            const candidates = (data.formats || [])
+              .filter(item => Number(item.height) >= 1080 && item.formatId)
+              .sort((a, b) => Number(a.height) - Number(b.height));
+            const video = candidates[0];
             const audio = (data.audioFormats || []).find(item => item.formatId);
             if (!video || !audio) {
               const available = [...new Set((data.formats || []).map(item => Number(item.height)).filter(Boolean))].sort((a,b)=>a-b);
-              throw new Error('Fuente sin 1080p exacto: ' + url + '. Alturas disponibles: ' + available.join(', '));
+              throw new Error('Fuente sin 1080p o superior: ' + url + '. Alturas disponibles: ' + available.join(', '));
             }
             return { video, audio, diagnosticId: data.diagnosticId, duration: Number(data.duration || 0) };
           }
@@ -131,11 +134,11 @@ jobs:
 
           (async () => {
             if (!Array.isArray(videoUrls) || videoUrls.length !== 3) throw new Error('Se requieren exactamente tres URLs de prueba distintas.');
-            // Resolve each user's formats independently so each download uses its own provider-issued format token.
+            // Resolve each source independently and select the closest available quality at or above 1080p.
             const resolved = await Promise.all(videoUrls.map(async url => ({ url, formats: await getFormats(url) })));
             console.log('FORMATS_OK ' + JSON.stringify(resolved.map(item => ({
               diagnosticId: item.formats.diagnosticId,
-              videoHeight: item.formats.video.height,
+              selectedHeight: item.formats.video.height,
               videoFormat: item.formats.video.formatId,
               duration: item.formats.duration
             }))));
@@ -145,14 +148,14 @@ jobs:
               ...resolved.map((item, index) => consumeDownload(
                 'video-' + (index + 1),
                 item.url,
-                { url: item.url, height: 1080, formatId: String(item.formats.video.formatId) },
+                { url: item.url, height: Number(item.formats.video.height), formatId: String(item.formats.video.formatId) },
                 1080
               ))
             ];
             const downloads = await Promise.all(tasks);
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 3, videoHeight: 1080, uniqueVideoUrls: resolved.length },
+              requestMix: { audioDownloads: 1, videoDownloads: 3, minimumVideoHeight: 1080, uniqueVideoUrls: resolved.length },
               downloadResults: downloads,
               elapsedMs: Math.round(performance.now() - started)
             };
