@@ -12,7 +12,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
-const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy } = require('./gendownload-policy');
+const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { createResourceAdmissionController } = require('./resource-admission');
@@ -1046,11 +1046,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
 
-        // YouTube a veces devuelve etiquetas de varias resoluciones que apuntan a
-        // archivos con el mismo tamaño, mientras una única resolución tiene un tamaño
-        // muy distinto. Eso suele indicar variantes duplicadas/mal etiquetadas.
-        // En ese caso verificamos los tamaños reales mediante HEAD/range antes de
-        // mostrar esas calidades; no confiamos ciegamente en los tamaños del JSON.
+        // No hacemos HEAD ni GET Range sobre enlaces firmados durante el análisis.
+        // Algunas URL de proveedor son efímeras o pueden comportarse como enlaces de un solo uso.
+        // El tamaño JSON se conserva como aproximado; el tamaño exacto se obtiene al recibir
+        // el archivo durante la descarga, junto con sus encabezados HTTP.
         const reportedSizeCounts = new Map();
         for (const format of providerFormats) {
             const size = Number(format.filesize || 0);
@@ -1059,33 +1058,17 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         const suspiciousRepeatedYoutubeSizes = platform === 'youtube' &&
             providerFormats.length >= 3 &&
             [...reportedSizeCounts.values()].some(count => count >= Math.ceil(providerFormats.length / 2));
-        const probeTargets = providerFormats
-            .filter(format => !Number(format.filesize || 0) || suspiciousRepeatedYoutubeSizes)
-            .sort((a, b) => Number(b.height || 0) - Number(a.height || 0) ||
-                Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0))
-            .slice(0, 8);
-        await Promise.all(probeTargets.slice(0, 4).map(async format => {
-            if (controller.signal.aborted) return;
-            const size = await probeProviderFileSize(format.url, controller.signal, suspiciousRepeatedYoutubeSizes);
-            // En el caso sospechoso, el tamaño sondeado sustituye al valor del
-            // proveedor, que puede haberse copiado erróneamente entre calidades.
-            if (size && Number.isSafeInteger(size) && size > 0 &&
-                (!Number(format.filesize || 0) || suspiciousRepeatedYoutubeSizes)) {
-                format.probedFilesize = size;
-                format.filesize = size;
-            }
-        }));
-        if (controller.signal.aborted) throw controller.signal.reason || new Error('GenDownload fue cancelado.');
-        const probedSizes = new Map(providerFormats.map(format => [format.formatId, format.filesize]));
+        for (const format of providerFormats) {
+            format.probedFilesize = null;
+            if (suspiciousRepeatedYoutubeSizes) format.filesize = null;
+            format.estimatedBitrateKbps = 0;
+        }
         for (const format of formats) {
-            if (suspiciousRepeatedYoutubeSizes) {
-                // No mostrar en la interfaz el tamaño original sospechoso si no se pudo verificar.
-                format.filesize = Number(probedSizes.get(format.formatId) || 0) > 0
-                    ? probedSizes.get(format.formatId)
-                    : null;
-            } else if (Number(probedSizes.get(format.formatId) || 0) > 0 && !Number(format.filesize || 0)) {
-                format.filesize = probedSizes.get(format.formatId);
-            }
+            const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
+            format.filesize = providerFormat?.filesize || undefined;
+            format.filesizeApprox = Number(format.filesize || 0) > 0;
+            format.sizeVerified = false;
+            format.estimatedBitrateKbps = 0;
         }
 
         // No eliminamos resoluciones aunque el proveedor reporte tamaños repetidos.
@@ -1113,6 +1096,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             format.estimatedBitrateKbps = Number(estimatesById.get(format.formatId) || 0);
             format.sizeVerified = Boolean(verifiedSizesById.get(format.formatId));
         }
+        console.info('[gendownload raw response inventory]', JSON.stringify({
+            platform,
+            topLevelKeys: Object.keys(payload),
+            formatCount: payload.formats.length,
+            shape: describeProviderPayloadShape(payload)
+        }));
         console.info('[provider format metadata]', JSON.stringify({
             platform,
             totalFormats: formats.length,
