@@ -60,6 +60,47 @@ test('resource pressure pauses only new admissions and lets active work finish',
     controller.stop();
 });
 
+
+test('recovery admits queued downloads one at a time and preserves FIFO order', async () => {
+    const semaphore = createSemaphore(2);
+    const activeA = await semaphore.acquire();
+    const activeB = await semaphore.acquire();
+    let sample = { cpuPercent: 72, memoryPercent: 30 };
+    const controller = createResourceAdmissionController(semaphore, {
+        sampleResources: async () => sample
+    });
+    await controller.checkNow();
+
+    const order = [];
+    const firstPromise = semaphore.acquire().then(slot => {
+        order.push('first');
+        return slot;
+    });
+    const secondPromise = semaphore.acquire().then(slot => {
+        order.push('second');
+        return slot;
+    });
+    activeA.release();
+
+    sample = { cpuPercent: 65, memoryPercent: 65 };
+    await controller.checkNow();
+    const first = await firstPromise;
+    assert.deepEqual(order, ['first']);
+    assert.equal(semaphore.getStats().queued, 1);
+    assert.equal(controller.getState().paused, true);
+
+    activeB.release();
+    await controller.checkNow();
+    const second = await secondPromise;
+    assert.deepEqual(order, ['first', 'second']);
+    assert.equal(semaphore.getStats().queued, 0);
+    assert.equal(controller.getState().paused, false);
+
+    first.release();
+    second.release();
+    controller.stop();
+});
+
 test('memory pressure pauses admission even when CPU is low', async () => {
     const semaphore = createSemaphore(2);
     let sample = { cpuPercent: 20, memoryPercent: 75 };
