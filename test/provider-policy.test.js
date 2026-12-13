@@ -57,6 +57,16 @@ test('server.js conserva la API de YouTube como fuente de metadatos y no como fu
     assert.match(source, /infoOnly:\s*true/);
 });
 
+test('la selección de calidad nunca sustituye una pista solicitada por otra de menor resolución', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('const exact = info.formats', source.indexOf("app.post('/api/download-best'"));
+    const end = source.indexOf('const selectedHeight = Number(selected.height)', start);
+    const selection = source.slice(start, end);
+    assert.match(selection, /const selected = requestedFormat \|\| exact/);
+    assert.doesNotMatch(selection, /height\) < height|lowerOrEqual/);
+    assert.match(selection, /No se sustituirá automáticamente por una resolución inferior/);
+});
+
 test('la descarga compara la altura real de FFprobe con la altura de la pista seleccionada antes de enviar el archivo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const validation = source.indexOf('const qualityVerification = assertDeliveredVideoHeight(selectedHeight, finalProbe.height)');
