@@ -498,6 +498,9 @@
             const providers = status.providers || {};
             const labels = Object.entries(providers).map(([name, provider]) => {
                 const label = name === 'gendownload' ? 'GenDownload' : 'yt-dlp';
+                if (name === 'yt-dlp' && provider.state === 'working') return label + ' trabajando · ejecución ' + Number(provider.executionTicks || 0) + 's';
+                if (name === 'yt-dlp' && provider.state === 'waiting') return label + ' esperando respuesta · vivo ' + Number(provider.aliveTicks || 0) + 's';
+                if (name === 'yt-dlp' && provider.state === 'alive') return label + ' activo · vivo ' + Number(provider.aliveTicks || 0) + 's';
                 if (provider.state === 'processing') return label + ' sigue procesando';
                 if (provider.state === 'success') return label + ' encontró un resultado';
                 if (provider.state === 'failed') return label + ' no pudo obtenerlo';
