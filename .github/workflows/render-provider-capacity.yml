@@ -203,13 +203,15 @@ jobs:
                 1080
               ))
             ]);
-            const transcriptionPromise = transcribeFromSource(String(first.formats.audio.formatId));
-            const [downloads, transcription] = await Promise.all([downloadsPromise, transcriptionPromise]);
+            const transcriptionPromise = Promise.all(
+              resolved.map(item => transcribeFromSource(String(item.formats.audio.formatId)))
+            );
+            const [downloads, transcriptions] = await Promise.all([downloadsPromise, transcriptionPromise]);
             const summary = {
               result: 'PASS',
-              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 1, independentFormatRequests: resolved.length, expectedActiveDownloads: 3, expectedActiveTranscriptions: 1 },
+              requestMix: { audioDownloads: 1, videoDownloads: 2, videoHeight: 1080, transcriptionJobs: 2, independentFormatRequests: resolved.length, expectedActiveDownloads: 3, expectedActiveTranscriptions: 1, expectedQueuedTranscriptions: 1 },
               downloadResults: downloads,
-              transcriptionResult: transcription,
+              transcriptionResults: transcriptions,
               elapsedMs: Math.round(performance.now() - started)
             };
             console.log('CAPACITY_TEST_SUMMARY ' + JSON.stringify(summary));
