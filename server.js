@@ -1527,13 +1527,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                             }
                             ytDlpRuntime.state = cancelled ? 'cancelled' : 'failed';
                             ytDlpRuntime.phase = 'finished';
-                            ytDlpRuntime.lastEvent = cancelled ? 'process_cancelled' : 'process_failed';
-                            ytDlpRuntime.lastActivityAt = Date.now();
-                            ytDlpRuntime.eventCount++;
-                            ytDlpRuntime.lastEventDetails = {
-                                failureCode: Number.isInteger(error?.code) ? error.code
-                                    : (/^[A-Z0-9_]{1,32}$/.test(String(error?.code || '')) ? String(error.code) : 'PROCESS_ERROR')
-                            };
+                            if (!ytDlpRuntime.lastWait || !['wait_failed', 'wait_cancelled'].includes(ytDlpRuntime.lastWait.outcome)) {
+                                ytDlpRuntime.lastEvent = cancelled ? 'process_cancelled' : 'process_failed';
+                                ytDlpRuntime.lastActivityAt = Date.now();
+                                ytDlpRuntime.eventCount++;
+                                ytDlpRuntime.lastEventDetails = {
+                                    failureCode: Number.isInteger(error?.code) ? error.code
+                                        : (/^[A-Z0-9_]{1,32}$/.test(String(error?.code || '')) ? String(error.code) : 'PROCESS_ERROR')
+                                };
+                            }
                             publishYtDlpRuntime(true);
                             throw error;
                         }
