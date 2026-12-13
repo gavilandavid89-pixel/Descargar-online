@@ -74,6 +74,28 @@ function createSemaphore(limit = 1) {
         });
     }
 
+    // Admit at most one queued job while resource pressure is recovering.
+    // The gate remains paused so the next sample can re-check CPU and memory.
+    function admitOne() {
+        if (!paused || active >= maxActive || queue.length === 0) return false;
+        while (queue.length) {
+            const waiter = queue.shift();
+            waiter.signal?.removeEventListener('abort', waiter.onAbort);
+            if (waiter.signal?.aborted) {
+                waiter.reject(createAbortError());
+                continue;
+            }
+            active++;
+            waiter.resolve({
+                queued: true,
+                waitMs: Math.max(0, Date.now() - waiter.queuedAt),
+                release: createRelease()
+            });
+            return true;
+        }
+        return false;
+    }
+
     function setPaused(value) {
         paused = Boolean(value);
         if (!paused) pump();
@@ -83,7 +105,7 @@ function createSemaphore(limit = 1) {
         return { active, queued: queue.length, limit: maxActive };
     }
 
-    return { acquire, getStats, setPaused };
+    return { acquire, getStats, setPaused, admitOne };
 }
 
 module.exports = { createSemaphore };
