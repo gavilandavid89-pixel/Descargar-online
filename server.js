@@ -3864,13 +3864,12 @@ app.post('/api/download-best', async (req, res) => {
         const exact = info.formats
             .filter(f => Number(f.height) === height)
             .sort(compareFormatBitrate)[0];
-        const lowerOrEqual = info.formats
-            .filter(f => Number(f.height) < height)
-            .sort((a, b) => Number(b.height) - Number(a.height) || compareFormatBitrate(a, b));
-        const selected = requestedFormat || exact || lowerOrEqual[0];
+        // No degradar silenciosamente una selección. Si se pidió 1600p, nunca
+        // elegir 800p como sustituto solo porque sea la siguiente altura menor.
+        const selected = requestedFormat || exact;
 
         if (!selected) {
-            throw new Error('No hay una pista de vídeo en esa calidad ni una calidad inferior disponible.');
+            throw new Error('No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.');
         }
 
         const selectedHeight = Number(selected.height);
