@@ -869,6 +869,7 @@ async function probeProviderFileSize(value, parentSignal = undefined, preferRang
     let current = value;
     try {
         for (let redirects = 0; redirects <= 3; redirects++) {
+            if (!isAllowedGenDownloadStreamUrl(current)) return null;
             await assertPublicHttpsUrl(current);
 
             // En tamaños repetidos, preferimos Content-Range frente a HEAD:
@@ -1152,7 +1153,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 height: format.height,
                 fps: format.fps || null,
                 rawFormatKeys: format.rawFormatKeys,
-                rawMetadata: format.rawMetadata,
+                rawMetadataKeys: Object.keys(format.rawMetadata || {}),
+                rawMetadataTypes: Object.fromEntries(Object.entries(format.rawMetadata || {}).map(([key, value]) => [
+                    key, value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value
+                ])),
                 qualityUnverified: Boolean(format.qualityUnverified),
                 rawType: format.rawType,
                 bitrateKbps: format.bitrateKbps || null,
