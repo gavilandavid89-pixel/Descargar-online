@@ -108,7 +108,7 @@ test('raceProviders never publishes a late provider as a second winner', async (
         { name: 'late', run: async () => pendingLate }
     ], undefined, { onTick: snapshot => snapshots.push(snapshot) });
     releaseLate({ formats: ['1080p'] });
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(result.provider, 'winner');
     assert.ok(snapshots.some(snapshot => snapshot.late?.state === 'cancelled'));
     assert.equal(snapshots.at(-1).late?.state, 'cancelled');
