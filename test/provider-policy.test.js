@@ -687,6 +687,7 @@ test('GenDownload-first YouTube analysis retains yt-dlp metadata and exposes ind
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     const merge = fs.readFileSync(path.join(__dirname, '..', 'format-provider-merge.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /retainOnWinner:\s*'gendownload'/);
     assert.match(server, /retainProviders:\s*\['yt-dlp'\]/);
     assert.match(server, /retainTimeoutMs:\s*20000/);
     assert.match(server, /mergeAlternativeVideoFormats\(/);
