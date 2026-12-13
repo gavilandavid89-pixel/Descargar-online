@@ -28,6 +28,8 @@ def install_network_instrumentation(request_handler_cls, emit):
 
         def tracked_read(response, *args, **kwargs):
             meta = getattr(response, "_ydlp_network_meta", None)
+            if meta:
+                meta["reading"] = True
             try:
                 result = original_read(response, *args, **kwargs)
             except Exception as error:
@@ -40,6 +42,9 @@ def install_network_instrumentation(request_handler_cls, emit):
                         "error_type": type(error).__name__,
                     })
                 raise
+            finally:
+                if meta:
+                    meta["reading"] = False
             if meta and not result and not meta.get("body_terminal"):
                 meta["body_terminal"] = True
                 emit({
@@ -51,7 +56,7 @@ def install_network_instrumentation(request_handler_cls, emit):
 
         def tracked_close(response, *args, **kwargs):
             meta = getattr(response, "_ydlp_network_meta", None)
-            if meta and not meta.get("body_terminal"):
+            if meta and not meta.get("reading") and not meta.get("body_terminal"):
                 meta["body_terminal"] = True
                 emit({
                     "event": "http_response_body_closed",
