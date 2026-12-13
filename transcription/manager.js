@@ -237,7 +237,7 @@ function createTranscriptionManager(options={}){
   cleanupExpired();
   const hasLocalPath=Boolean(file?.path),hasRemoteStream=typeof file?.openStream==='function';
   if(!file||hasLocalPath===hasRemoteStream||Number(file.size||0)>MAX_FILE_BYTES)throw new Error('Archivo o pista de audio no válida o demasiado grande.');
-  if(queue.length+active>=MAX_PENDING)throw new Error('La cola de transcripciones está ocupada.');
+  if(queue.length+active>=MAX_PENDING)throw new Error('El servicio está ocupado temporalmente. Inténtalo nuevamente.');
   const id=crypto.randomBytes(16).toString('hex'),directory=path.join(root,id),inputPath=hasLocalPath?path.join(directory,'input.upload'):null;
   await fs.promises.mkdir(directory,{recursive:true});
   if(hasLocalPath)await fs.promises.rename(file.path,inputPath);
