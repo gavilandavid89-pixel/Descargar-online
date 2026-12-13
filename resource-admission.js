@@ -82,9 +82,22 @@ function createResourceAdmissionController(semaphore, options = {}) {
                 semaphore.setPaused(true);
                 onChange({ paused, sample, reason: 'resource_threshold_reached' });
             } else if (paused && recovered) {
-                paused = false;
-                semaphore.setPaused(false);
-                onChange({ paused, sample, reason: 'resources_recovered' });
+                const queuedBefore = semaphore.getStats?.().queued || 0;
+                if (queuedBefore > 0 && typeof semaphore.admitOne === 'function') {
+                    const admitted = semaphore.admitOne();
+                    const queuedAfter = semaphore.getStats?.().queued || 0;
+                    if (admitted && queuedAfter > 0) {
+                        onChange({ paused: true, sample, reason: 'one_queued_job_admitted' });
+                    } else {
+                        paused = false;
+                        semaphore.setPaused(false);
+                        onChange({ paused, sample, reason: 'resources_recovered' });
+                    }
+                } else {
+                    paused = false;
+                    semaphore.setPaused(false);
+                    onChange({ paused, sample, reason: 'resources_recovered' });
+                }
             }
             return sample;
         } finally {
