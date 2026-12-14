@@ -122,10 +122,14 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /const ytDlpExtractionSemaphore = createSemaphore\(MAX_CONCURRENT_YTDLP_EXTRACTORS\)/);
     assert.match(source, /async function runYtDlp\(args, options = \{\}\) \{[\s\S]*?ytDlpExtractionSemaphore\.acquire\(options\.signal/);
-    assert.equal((source.match(/await runBinary\(/g) || []).length, 5,
-        'el wrapper global, las tres rutas y el único reintento acotado de audio pueden invocar runBinary');
-    assert.match(source, /\[instagram audio refresh retry\]/,
-        'el reintento de Instagram debe ser explícito y quedar limitado a respuestas multimedia vacías');
+    assert.equal((source.match(/await runBinary\(/g) || []).length, 4,
+        'el wrapper global y las tres rutas principales usan el ejecutor con semáforo');
+    assert.match(source, /runAudioDownloadWithInstagramRetry/);
+    const retry = fs.readFileSync(path.join(__dirname, '..', 'instagram-audio-retry.js'), 'utf8');
+    assert.match(retry, /platform !== 'instagram' \|\| !isInstagramEmptyMediaError\(primaryError\)/,
+        'el único reintento se limita a Instagram y a la respuesta multimedia vacía');
+    assert.match(retry, /download\(refreshedSelection, 1\)/,
+        'el reintento vuelve a descargar una sola vez la misma pista identificada');
     assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal \}\)/);
     assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal \}\)/);
     assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
