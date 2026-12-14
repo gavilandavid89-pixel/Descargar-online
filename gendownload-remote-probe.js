@@ -38,7 +38,7 @@ async function resolvePinnedPublicIpv4(hostname) {
 
 function normalizeProbeRange(value, maxBytes) {
     const range = String(value || '');
-    const match = /^bytes=(\\d+)-$/i.exec(range);
+    const match = /^bytes=(\d+)-$/i.exec(range);
     if (!match) return range || null;
     const start = Number(match[1]);
     if (!Number.isSafeInteger(start) || start < 0) return null;
