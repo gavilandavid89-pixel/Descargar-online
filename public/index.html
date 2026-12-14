@@ -603,6 +603,8 @@
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
+            cancelGenDownloadAnalysis();
+            genDownloadAnalysisId = '';
             currentUrl = '';
             if (formatsAbortController) {
                 formatsAbortController.abort();
