@@ -112,6 +112,9 @@ jobs:
           command -v ffmpeg
           ffmpeg -version
           ffprobe -version
+      - name: Benchmark FFprobe concurrency and FFmpeg stream-copy remux
+        run: node --test test/media-tools-benchmark.test.js
+
       - name: Install distro FFprobe for comparison
         run: |
           sudo apt-get update
