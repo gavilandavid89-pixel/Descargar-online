@@ -68,10 +68,12 @@ function normalizeProbeRange(value, maxBytes) {
     return 'bytes=' + start + '-' + (start + windowBytes - 1);
 }
 
-function requestPinned(url, headers, signal, markStage, timeoutMs) {
+function requestPinned(url, headers, signal, markStage, timeoutMs, responseHeaderTimeoutMs) {
     return new Promise((resolve, reject) => {
         let settled = false;
         let request;
+        let headerTimer;
+        const clearHeaderTimer = () => { clearTimeout(headerTimer); headerTimer = null; };
         const finish = (fn, value) => {
             if (settled) return;
             settled = true;
@@ -95,7 +97,7 @@ function requestPinned(url, headers, signal, markStage, timeoutMs) {
                         if (options?.all) callback(null, [pinned]);
                         else callback(null, pinned.address, pinned.family);
                     }
-                }, response => { markStage('upstream_headers'); finish(resolve, response); });
+                }, response => { clearHeaderTimer(); markStage('upstream_headers'); finish(resolve, response); });
                 const abort = () => request.destroy(new Error('La inspección remota fue cancelada.'));
                 request.on('socket', socket => {
                     markStage('socket_assigned');
@@ -105,9 +107,15 @@ function requestPinned(url, headers, signal, markStage, timeoutMs) {
                 request.setTimeout(timeoutMs, () => request.destroy(new Error('El proveedor tardó demasiado en responder.')));
                 if (signal?.aborted) abort();
                 else signal?.addEventListener('abort', abort, { once: true });
-                request.once('close', () => signal?.removeEventListener('abort', abort));
-                request.once('error', error => finish(reject, error));
+                request.once('close', () => { clearHeaderTimer(); signal?.removeEventListener('abort', abort); });
+                request.once('error', error => { clearHeaderTimer(); finish(reject, error); });
                 request.end();
+                headerTimer = setTimeout(() => {
+                    const error = new Error('El proveedor no respondió las cabeceras HTTP dentro del límite de inspección.');
+                    error.code = 'UPSTREAM_HEADERS_TIMEOUT';
+                    request.destroy(error);
+                }, Math.max(1000, Math.min(timeoutMs, Number(responseHeaderTimeoutMs) || 5000)));
+                headerTimer.unref?.();
             } catch (error) {
                 finish(reject, error);
             }
@@ -115,10 +123,10 @@ function requestPinned(url, headers, signal, markStage, timeoutMs) {
     });
 }
 
-async function openValidatedUpstream(initialUrl, headers, signal, markStage, timeoutMs) {
+async function openValidatedUpstream(initialUrl, headers, signal, markStage, timeoutMs, responseHeaderTimeoutMs) {
     let current = initialUrl;
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-        const response = await requestPinned(current, headers, signal, markStage, timeoutMs);
+        const response = await requestPinned(current, headers, signal, markStage, timeoutMs, responseHeaderTimeoutMs);
         if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
             const location = response.headers.location;
             response.resume();
@@ -244,6 +252,12 @@ async function probeGenDownloadStream(value, options = {}) {
     const upstreamTimeoutMs = Number.isFinite(Number(options.upstreamTimeoutMs))
         ? Math.max(1000, Math.min(timeoutMs, Number(options.upstreamTimeoutMs)))
         : Math.max(1000, timeoutMs - 3000);
+    // Bound time-to-first-HTTP-headers separately from body-read inactivity.
+    // Some signed CDN URLs complete TLS but never send a response; do not let
+    // every quality variant consume the full FFprobe budget in that case.
+    const responseHeaderTimeoutMs = Number.isFinite(Number(options.responseHeaderTimeoutMs))
+        ? Math.max(1000, Math.min(15000, Number(options.responseHeaderTimeoutMs)))
+        : 5000;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort(options.signal?.reason);
     if (options.signal?.aborted) controller.abort(options.signal.reason);
@@ -263,6 +277,7 @@ async function probeGenDownloadStream(value, options = {}) {
     let contentRange = null;
     let acceptRanges = null;
     let proxyError = null;
+    let proxyErrorCode = null;
     let requestCount = 0;
 
     const proxy = http.createServer(async (req, res) => {
@@ -284,7 +299,7 @@ async function probeGenDownloadStream(value, options = {}) {
             };
             const forwardedRange = normalizeProbeRange(rangeHeader, maxBytes);
             if (forwardedRange) headers.Range = forwardedRange;
-            const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, upstreamTimeoutMs);
+            const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, upstreamTimeoutMs, responseHeaderTimeoutMs);
             const response = opened.response;
             upstreamStatus = response.statusCode;
             finalHost = opened.finalHost;
@@ -316,6 +331,7 @@ async function probeGenDownloadStream(value, options = {}) {
             response.pipe(res);
         } catch (error) {
             proxyError = error.message;
+            proxyErrorCode = error.code || null;
             if (!res.headersSent) res.writeHead(502);
             res.end('upstream rejected');
         }
@@ -351,11 +367,13 @@ async function probeGenDownloadStream(value, options = {}) {
 
     if (!result) {
         const stageSummary = stageTimings.map(item => item.stage + ':' + item.elapsedMs).join(',');
-        throw new Error((probeError || 'No se pudieron obtener metadatos del flujo GenDownload.') +
+        const failure = new Error((probeError || 'No se pudieron obtener metadatos del flujo GenDownload.') +
             ' [upstreamError=' + String(proxyError || 'none').slice(0, 140) +
             ', proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
             ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') +
             ', stages=' + stageSummary + ']');
+        if (proxyErrorCode) failure.code = proxyErrorCode;
+        throw failure;
     }
 
     return {
