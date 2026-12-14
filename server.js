@@ -15,6 +15,7 @@ const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('.
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
+const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
@@ -3196,6 +3197,7 @@ async function getBrowserDirectUrl() {
 }
 
 async function probeMedia(filePath, options = {}) {
+    const probeStartedAt = Date.now();
     return new Promise((resolve, reject) => {
         const ffprobe = spawn('ffprobe', [
             '-v', 'error', '-protocol_whitelist', 'file,pipe',
@@ -3253,6 +3255,7 @@ async function probeMedia(filePath, options = {}) {
                 const audioStream = streams.find(s => s.codec_type === 'audio');
                 const streamBitrate = Number(videoStream?.bit_rate || 0);
                 const formatBitrate = Number(probe.format?.bit_rate || 0);
+                if (options.operation) console.info('[media probe timing]', JSON.stringify({ operation: options.operation, elapsedMs: Date.now() - probeStartedAt, video: Boolean(videoStream), audio: Boolean(audioStream) }));
                 resolve({
                     video: !!videoStream,
                     audio: !!audioStream,
@@ -3308,7 +3311,7 @@ async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
             '-sn', '-dn',
             '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4',
             partialPath
-        ], { timeoutMs: 4 * 60 * 1000, killGraceMs: 2500, signal });
+        ], { timeoutMs: 4 * 60 * 1000, killGraceMs: 2500, signal, operation: 'video-fragmented-mp4-remux' });
 
         const partialStat = await fs.promises.lstat(partialPath);
         if (!partialStat.isFile() || partialStat.isSymbolicLink() || partialStat.size <= 0 ||
@@ -3663,6 +3666,7 @@ async function downloadGenDownloadVideo(url, destination, signal) {
 }
 
 async function runFfmpeg(args, options = {}) {
+    const ffmpegStartedAt = Date.now();
     return new Promise((resolve, reject) => {
         const child = spawn('ffmpeg', ['-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
         let stderr = '', settled = false, timedOut = false, killHandle;
@@ -3705,7 +3709,11 @@ async function runFfmpeg(args, options = {}) {
         child.on('close', code => {
             if (timedOut) return finish(reject, new Error('FFmpeg superó el límite de procesamiento.'));
             if (options.signal?.aborted) return finish(reject, new Error('El procesamiento FFmpeg fue cancelado.'));
-            if (code !== 0) return finish(reject, new Error(stderr || 'FFmpeg no pudo procesar el archivo.'));
+            if (code !== 0) {
+                if (options.operation) console.warn('[ffmpeg operation failed]', JSON.stringify({ operation: options.operation, elapsedMs: Date.now() - ffmpegStartedAt, exitCode: code }));
+                return finish(reject, new Error(stderr || 'FFmpeg no pudo procesar el archivo.'));
+            }
+            if (options.operation) console.info('[ffmpeg operation timing]', JSON.stringify({ operation: options.operation, elapsedMs: Date.now() - ffmpegStartedAt }));
             finish(resolve, {});
         });
     });
@@ -3870,11 +3878,27 @@ app.post('/api/download-audio', async (req, res) => {
             const sourceStat = await fs.promises.stat(sourcePath);
             if (!sourceStat.size || sourceStat.size > 512 * 1024 * 1024) throw new Error('El proveedor no entregó un archivo de audio válido o superó el límite.');
         }
-        const sourceProbe = await probeMedia(sourcePath);
+        const sourceProbe = await probeMedia(sourcePath, { operation: 'audio-source-validation' });
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando audio', percent: 85 });
-        await runFfmpeg(['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a','libmp3lame','-q:a','2','-f','mp3',outputPath], { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
-        const finalProbe = await probeMedia(outputPath), stat = await fs.promises.stat(outputPath);
+        const mp3Mode = getMp3ProcessingMode(sourceProbe, selected.ext);
+        let finalPath = outputPath;
+        let finalProbe;
+        if (mp3Mode === 'passthrough') {
+            // Ya es MP3: no abrir FFmpeg ni volver a inspeccionar el mismo archivo.
+            finalPath = sourcePath;
+            finalProbe = sourceProbe;
+            console.info('[audio processing decision]', JSON.stringify({ mode: mp3Mode, sourceCodec: sourceProbe.audioCodec, sourceExt: selected.ext || null }));
+        } else {
+            const audioCodec = mp3Mode === 'stream-copy' ? 'copy' : 'libmp3lame';
+            const ffmpegArgs = ['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a',audioCodec];
+            if (mp3Mode === 'transcode') ffmpegArgs.push('-q:a','2');
+            ffmpegArgs.push('-f','mp3',outputPath);
+            console.info('[audio processing decision]', JSON.stringify({ mode: mp3Mode, sourceCodec: sourceProbe.audioCodec, sourceExt: selected.ext || null }));
+            await runFfmpeg(ffmpegArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal, operation: mp3Mode === 'stream-copy' ? 'audio-mp3-container-remux' : 'audio-to-mp3-transcode' });
+            finalProbe = await probeMedia(outputPath, { operation: 'audio-output-validation' });
+        }
+        const stat = await fs.promises.stat(finalPath);
         if (!finalProbe.audio || finalProbe.audioCodec !== 'mp3' || !stat.size) throw new Error('La conversión no produjo un MP3 válido.');
         const filename = safeFilename((info.title || 'audio') + '.mp3');
         const ascii = filename.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_').replace(/[\r\n]/g, '_');
@@ -3882,7 +3906,7 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
         updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'descarga iniciada',percent:100,message:'La descarga de audio ya se inició en el navegador.'});
-        await pipelineAsync(fs.createReadStream(outputPath),res);
+        await pipelineAsync(fs.createReadStream(finalPath),res);
         console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         const detail = String(error?.stderr || error?.message || error || '');
