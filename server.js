@@ -4043,7 +4043,7 @@ app.post('/api/download-best', async (req, res) => {
                     provider:'gendownload', platform, ext:extension, bytes:received.bytes, sourceHost:received.sourceHost,
                     contentType:received.contentType, declaredSize:received.declaredSize, contentRange:received.contentRange,
                     providerFilename:received.providerFilename, etag:received.etag, lastModified:received.lastModified,
-                    transferTimings:received.transferTimings
+                    transferTimings: received.transferTimings
                 }));
             } catch (providerError) {
                 if (platform !== 'youtube' || !canUseFallback(platform,'yt-dlp') ||
