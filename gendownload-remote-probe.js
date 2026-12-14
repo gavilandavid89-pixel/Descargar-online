@@ -9,7 +9,7 @@ const { spawn } = require('node:child_process');
 const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 30000;
+const DEFAULT_TIMEOUT_MS = 60000;
 const MAX_REDIRECTS = 4;
 const MAX_PROXY_REQUESTS = 8;
 
@@ -153,7 +153,7 @@ function runFfprobe(inputUrl, options) {
             '-protocol_whitelist', 'http,tcp',
             '-probesize', String(options.probeSizeBytes || 2 * 1024 * 1024),
             '-analyzeduration', String(options.analyzeDurationUs || 2000000),
-            '-rw_timeout', String(options.readTimeoutUs || 32000000),
+            '-rw_timeout', String(options.readTimeoutUs || 60000000),
             '-show_entries',
             'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate,sample_rate,channels',
             '-of', 'json',
@@ -252,12 +252,13 @@ async function probeGenDownloadStream(value, options = {}) {
     const upstreamTimeoutMs = Number.isFinite(Number(options.upstreamTimeoutMs))
         ? Math.max(1000, Math.min(timeoutMs, Number(options.upstreamTimeoutMs)))
         : Math.max(1000, timeoutMs - 3000);
-    // Bound time-to-first-HTTP-headers separately from body-read inactivity.
-    // Some signed CDN URLs complete TLS but never send a response; do not let
-    // every quality variant consume the full FFprobe budget in that case.
+    // GenDownload's signed CDN can take tens of seconds to return HTTP headers.
+    // Keep a generous 45s ceiling, but clear it immediately when headers arrive:
+    // a fast response must never wait for the timeout. The outer FFprobe timeout
+    // remains 60s, leaving time to read enough bytes and parse stream metadata.
     const responseHeaderTimeoutMs = Number.isFinite(Number(options.responseHeaderTimeoutMs))
-        ? Math.max(1000, Math.min(15000, Number(options.responseHeaderTimeoutMs)))
-        : 5000;
+        ? Math.max(1000, Math.min(45000, Number(options.responseHeaderTimeoutMs)))
+        : 45000;
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort(options.signal?.reason);
     if (options.signal?.aborted) controller.abort(options.signal.reason);
