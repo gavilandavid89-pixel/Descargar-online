@@ -499,7 +499,7 @@
                         metadataVerificationPending: status.metadataVerificationPending === true,
                         metadataVerificationFailed: status.metadataVerificationFailed === true,
                         remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
-                    });
+                    }, { preserveInteraction: true });
                     if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
                 } catch {}
                 if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
@@ -914,8 +914,11 @@
             select.disabled = currentAudioFormats.length <= 1 || !available;
             if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
         }
-        function mostrarResultados(data) {
+        function mostrarResultados(data, options = {}) {
             const isImage = data.mediaType === 'image';
+            const preserveInteraction = options.preserveInteraction === true;
+            const previousAudioMenuOpen = !document.getElementById('audioFormatsMenu')?.classList.contains('hidden');
+            const previousTranscriptionAudioId = document.getElementById('transcriptionAudioFormat')?.value || '';
             if (galleryTools) {
                 galleryTools.classList.toggle('hidden', !isImage);
                 galleryList.replaceChildren();
@@ -1118,6 +1121,15 @@
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
             renderTranscriptionAudioOptions(availableAudioFormats);
+            const transcriptionAudioSelect = document.getElementById('transcriptionAudioFormat');
+            if (preserveInteraction && previousTranscriptionAudioId &&
+                availableAudioFormats.some(format => String(format.formatId) === previousTranscriptionAudioId)) {
+                transcriptionAudioSelect.value = previousTranscriptionAudioId;
+            }
+            if (preserveInteraction && previousAudioMenuOpen && availableAudioFormats.length > 1) {
+                audioMenu.classList.remove('hidden');
+                audioButton.setAttribute('aria-expanded', 'true');
+            }
             availableAudioFormats.forEach(format => {
                 if (availableAudioFormats.length <= 1) return;
                 const option = document.createElement('button');
@@ -1145,7 +1157,7 @@
 
             document.getElementById('resultContainer').classList.remove('hidden');
             const creatorModal = document.getElementById('creatorVideoModal');
-            if (!creatorModal || creatorModal.classList.contains('hidden')) {
+            if (!preserveInteraction && (!creatorModal || creatorModal.classList.contains('hidden'))) {
                 requestAnimationFrame(() => document.getElementById('resultContainer').scrollIntoView({ behavior: 'smooth', block: 'center' }));
             }
         }
