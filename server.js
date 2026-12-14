@@ -1338,29 +1338,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const cached = infoCache.get(url);
     if (!forceRefresh && cached && Date.now() - cached.time < INFO_CACHE_TTL) return cached.data;
 
-    // YouTube: si la API oficial está configurada, consultamos primero los metadatos.
-    // Si falta la clave o la API falla, seguimos directamente con el extractor completo.
+    // La API oficial de YouTube no se consulta antes de extraer: su respuesta
+    // podía retrasar hasta 8 s el inicio de los proveedores de formatos.
+    // Se conserva como último respaldo si los extractores no logran resolver el vídeo.
     let youtubeApiInfo = null;
-    if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
-        try {
-            const apiStartedAt = Date.now();
-            youtubeApiInfo = await getYouTubeApiInfo(url);
-            console.info('[provider response]', JSON.stringify({
-                diagnosticId, provider: 'youtube-data-api', platform,
-                elapsedMs: Date.now() - apiStartedAt,
-                metadataOnly: true
-            }));
-            if (youtubeApiInfo) {
-                console.log('[youtube api metadata primary]', JSON.stringify({
-                    diagnosticId, videoId: getYouTubeVideoId(url),
-                    hasThumbnail: Boolean(youtubeApiInfo.thumbnail),
-                    duration: youtubeApiInfo.duration
-                }));
-            }
-        } catch (apiError) {
-            console.warn('[youtube api primary failed; using full extractor]', JSON.stringify({ diagnosticId, message: String(apiError?.message || apiError).slice(0, 500) }));
-        }
-    }
 
     // Cada plataforma define su extractor principal y sus respaldos permitidos.
     // Los proveedores externos no pueden adelantarse al extractor especializado.
@@ -2187,30 +2168,9 @@ app.post('/api/info', async (req, res) => {
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[analysis start]', JSON.stringify({ diagnosticId, platform, host }));
 
-    // YouTube: devolver los metadatos oficiales de inmediato. Las calidades se
-    // resuelven en una segunda petición para que la ficha no dependa de yt-dlp.
-    if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
-        try {
-            const apiInfo = await getYouTubeApiInfo(url);
-            if (apiInfo) {
-                console.info('[analysis metadata returned]', JSON.stringify({
-                    diagnosticId, platform, source: 'youtube_data_api',
-                    hasThumbnail: Boolean(apiInfo.thumbnail), duration: apiInfo.duration
-                }));
-                return res.json({
-                    ...apiInfo,
-                    diagnosticId,
-                    notice: 'Información cargada desde YouTube. Buscando calidades de descarga…'
-                });
-            }
-        } catch (apiError) {
-            console.warn('[analysis metadata failed]', JSON.stringify({
-                diagnosticId, platform, source: 'youtube_data_api',
-                name: apiError?.name, code: apiError?.code,
-                message: String(apiError?.message || apiError).slice(0, 500)
-            }));
-        }
-    }
+    // Todas las plataformas, incluido YouTube, siguen el mismo camino de extracción:
+    // obtener metadatos y formatos en una sola respuesta sin esperar primero a la API
+    // oficial. getInfo reserva esa API como respaldo cuando los extractores fallan.
 
     try {
         if (platform === 'generic') {
