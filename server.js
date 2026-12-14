@@ -1561,6 +1561,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
             if (primaryProviderData) return primaryProviderData;
         }
+        if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         if (!output) {
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
             console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
@@ -1577,6 +1578,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }));
         }
     } catch (firstExtractError) {
+        if (signal?.aborted) throw firstExtractError;
         const firstDetail = String(firstExtractError?.stderr || firstExtractError?.message || '');
         console.warn('[extractor failed]', JSON.stringify({ diagnosticId, platform, name: firstExtractError?.name, code: firstExtractError?.code, message: String(firstExtractError?.message || firstExtractError).slice(0, 500), detail: firstDetail.slice(0, 1200) }));
 
@@ -2780,6 +2782,10 @@ app.post('/api/formats', async (req, res) => {
     const platform = detectPlatform(url);
     const suppliedId = String(req.body?.diagnosticId || '');
     const diagnosticId = /^[a-f0-9]{12}$/i.test(suppliedId) ? suppliedId : crypto.randomBytes(6).toString('hex');
+    const analysisController = new AbortController();
+    res.on('close', () => {
+        if (!res.writableEnded) analysisController.abort(new Error('El cliente cerró la solicitud.'));
+    });
     let host = 'invalid';
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
@@ -2790,7 +2796,7 @@ app.post('/api/formats', async (req, res) => {
         if (platform === 'youtube' && !reuseCachedAnalysis) {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
-        const data = await getInfo(url, platform, !reuseCachedAnalysis, undefined, diagnosticId);
+        const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
         const extractionCache = infoCache.get(url);
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
         // Publicamos todas las etiquetas que el proveedor entregó en una única respuesta.
