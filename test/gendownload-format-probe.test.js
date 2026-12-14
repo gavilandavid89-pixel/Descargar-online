@@ -185,3 +185,31 @@ test('remote format analysis emits progressive updates as formats finish', async
     assert.deepEqual(updates.map(update => update.completed), [1, 2, 3]);
     assert.ok(updates.every(update => update.total === 3 && update.result.ok));
 });
+
+test('a failed format emits its failure immediately before aborting the rest of the batch', async () => {
+    let calls = 0;
+    const updates = [];
+    const formats = Array.from({ length: 4 }, (_, index) => ({
+        formatId: 'fail-progress-' + index,
+        url: 'https://dl.gendownload.com/api/stream?t=fail-progress&i=' + index
+    }));
+    const result = await probeGenDownloadFormats(formats, {
+        concurrency: 1, budgetMs: 5000,
+        probe: async () => {
+            calls++;
+            const error = new Error('HTTP response headers timed out');
+            error.code = 'UPSTREAM_HEADERS_TIMEOUT';
+            error.phase = 'upstream_headers';
+            error.stageTimings = [{ stage: 'tls_connected', elapsedMs: 12 }];
+            throw error;
+        },
+        onProgress: update => updates.push(update)
+    });
+    assert.equal(calls, 1);
+    assert.equal(updates.length, 1);
+    assert.equal(updates[0].completed, 1);
+    assert.equal(updates[0].result.ok, false);
+    assert.equal(updates[0].result.phase, 'upstream_headers');
+    assert.deepEqual(updates[0].result.stageTimings, [{ stage: 'tls_connected', elapsedMs: 12 }]);
+    assert.ok(result.every(format => format.qualityUnverified === true));
+});
