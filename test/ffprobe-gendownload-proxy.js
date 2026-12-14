@@ -221,7 +221,7 @@ async function main() {
       });
       res.once('close', () => {
         if (!res.writableEnded && !response.destroyed) {
-          response.destroy(new Error('FFprobe probe connection closed'));
+          response.destroy();
         }
       });
       response.pipe(res);
@@ -253,14 +253,11 @@ async function main() {
     throw new Error('Remote probe failed: ' + (probeError || proxyError || 'missing video metadata'));
   }
 
-  // A signed URL may not be reusable after its probe request. Re-extract only
-  // after the user chooses a quality, then resolve the exact same provider tier.
-  const freshChoice = await extractVideoChoice();
-  const sameTier = freshChoice.label === firstChoice.label && freshChoice.ext === firstChoice.ext;
-  if (!sameTier) {
-    throw new Error('Fresh extraction did not preserve the selected provider tier');
-  }
-  const freshUrlChanged = freshChoice.item.url !== firstChoice.item.url;
+  // Simulate time for the user to choose a quality, then reopen the exact
+  // same signed URL with a normal GET (without Range). GenDownload ignored
+  // Range during probing, but a fresh full GET may still be reusable.
+  const selectionDelayMs = 15000;
+  await new Promise(resolve => setTimeout(resolve, selectionDelayMs));
 
   const downloadAbort = new AbortController();
   const downloadStages = [];
@@ -270,9 +267,9 @@ async function main() {
   let downloadError = null;
   try {
     const { response, finalHost } = await openValidatedUpstream(
-      freshChoice.item.url,
+      firstChoice.item.url,
       {
-        'User-Agent': 'MediaGrabPro/1.0 fresh-download',
+        'User-Agent': 'MediaGrabPro/1.0 same-url-download',
         Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
         'Accept-Encoding': 'identity'
       },
@@ -302,32 +299,32 @@ async function main() {
     success: Boolean(
       probeResult.video.width > 0 && probeResult.video.height > 0 &&
       probeBytes <= MAX_PROBE_BYTES &&
-      sameTier && downloadStatus >= 200 && downloadStatus < 300 &&
+      downloadStatus >= 200 && downloadStatus < 300 &&
       downloadBytes > probeBytes && !downloadError
     ),
     elapsedMs: Date.now() - started,
     selectedTier: firstChoice.label,
     selectedProviderIndex: firstChoice.providerIndex,
-    freshExtractionPreservedTier: sameTier,
-    freshSignedUrlChanged: freshUrlChanged,
+    sameSignedUrlReusedAfterProbe: true,
+    selectionDelayMs,
     probeBytes,
     probeHttpStatus: probeStatus,
     probeRedirectFinalHost: probeHost,
     probeRangeRequested: true,
     probeRangeSupportedByOrigin: probeStatus === 206,
-    freshDownloadHttpStatus: downloadStatus,
-    freshDownloadRedirectFinalHost: downloadHost,
-    freshDownloadBytes: downloadBytes,
+    sameUrlDownloadHttpStatus: downloadStatus,
+    sameUrlDownloadRedirectFinalHost: downloadHost,
+    sameUrlDownloadBytes: downloadBytes,
     video: probeResult.video,
     audio: probeResult.audio,
     durationSecondsObservedButUntrusted: probeResult.durationSeconds,
     durationTrust: 'not used; FFprobe only inspected a partial stream prefix',
     probeByteBudget: MAX_PROBE_BYTES,
-    freshDownloadByteLimit: MAX_STREAM_BYTES,
+    sameUrlDownloadByteLimit: MAX_STREAM_BYTES,
     probeProxyError: proxyError,
-    freshDownloadError: downloadError,
+    sameUrlDownloadError: downloadError,
     probeRequestStages: probeStages,
-    freshDownloadRequestStages: downloadStages
+    sameUrlDownloadRequestStages: downloadStages
   };
   console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
   if (!report.success) throw new Error('Probe plus fresh extraction download did not pass');
