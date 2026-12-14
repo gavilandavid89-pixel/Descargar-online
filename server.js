@@ -3041,7 +3041,7 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
         return res.status(404).json({ error: 'Estado de extracción no disponible.' });
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ diagnosticId: id, ...status, ...(remoteProbe ? { remoteProbe } : {}) });
+    res.json({ diagnosticId: id, ...status });
 });
 
 app.post('/api/formats', async (req, res) => {

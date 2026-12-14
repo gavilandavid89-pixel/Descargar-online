@@ -667,10 +667,6 @@
                             });
                             return;
                         }
-                        formatsController.remoteProbePending = Boolean(formatsData.metadataVerificationPending);
-                        formatsController.remoteProbeDeadline = Date.now() + 40000;
-                        formatsController.remoteProbeLastProbed = 0;
-                        formatsController.baseInfo = data;
                         mostrarResultados({
                             ...formatsData,
                             ...data,
