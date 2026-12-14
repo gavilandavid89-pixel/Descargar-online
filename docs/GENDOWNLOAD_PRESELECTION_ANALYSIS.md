@@ -19,7 +19,7 @@ Provider labels and declared dimensions are retained only as provider-reported i
 - Each diagnostic gets its own cloned cache snapshot and controller. Two requests for the same URL must not share mutable format metadata or cancel one another.
 - Late probe results are ignored after cancellation. If FFprobe completes between the user's click and the download request, the selected internal format ID still resolves to that exact format rather than being rejected because its metadata changed.
 
-The browser receives the provider's original list immediately. It does not receive signed stream URLs or raw internal extractor IDs.
+The browser receives the provider's original list immediately. It does not receive signed stream URLs or raw internal extractor IDs. Failed probes also retain sanitized phase diagnostics (DNS, TCP, TLS, response headers, first byte, FFprobe, upstream status/bytes and request count) so a YouTube failure can be attributed to a concrete stage without logging signed URLs.
 
 ## Slow signed-CDN responses
 
