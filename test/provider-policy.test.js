@@ -717,3 +717,16 @@ test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actu
     assert.match(updater, /--list-impersonate-targets/);
     assert.match(updater, /import yt_dlp, curl_cffi/);
 });
+
+test('GenDownload FFprobe no bloquea /api/formats y publica estado para actualizar metadatos', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(server, /void enrichGenDownloadFormatsFromRemoteProbe\\(extractionCache, diagnosticId\\)/);
+    assert.match(server, /metadataVerificationPending/);
+    assert.match(server, /remoteProbe: cacheEntry\\.remoteProbeStats/);
+    assert.doesNotMatch(server, /await enrichGenDownloadFormatsFromRemoteProbe\\(extractionCache, diagnosticId\\)/);
+    assert.match(ui, /remoteProbeRefreshStarted/);
+    assert.match(ui, /status\\.remoteProbe\\?\\.completed/);
+    assert.match(e2e, /REMOTE_PROBE_COMPLETED/);
+});

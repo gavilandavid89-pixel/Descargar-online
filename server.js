@@ -3063,6 +3063,8 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
         return cacheEntry.remoteProbeStats || { probed: 0, failed: 0, cached: true };
     }
     if (cacheEntry.remoteProbePromise) return cacheEntry.remoteProbePromise;
+    cacheEntry.remoteProbeCompletedAt = 0;
+    cacheEntry.remoteProbeStats = null;
 
     cacheEntry.remoteProbePromise = (async () => {
         const startedAt = Date.now();
