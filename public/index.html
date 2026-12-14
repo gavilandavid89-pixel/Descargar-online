@@ -487,6 +487,8 @@
             if (!/^[a-f0-9]{12}$/i.test(String(analysisId || ''))) return;
             stopGenDownloadAnalysisPolling();
             genDownloadAnalysisId = analysisId;
+            let lastRevision = 0;
+            let lastStatus = 'running';
             const poll = async () => {
                 if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
                 try {
@@ -494,12 +496,16 @@
                     if (!response.ok || currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
                     const status = await response.json();
                     if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                    mostrarResultados({
+                    if (Number(status.revision || 0) !== lastRevision || status.status !== lastStatus) {
+                        lastRevision = Number(status.revision || 0);
+                        lastStatus = status.status;
+                        mostrarResultados({
                         ...baseData, formats: status.formats || baseData.formats,
                         metadataVerificationPending: status.metadataVerificationPending === true,
                         metadataVerificationFailed: status.metadataVerificationFailed === true,
                         remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
-                    }, { preserveInteraction: true });
+                        }, { preserveInteraction: true });
+                    }
                     if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
                 } catch {}
                 if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
