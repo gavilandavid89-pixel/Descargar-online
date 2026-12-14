@@ -39,7 +39,7 @@ function probe(file) {
 test('FFprobe concurrency and FFmpeg stream-copy remux benchmark', {
   skip: !available(FFMPEG) || !available(FFPROBE) ? 'ffmpeg/ffprobe are not installed in this runner' : false,
   timeout: 60000
-}, () => {
+}, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-tools-benchmark-'));
   try {
     const videoPath = path.join(dir, 'video-only.mp4');
@@ -63,11 +63,11 @@ test('FFprobe concurrency and FFmpeg stream-copy remux benchmark', {
     const sequentialMs = performance.now() - sequentialStarted;
 
     const concurrentStarted = performance.now();
-    const concurrent = Promise.all([
+    const [videoConcurrent, audioConcurrent] = await Promise.all([
       Promise.resolve().then(() => probe(videoPath)),
       Promise.resolve().then(() => probe(audioPath))
     ]);
-    return concurrent.then(([videoConcurrent, audioConcurrent]) => {
+    {
       const concurrentMs = performance.now() - concurrentStarted;
       assert.ok(videoProbe.data.streams.some(stream => stream.codec_type === 'video'));
       assert.ok(audioProbe.data.streams.some(stream => stream.codec_type === 'audio'));
@@ -103,7 +103,7 @@ test('FFprobe concurrency and FFmpeg stream-copy remux benchmark', {
         },
         outputValidation: { video: '640x360', audioCodec: 'aac', valid: true }
       }));
-    });
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
