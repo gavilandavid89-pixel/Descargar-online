@@ -85,3 +85,25 @@ test('invalid FFprobe dimensions are not accepted as verified metadata', async (
     assert.equal(result[0].metadataVerified, false);
     assert.equal(result[0].height, 0);
 });
+
+test('the FFprobe semaphore is shared across simultaneous format analyses', async () => {
+    let active = 0;
+    let maximumActive = 0;
+    const makeFormats = prefix => Array.from({ length: 4 }, (_, index) => ({
+        formatId: prefix + '-' + index,
+        url: 'https://dl.gendownload.com/api/stream?t=' + prefix + '&i=' + index
+    }));
+    const probe = async () => {
+        active++;
+        maximumActive = Math.max(maximumActive, active);
+        await new Promise(resolve => setTimeout(resolve, 10));
+        active--;
+        return { video: { width: 1080, height: 1920 }, audio: null };
+    };
+    const [first, second] = await Promise.all([
+        probeGenDownloadFormats(makeFormats('first'), { concurrency: 4, budgetMs: 10000, probe }),
+        probeGenDownloadFormats(makeFormats('second'), { concurrency: 4, budgetMs: 10000, probe })
+    ]);
+    assert.equal(first.length + second.length, 8);
+    assert.equal(maximumActive, 4);
+});
