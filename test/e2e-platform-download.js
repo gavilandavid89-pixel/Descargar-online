@@ -89,6 +89,7 @@ function writeReport(){
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado'),
    '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteProbeFailures||[]),
+   '- Análisis FFprobe en segundo plano (tope 120s): '+JSON.stringify(p.remoteAnalysis||{}),
    '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
    '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
@@ -132,7 +133,8 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
   const events=eventsFor(logs(),id,'youtube');
   reportPlatform.remoteAnalysis={
    ...reportPlatform.remoteAnalysis,
-   diagnosticId:id,status:latest?.status||reportPlatform.remoteAnalysis.status||'client_timeout',
+   diagnosticId:id,status:latest?.status==='running'?'client_timeout':(latest?.status||reportPlatform.remoteAnalysis.status||'client_timeout'),
+   budgetExceeded:latest?.status==='running',
    completed:Number(latest?.completed||0),total:Number(latest?.total||0),
    verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
    elapsedMs:Date.now()-started,
