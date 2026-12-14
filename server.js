@@ -1054,8 +1054,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const probeStartedAt = Date.now();
             const probed = await probeGenDownloadFormats(providerFormats, {
                 signal,
-                concurrency: 2,
-                budgetMs: 60000
+                concurrency: 4,
+                budgetMs: 30000
             });
             const byFormatId = new Map(probed.map(format => [format.formatId, format]));
             providerFormats.splice(0, providerFormats.length, ...probed);
@@ -1070,13 +1070,44 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 format.metadataVerified = metadata.metadataVerified;
                 if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
             }
+            for (const format of probed) {
+                const probeEvent = {
+                    platform,
+                    formatId: format.formatId,
+                    quality: format.label || null,
+                    actualWidth: format.detectedWidth || 0,
+                    actualHeight: format.detectedHeight || 0,
+                    probeBytes: format.probeBytes || 0,
+                    elapsedMs: format.probeElapsedMs || 0,
+                    stageTimings: format.probeStageTimings || []
+                };
+                if (format.metadataVerified) {
+                    console.info('[gendownload remote probe success]', JSON.stringify(probeEvent));
+                } else {
+                    console.warn('[gendownload remote probe failed]', JSON.stringify({
+                        ...probeEvent,
+                        reason: format.probeFailure || 'probe_not_run',
+                        error: format.probeError || null,
+                        queueWaitMs: format.probeQueueWaitMs || 0
+                    }));
+                }
+            }
+            const verifiedProbeCount = probed.filter(format => format.metadataVerified).length;
+            const failedProbeCount = probed.length - verifiedProbeCount;
+            console.info('[gendownload remote probe summary]', JSON.stringify({
+                platform,
+                probed: verifiedProbeCount,
+                failed: failedProbeCount,
+                elapsedMs: Date.now() - probeStartedAt,
+                formats: probed.length
+            }));
             console.info('[gendownload remote metadata]', JSON.stringify({
                 platform,
                 formatCount: probed.length,
-                verifiedCount: probed.filter(format => format.metadataVerified).length,
-                unverifiedCount: probed.filter(format => !format.metadataVerified).length,
+                verifiedCount: verifiedProbeCount,
+                unverifiedCount: failedProbeCount,
                 elapsedMs: Date.now() - probeStartedAt,
-                concurrency: 2
+                concurrency: 4
             }));
         }
 
