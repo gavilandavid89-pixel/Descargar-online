@@ -555,12 +555,64 @@
                 : 'Buscando enlaces de descarga…';
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
-            if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || ''))) return;
+            if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || '')) || formatsController.signal.aborted) return;
             try {
                 const response = await fetch('/api/formats/status/' + encodeURIComponent(diagnosticId), { cache: 'no-store' });
-                if (!response.ok || currentUrl !== analyzedUrl || formatsAbortController !== formatsController) return;
+                if (!response.ok || currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                 const status = await response.json();
-                if (currentUrl === analyzedUrl && formatsAbortController === formatsController) renderYoutubeProviderStatus(status);
+                if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
+                renderYoutubeProviderStatus(status);
+
+                if (formatsController.remoteProbePending && !formatsController.remoteProbeRefreshStarted &&
+                    status.remoteProbe?.completed) {
+                    formatsController.remoteProbeRefreshStarted = true;
+                    const note = document.querySelector('[data-remote-probe-note]');
+                    if (formatsController.remoteProbeUserInteracted) {
+                        if (note) note.textContent = status.remoteProbe.probed > 0
+                            ? 'La verificación remota terminó. La descarga final también se comprobará antes de entregarse.'
+                            : 'No se pudo verificar remotamente. La calidad del archivo final se comprobará antes de entregarlo.';
+                    } else {
+                        try {
+                            const refreshedResponse = await fetch('/api/formats', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ url: analyzedUrl, diagnosticId }),
+                                signal: formatsController.signal,
+                                cache: 'no-store'
+                            });
+                            const refreshedData = await refreshedResponse.json();
+                            if (!refreshedResponse.ok || refreshedData.error) {
+                                throw new Error(refreshedData.error || 'No se pudieron actualizar los metadatos verificados.');
+                            }
+                            const baseInfo = formatsController.baseInfo || {};
+                            mostrarResultados({
+                                ...refreshedData,
+                                ...baseInfo,
+                                title: baseInfo.title || refreshedData.title,
+                                thumbnail: baseInfo.thumbnail || refreshedData.thumbnail,
+                                duration: baseInfo.duration || refreshedData.duration,
+                                views: baseInfo.views || refreshedData.views,
+                                likes: baseInfo.likes || refreshedData.likes,
+                                uploader: baseInfo.uploader || refreshedData.uploader,
+                                formats: refreshedData.formats,
+                                infoOnly: false,
+                                notice: undefined
+                            });
+                        } catch {
+                            const pendingNote = document.querySelector('[data-remote-probe-note]');
+                            if (pendingNote) pendingNote.textContent = 'No se pudieron actualizar los metadatos verificados. La calidad del archivo final se comprobará antes de entregarlo.';
+                        }
+                    }
+                    formatsController.remoteProbePending = false;
+                    stopYoutubeFormatsStatus();
+                    if (formatsAbortController === formatsController) formatsAbortController = null;
+                } else if (formatsController.remoteProbePending && Date.now() > Number(formatsController.remoteProbeDeadline || 0)) {
+                    const note = document.querySelector('[data-remote-probe-note]');
+                    if (note) note.textContent = 'La verificación remota está tardando más de lo previsto. Puedes descargar; la calidad final se comprobará antes de entregarla.';
+                    formatsController.remoteProbePending = false;
+                    stopYoutubeFormatsStatus();
+                    if (formatsAbortController === formatsController) formatsAbortController = null;
+                }
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
@@ -663,7 +715,9 @@
                             });
                             return;
                         }
-                        stopYoutubeFormatsStatus();
+                        formatsController.remoteProbePending = Boolean(formatsData.metadataVerificationPending);
+                        formatsController.remoteProbeDeadline = Date.now() + 90000;
+                        formatsController.baseInfo = data;
                         mostrarResultados({
                             ...formatsData,
                             ...data,
@@ -686,7 +740,9 @@
                             notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
                         });
                     }).finally(() => {
-                        if (formatsAbortController === formatsController) formatsAbortController = null;
+                        if (formatsAbortController === formatsController && !formatsController.remoteProbePending) {
+                            formatsAbortController = null;
+                        }
                     });
                 }
             } catch (err) {
@@ -897,6 +953,21 @@
 
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
+            if (data.metadataVerificationPending) {
+                const note = document.createElement('p');
+                note.dataset.remoteProbeNote = 'true';
+                note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
+                note.setAttribute('role', 'status');
+                note.setAttribute('aria-live', 'polite');
+                note.textContent = 'Verificando dimensiones y pistas de audio en segundo plano. Puedes descargar; la calidad del archivo final se comprobará antes de entregarlo.';
+                formatsList.appendChild(note);
+            } else if (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0 && Number(data.remoteProbe.probed || 0) === 0) {
+                const note = document.createElement('p');
+                note.dataset.remoteProbeNote = 'true';
+                note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
+                note.textContent = 'No se pudieron verificar los metadatos remotos. La calidad del archivo final se comprobará antes de entregarlo.';
+                formatsList.appendChild(note);
+            }
 
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
@@ -969,9 +1040,12 @@
                 actionBtn.type = 'button';
                 actionBtn.className = 'bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
                 actionBtn.innerText = 'Descargar';
-                actionBtn.onclick = () => isImage
-                    ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
-                    : ejecutarDescargaDirecta(f.height, f.formatId);
+                actionBtn.onclick = () => {
+                    if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+                    return isImage
+                        ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
+                        : ejecutarDescargaDirecta(f.height, f.formatId);
+                };
 
                 btn.appendChild(label);
                 btn.appendChild(actionBtn);
@@ -1134,6 +1208,7 @@
         }
 
         document.getElementById('downloadAudioButton')?.addEventListener('click', () => {
+            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             const menu = document.getElementById('audioFormatsMenu');
             const button = document.getElementById('downloadAudioButton');
             if (button.dataset.mode === 'direct' && button.dataset.formatId) {
@@ -1147,6 +1222,7 @@
         });
 
         function ejecutarDescargaAudio(formatId) {
+            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             if (!currentUrl || !formatId) return;
             const form = document.createElement('form');
             form.method = 'POST';
@@ -1178,6 +1254,7 @@
         }
 
         function ejecutarDescargaDirecta(height, formatId) {
+            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             // Enviar el formulario al navegador, en vez de acumular todo el archivo
             // en un Blob. Así Android/Chrome administra la descarga nativamente y
             // puede mostrar el progreso mientras recibe el archivo del servidor.
