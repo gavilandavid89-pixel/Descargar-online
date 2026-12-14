@@ -730,6 +730,7 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
     assert.ok(e2e.includes('qualityUnverified===true'));
+    assert.ok(e2e.includes('selectedHeight===0?qualityHeight>0'));
     assert.ok(e2e.includes('VIDEO_ONLY_FORMATS_SUPPORTED'));
 });
 
