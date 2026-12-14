@@ -3049,6 +3049,8 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
         completed: Boolean(cacheEntry.remoteProbeCompletedAt),
         probed: Number(cacheEntry.remoteProbeStats?.probed || 0),
         failed: Number(cacheEntry.remoteProbeStats?.failed || 0),
+        total: Number(cacheEntry.remoteProbeStats?.total || 0),
+        pending: Number(cacheEntry.remoteProbeStats?.pending || 0),
         elapsedMs: Number(cacheEntry.remoteProbeStats?.elapsedMs || 0)
     } : null;
     res.setHeader('Cache-Control', 'no-store');
@@ -3076,6 +3078,19 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
             .filter(item => isAllowedGenDownloadStreamUrl(item.url))
             .sort((a, b) => Number(b.height || 0) - Number(a.height || 0))
             .slice(0, 2);
+        cacheEntry.remoteProbeStats = {
+            probed: 0, failed: 0, total: candidates.length,
+            pending: candidates.length, elapsedMs: 0, completed: candidates.length === 0
+        };
+
+        const publishProbeProgress = () => {
+            cacheEntry.remoteProbeStats = {
+                probed, failed, total: candidates.length,
+                pending: Math.max(0, candidates.length - probed - failed),
+                elapsedMs: Date.now() - startedAt,
+                completed: probed + failed >= candidates.length
+            };
+        };
 
         const worker = async () => {
             while (cursor < candidates.length) {
@@ -3085,8 +3100,9 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                 try {
                     slot = await genDownloadProbeSemaphore.acquire();
                     const result = await probeGenDownloadStream(providerFormat.url, {
-                        timeoutMs: 35000,
-                        readTimeoutUs: 32000000,
+                        timeoutMs: 30000,
+                        readTimeoutUs: 28000000,
+                        upstreamTimeoutMs: 27000,
                         probeSizeBytes: 256 * 1024,
                         analyzeDurationUs: 500000,
                         maxBytes: 512 * 1024
@@ -3139,17 +3155,21 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                     console.warn('[gendownload remote probe failed]', JSON.stringify({
                         diagnosticId,
                         formatId: providerFormat.formatId,
-                        message: String(error?.message || error).replace(/https?:\/\/\S+/gi, '[url]').slice(0, 400),
+                        message: String(error?.message || error).replace(/https?:\/\/\S+/gi, '[url]').slice(0, 650),
                         elapsedMs: Date.now() - probeStartedAt
                     }));
                 } finally {
+                    publishProbeProgress();
                     slot?.release();
                 }
             }
         };
 
         await Promise.all(Array.from({ length: Math.min(2, candidates.length) }, worker));
-        const stats = { probed, failed, elapsedMs: Date.now() - startedAt };
+        const stats = {
+            probed, failed, total: candidates.length, pending: 0,
+            elapsedMs: Date.now() - startedAt, completed: true
+        };
         cacheEntry.remoteProbeCompletedAt = Date.now();
         cacheEntry.remoteProbeStats = stats;
         console.info('[gendownload remote probe summary]', JSON.stringify({ diagnosticId, platform: cacheEntry.data?.platform, ...stats }));
@@ -3184,6 +3204,8 @@ app.post('/api/formats', async (req, res) => {
         const data = await getInfo(url, platform, !reuseCachedAnalysis, undefined, diagnosticId);
         const extractionCache = infoCache.get(url);
         let metadataVerificationPending = false;
+        let metadataVerificationSlots = 0;
+        let metadataVerificationFailed = false;
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
         if (extractionCache?.providerName === 'gendownload') {
             const hasProbeCandidate = Array.isArray(extractionCache.providerFormats) &&
@@ -3191,14 +3213,21 @@ app.post('/api/formats', async (req, res) => {
             if (hasProbeCandidate) {
                 const probeWasFresh = extractionCache.remoteProbeCompletedAt &&
                     Date.now() - extractionCache.remoteProbeCompletedAt < INFO_CACHE_TTL;
-                metadataVerificationPending = !probeWasFresh;
-                // No bloqueamos la respuesta de formatos esperando al primer byte de GenDownload.
-                // La UI recibe opciones provisionales y consulta el estado hasta que FFprobe termine.
+                metadataVerificationPending = !probeWasFresh && Boolean(extractionCache.remoteProbePromise);
+                metadataVerificationSlots = Number(extractionCache.remoteProbeStats?.pending || 0) ||
+                    (metadataVerificationPending ? Math.min(2, extractionCache.providerFormats.filter(item => isAllowedGenDownloadStreamUrl(item.url)).length) : 0);
+                metadataVerificationFailed = Boolean(probeWasFresh && Number(extractionCache.remoteProbeStats?.failed || 0) > 0);
+                // Las filas no aparecen hasta que cada formato ha sido inspeccionado.
+                // Publicamos progresivamente los formatos verificados mientras los demás siguen cargando.
                 void enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId).catch(error => {
                     console.warn('[gendownload remote probe background error]', JSON.stringify({
                         diagnosticId, message: String(error?.message || error).slice(0, 400)
                     }));
                 });
+                metadataVerificationPending = Boolean(extractionCache.remoteProbePromise);
+                metadataVerificationSlots = Number(extractionCache.remoteProbeStats?.pending || 0);
+                metadataVerificationFailed = Boolean(extractionCache.remoteProbeCompletedAt &&
+                    Number(extractionCache.remoteProbeStats?.failed || 0) > 0);
             }
         }
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
@@ -3214,16 +3243,20 @@ app.post('/api/formats', async (req, res) => {
             extractionProvider: undefined,
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
-            formats: data.formats.filter(isAdvertisableVideoFormat).map(format => ({
-                ...toPublicFormat(format, data.duration, url),
-                ...(metadataVerificationPending ? { metadataVerificationPending: true } : {})
-            })),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url))
+            formats: data.formats.filter(isAdvertisableVideoFormat)
+                .filter(format => extractionCache?.providerName !== 'gendownload' || format.metadataVerified === true)
+                .map(format => toPublicFormat(format, data.duration, url)),
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+            ...(metadataVerificationFailed && Number(extractionCache?.remoteProbeStats?.probed || 0) === 0
+                ? { notice: 'El proveedor no permitió verificar las calidades en este intento. Vuelve a analizar el enlace para intentarlo de nuevo.' }
+                : {})
         };
         res.json({
             ...publicData,
             diagnosticId,
             metadataVerificationPending,
+            metadataVerificationSlots,
+            metadataVerificationFailed,
             remoteProbe: extractionCache?.remoteProbeStats || null
         });
     } catch (error) {

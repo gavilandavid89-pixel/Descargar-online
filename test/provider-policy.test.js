@@ -739,9 +739,12 @@ test('GenDownload quality rows stay hidden behind skeletons until remote metadat
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.ok(server.includes('metadataVerificationPending'));
-    assert.ok(server.includes('timeoutMs: 35000'));
+    assert.ok(server.includes('timeoutMs: 30000'));
     assert.ok(server.includes('probeSizeBytes: 256 * 1024'));
-    assert.ok(ui.includes('const receivedFormats = data.metadataVerificationPending ? []'));
+    assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
+    assert.ok(ui.includes('probeHasNewVerifiedFormat'));
+    assert.ok(server.includes('format.metadataVerified === true'));
+    assert.ok(server.includes('metadataVerificationSlots'));
     assert.ok(ui.includes('animate-spin'));
     assert.ok(ui.includes('Verificando calidad disponible'));
     assert.ok(ui.includes('Enseguida aparecerán las opciones verificadas.'));

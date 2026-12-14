@@ -36,5 +36,6 @@ test('remote FFprobe keeps bounded metadata reads and reports upstream timing on
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
     assert.match(source, /stageTimings=/);
-    assert.match(source, /proxyError=/);
+    assert.match(source, /upstreamError=/);
+    assert.match(source, /upstreamTimeoutMs/);
 });

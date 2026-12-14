@@ -563,49 +563,53 @@
                 if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                 renderYoutubeProviderStatus(status);
 
+                const probeHasNewVerifiedFormat = Number(status.remoteProbe?.probed || 0) >
+                    Number(formatsController.remoteProbeLastProbed || 0);
                 if (formatsController.remoteProbePending && !formatsController.remoteProbeRefreshStarted &&
-                    status.remoteProbe?.completed) {
+                    (probeHasNewVerifiedFormat || status.remoteProbe?.completed)) {
                     formatsController.remoteProbeRefreshStarted = true;
-                    const note = document.querySelector('[data-remote-probe-note]');
-                    if (formatsController.remoteProbeUserInteracted) {
-                        if (note) note.textContent = status.remoteProbe.probed > 0
-                            ? 'La verificación remota terminó. La descarga final también se comprobará antes de entregarse.'
-                            : 'No se pudo verificar remotamente. La calidad del archivo final se comprobará antes de entregarlo.';
-                    } else {
-                        try {
-                            const refreshedResponse = await fetch('/api/formats', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ url: analyzedUrl, diagnosticId }),
-                                signal: formatsController.signal,
-                                cache: 'no-store'
-                            });
-                            const refreshedData = await refreshedResponse.json();
-                            if (!refreshedResponse.ok || refreshedData.error) {
-                                throw new Error(refreshedData.error || 'No se pudieron actualizar los metadatos verificados.');
-                            }
-                            const baseInfo = formatsController.baseInfo || {};
-                            mostrarResultados({
-                                ...refreshedData,
-                                ...baseInfo,
-                                title: baseInfo.title || refreshedData.title,
-                                thumbnail: baseInfo.thumbnail || refreshedData.thumbnail,
-                                duration: baseInfo.duration || refreshedData.duration,
-                                views: baseInfo.views || refreshedData.views,
-                                likes: baseInfo.likes || refreshedData.likes,
-                                uploader: baseInfo.uploader || refreshedData.uploader,
-                                formats: refreshedData.formats,
-                                infoOnly: false,
-                                notice: undefined
-                            });
-                        } catch {
-                            const pendingNote = document.querySelector('[data-remote-probe-note]');
-                            if (pendingNote) pendingNote.textContent = 'No se pudieron actualizar los metadatos verificados. La calidad del archivo final se comprobará antes de entregarlo.';
+                    try {
+                        const refreshedResponse = await fetch('/api/formats', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ url: analyzedUrl, diagnosticId }),
+                            signal: formatsController.signal,
+                            cache: 'no-store'
+                        });
+                        const refreshedData = await refreshedResponse.json();
+                        if (!refreshedResponse.ok || refreshedData.error) {
+                            throw new Error(refreshedData.error || 'No se pudieron actualizar los metadatos verificados.');
                         }
+                        const baseInfo = formatsController.baseInfo || {};
+                        mostrarResultados({
+                            ...refreshedData,
+                            ...baseInfo,
+                            title: baseInfo.title || refreshedData.title,
+                            thumbnail: baseInfo.thumbnail || refreshedData.thumbnail,
+                            duration: baseInfo.duration || refreshedData.duration,
+                            views: baseInfo.views || refreshedData.views,
+                            likes: baseInfo.likes || refreshedData.likes,
+                            uploader: baseInfo.uploader || refreshedData.uploader,
+                            formats: refreshedData.formats,
+                            metadataVerificationPending: refreshedData.metadataVerificationPending,
+                            metadataVerificationSlots: refreshedData.metadataVerificationSlots,
+                            metadataVerificationFailed: refreshedData.metadataVerificationFailed,
+                            remoteProbe: refreshedData.remoteProbe,
+                            infoOnly: false,
+                            notice: refreshedData.notice
+                        });
+                        formatsController.remoteProbeLastProbed = Number(status.remoteProbe?.probed || 0);
+                        formatsController.remoteProbePending = Boolean(refreshedData.metadataVerificationPending);
+                        formatsController.remoteProbeRefreshStarted = false;
+                        if (!formatsController.remoteProbePending) {
+                            stopYoutubeFormatsStatus();
+                            if (formatsAbortController === formatsController) formatsAbortController = null;
+                        }
+                    } catch {
+                        formatsController.remoteProbeRefreshStarted = false;
+                        const pendingNote = document.querySelector('[data-remote-probe-note]');
+                        if (pendingNote) pendingNote.textContent = 'No se pudieron actualizar los metadatos verificados. Seguimos comprobando la disponibilidad.';
                     }
-                    formatsController.remoteProbePending = false;
-                    stopYoutubeFormatsStatus();
-                    if (formatsAbortController === formatsController) formatsAbortController = null;
                 } else if (formatsController.remoteProbePending && Date.now() > Number(formatsController.remoteProbeDeadline || 0)) {
                     const note = document.querySelector('[data-remote-probe-note]');
                     if (note) note.textContent = 'La verificación remota está tardando más de lo previsto. Puedes descargar; la calidad final se comprobará antes de entregarla.';
@@ -716,7 +720,8 @@
                             return;
                         }
                         formatsController.remoteProbePending = Boolean(formatsData.metadataVerificationPending);
-                        formatsController.remoteProbeDeadline = Date.now() + 45000;
+                        formatsController.remoteProbeDeadline = Date.now() + 40000;
+                        formatsController.remoteProbeLastProbed = 0;
                         formatsController.baseInfo = data;
                         mostrarResultados({
                             ...formatsData,
@@ -981,17 +986,19 @@
                     row.append(left, actionSkeleton);
                     formatsList.appendChild(row);
                 }
-            } else if (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0 && Number(data.remoteProbe.probed || 0) === 0) {
+            } else if (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0) {
                 const note = document.createElement('p');
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
-                note.textContent = 'El proveedor no permitió verificar las calidades en este intento. Las etiquetas originales se conservan como referencia y la resolución real se comprobará antes de entregar el archivo.';
+                note.textContent = Number(data.remoteProbe.probed || 0) > 0
+                    ? 'Algunas calidades no pudieron verificarse. Solo mostramos las que sí inspeccionamos; la resolución del archivo final también se comprobará.'
+                    : 'El proveedor no permitió verificar las calidades en este intento. Vuelve a analizar el enlace para intentarlo de nuevo.';
                 formatsList.appendChild(note);
             }
 
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
-            const receivedFormats = data.metadataVerificationPending ? [] : (Array.isArray(data.formats) ? data.formats : []);
+            const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
             // formatId identifica la pista, pero no define una calidad distinta.
             // Si todos los demás campos coinciden exactamente, conservar solo la
             // primera opción. Las diferencias en cualquier otro atributo se mantienen.

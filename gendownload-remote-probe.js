@@ -198,6 +198,9 @@ async function probeGenDownloadStream(value, options = {}) {
     const maxBytes = Number.isFinite(Number(options.maxBytes))
         ? Math.max(64 * 1024, Math.min(32 * 1024 * 1024, Number(options.maxBytes)))
         : DEFAULT_MAX_BYTES;
+    const upstreamTimeoutMs = Number.isFinite(Number(options.upstreamTimeoutMs))
+        ? Math.max(1000, Math.min(timeoutMs, Number(options.upstreamTimeoutMs)))
+        : Math.max(1000, timeoutMs - 3000);
     const controller = new AbortController();
     const stages = [];
     const stageTimings = [];
@@ -233,7 +236,7 @@ async function probeGenDownloadStream(value, options = {}) {
                 'Accept-Encoding': 'identity'
             };
             if (rangeHeader) headers.Range = rangeHeader;
-            const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, timeoutMs);
+            const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, upstreamTimeoutMs);
             const response = opened.response;
             upstreamStatus = response.statusCode;
             finalHost = opened.finalHost;
@@ -297,13 +300,12 @@ async function probeGenDownloadStream(value, options = {}) {
     }
 
     if (!result) {
+        const stageSummary = stageTimings.map(item => item.stage + ':' + item.elapsedMs).join(',');
         throw new Error((probeError || 'No se pudieron obtener metadatos del flujo GenDownload.') +
-            (proxyError ? ' [proxyError=' + String(proxyError).slice(0, 180) + ']' : '') +
-            ' [proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
+            ' [upstreamError=' + String(proxyError || 'none').slice(0, 140) +
+            ', proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
             ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') +
-            ', contentRange=' + String(contentRange || 'none') +
-            ', stages=' + stages.join(',') +
-            ', stageTimings=' + JSON.stringify(stageTimings) + ']');
+            ', stages=' + stageSummary + ']');
     }
 
     return {
