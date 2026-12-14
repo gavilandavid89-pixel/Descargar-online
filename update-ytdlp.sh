@@ -26,7 +26,7 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
   NEW_VERSION="$("$TMP_PATH" --version)"
   PYTHON_VERSION=""
   if [ -x "$PYTHON_VENV/bin/python" ]; then
-    PYTHON_VERSION="$("$PYTHON_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)' 2>/dev/null || true)"
+    PYTHON_VERSION="$("$PYTHON_VENV/bin/python" -c 'import yt_dlp, curl_cffi; print(yt_dlp.version.__version__)' 2>/dev/null || true)"
   fi
 
   if [ "$NEW_VERSION" != "$PYTHON_VERSION" ]; then

@@ -715,4 +715,5 @@ test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actu
     assert.match(updater, /yt-dlp_linux(?:_aarch64)?/);
     assert.match(updater, /yt-dlp\\[default,curl-cffi\\]/);
     assert.match(updater, /--list-impersonate-targets/);
+    assert.match(updater, /import yt_dlp, curl_cffi/);
 });
