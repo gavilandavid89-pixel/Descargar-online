@@ -122,4 +122,8 @@ async function probeGenDownloadFormats(formats, options = {}) {
     });
 }
 
-module.exports = { probeGenDownloadFormats, validDimensions };
+function setRemoteProbeAdmissionPaused(paused) {
+    remoteProbeSemaphore.setPaused(Boolean(paused));
+}
+
+module.exports = { probeGenDownloadFormats, validDimensions, setRemoteProbeAdmissionPaused };
