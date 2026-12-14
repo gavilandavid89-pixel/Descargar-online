@@ -2168,9 +2168,31 @@ app.post('/api/info', async (req, res) => {
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[analysis start]', JSON.stringify({ diagnosticId, platform, host }));
 
-    // Todas las plataformas, incluido YouTube, siguen el mismo camino de extracción:
-    // obtener metadatos y formatos en una sola respuesta sin esperar primero a la API
-    // oficial. getInfo reserva esa API como respaldo cuando los extractores fallan.
+    // YouTube: devolver primero los metadatos oficiales para mostrar la ficha
+    // sin esperar a las calidades. La petición posterior de formatos ya no vuelve
+    // a esperar esta API: getInfo arranca directamente la carrera de extractores.
+    if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
+        try {
+            const apiInfo = await getYouTubeApiInfo(url);
+            if (apiInfo) {
+                console.info('[analysis metadata returned]', JSON.stringify({
+                    diagnosticId, platform, source: 'youtube_data_api',
+                    hasThumbnail: Boolean(apiInfo.thumbnail), duration: apiInfo.duration
+                }));
+                return res.json({
+                    ...apiInfo,
+                    diagnosticId,
+                    notice: 'Información cargada desde YouTube. Buscando calidades de descarga…'
+                });
+            }
+        } catch (apiError) {
+            console.warn('[analysis metadata failed]', JSON.stringify({
+                diagnosticId, platform, source: 'youtube_data_api',
+                name: apiError?.name, code: apiError?.code,
+                message: String(apiError?.message || apiError).slice(0, 500)
+            }));
+        }
+    }
 
     try {
         if (platform === 'generic') {
