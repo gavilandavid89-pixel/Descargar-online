@@ -153,6 +153,10 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
    }))
   };
   if(reportPlatform.remoteAnalysis.budgetExceeded)process.exitCode=1;
+  if(!Array.isArray(reportPlatform.remoteAnalysis.successes)||!reportPlatform.remoteAnalysis.successes.length){
+   reportPlatform.remoteAnalysis.requiredProbeSuccess=false;
+   process.exitCode=1;
+  }else reportPlatform.remoteAnalysis.requiredProbeSuccess=true;
  }catch(error){
   reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
  }
