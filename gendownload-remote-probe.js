@@ -302,8 +302,17 @@ async function probeGenDownloadStream(value, options = {}) {
                 Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
                 'Accept-Encoding': 'identity'
             };
-            const forwardedRange = normalizeProbeRange(rangeHeader, maxBytes);
+            // GenDownload's /api/stream endpoint is a streaming attachment, not
+            // a byte-range CDN. Forwarding FFprobe's Range request can leave the
+            // endpoint waiting indefinitely; read a bounded sequential prefix instead.
+            let rangeMode = 'forwarded';
+            try {
+                const sourceHost = new URL(url).hostname.toLowerCase();
+                if (sourceHost === 'gendownload.com' || sourceHost === 'dl.gendownload.com') rangeMode = 'sequential';
+            } catch {}
+            const forwardedRange = rangeMode === 'forwarded' ? normalizeProbeRange(rangeHeader, maxBytes) : null;
             if (forwardedRange) headers.Range = forwardedRange;
+            if (rangeMode === 'sequential') markStage('range_omitted_for_stream_endpoint');
             const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, upstreamTimeoutMs, responseHeaderTimeoutMs);
             const response = opened.response;
             upstreamStatus = response.statusCode;
@@ -311,8 +320,13 @@ async function probeGenDownloadStream(value, options = {}) {
             contentRange = response.headers['content-range'] || null;
             acceptRanges = response.headers['accept-ranges'] || null;
             res.statusCode = response.statusCode || 502;
-            for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+            for (const name of ['content-type', 'content-length', 'content-range']) {
                 if (response.headers[name] !== undefined) res.setHeader(name, response.headers[name]);
+            }
+            if (forwardedRange && response.headers['accept-ranges'] !== undefined) {
+                res.setHeader('accept-ranges', response.headers['accept-ranges']);
+            } else if (rangeMode === 'sequential') {
+                res.setHeader('accept-ranges', 'none');
             }
             let firstByteSeen = false;
             response.on('data', chunk => {
