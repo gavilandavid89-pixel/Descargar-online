@@ -163,7 +163,8 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.doesNotMatch(genDownloadBlock, /probeProviderFileSize\(/,
         'el análisis no debe consumir enlaces firmados mediante HEAD o Range');
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range especulativos para estimar tamaños/);
-    assert.match(genDownloadBlock, /probeGenDownloadFormats\(providerFormats/);
+    assert.doesNotMatch(genDownloadBlock, /await probeGenDownloadFormats\(providerFormats/);
+    assert.match(source, /probeGenDownloadFormats\(cacheEntry\.providerFormats/);
     assert.match(source, /deferCache: true/);
     assert.match(source, /primary-sequential-no-race/);
 });
@@ -742,13 +743,15 @@ test('GenDownload download telemetry separates provider response, first byte and
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('await probeGenDownloadFormats(providerFormats'));
-    assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth'));
-    assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight'));
+    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)'));
+    assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
+    assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth || null'));
+    assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight || null'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
-    assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data)'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('animate-spin'));
     assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
-    assert.ok(ui.includes('Verificando calidad disponible'));
+    assert.ok(ui.includes('Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });
