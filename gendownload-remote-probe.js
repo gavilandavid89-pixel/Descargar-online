@@ -388,8 +388,9 @@ async function probeGenDownloadStream(value, options = {}) {
             ? 'upstream_headers'
             : (proxyErrorCode ? 'upstream'
                 : (upstreamStatus >= 400 ? 'upstream_http'
-                    : (!stages.includes('upstream_first_byte') ? 'upstream_first_byte'
-                        : (probeErrorCode || probeError ? 'ffprobe' : 'unknown'))));
+                    : (probeErrorCode ? 'ffprobe'
+                        : (!stages.includes('upstream_first_byte') ? 'upstream_first_byte'
+                            : (probeError ? 'ffprobe' : 'unknown')))));
         failure.stageTimings = stageTimings;
         failure.stages = stages;
         failure.upstreamBytes = upstreamBytes;
