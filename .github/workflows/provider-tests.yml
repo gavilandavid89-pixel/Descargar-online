@@ -67,6 +67,8 @@ jobs:
         run: |
           node --check server.js
           node --check test/e2e-platform-download.js
+          node --check test/ffprobe-gendownload-direct.js
+          node --check test/ffprobe-gendownload-proxy.js
       - name: Run provider policy tests
         run: npm test
 
@@ -110,6 +112,11 @@ jobs:
           FFPROBE_BINARY: /usr/bin/ffprobe
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e') && 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB') }}
         run: node test/ffprobe-gendownload-direct.js
+      - name: Probe GenDownload through a redirect-validating local Range proxy
+        env:
+          FFPROBE_BINARY: /usr/bin/ffprobe
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e') && 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB') }}
+        run: node test/ffprobe-gendownload-proxy.js
       - name: Install runtime dependencies
         run: |
           python -m pip install --upgrade yt-dlp
