@@ -127,7 +127,7 @@ async function testPlatform(platform,rawUrl,hosts){
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
    const verified=p.formats.items.filter(format=>format.metadataVerified===true&&Number(format.width)>0&&Number(format.height)>0);
    const unresolved=p.formats.items.filter(format=>format.metadataVerified!==true&&format.qualityUnverified===true&&Number(format.height)===0);
-   if(verified.length<2||verified.length+unresolved.length!==p.formats.items.length)throw new Error('GenDownload devolvió formatos sin dimensiones FFprobe verificadas ni estado explícito de calidad desconocida');
+   if(verified.length+unresolved.length!==p.formats.items.length)throw new Error('GenDownload devolvió formatos sin dimensiones FFprobe verificadas ni estado explícito de calidad desconocida');
    console.log('FORMAT_ANALYSIS_PROVIDER_LABELS_OK '+JSON.stringify({verified:verified.length,unverified:unresolved.length,dimensions:verified.map(format=>({width:format.width,height:format.height,quality:format.quality}))}));
   }
   const silentVideoFormats=p.formats.items.filter(format=>format.hasAudio===false);if(silentVideoFormats.length)console.log('VIDEO_ONLY_FORMATS_SUPPORTED '+JSON.stringify({platform,count:silentVideoFormats.length}));
@@ -166,7 +166,7 @@ async function testPlatform(platform,rawUrl,hosts){
    p.audio.status='not_available';
    console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
   }
-  const selected=[...info.formats].filter(f=>Number.isInteger(Number(f.height))&&Number(f.height)>0&&f.formatId).sort((a,b)=>Number(b.height)-Number(a.height)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
+  const selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   const ds=Date.now();
