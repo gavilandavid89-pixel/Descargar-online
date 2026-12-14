@@ -75,6 +75,7 @@ jobs:
           node --check gendownload-remote-probe.js
           node --check test/gendownload-remote-probe.test.js
           node --check test/e2e-platform-download.js
+          node --check test/compare-youtube-providers.js
           node --check test/ffprobe-gendownload-direct.js
           node --check test/ffprobe-gendownload-proxy.js
       - name: Run provider policy tests
@@ -140,6 +141,13 @@ jobs:
           cat /tmp/downloader-server.log
           echo "Downloader server did not become healthy"
           exit 1
+      - name: Compare GenDownload and direct yt-dlp on the same YouTube clip
+        env:
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+          YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB' }}
+          PROVIDER_COMPARE_DIR: /tmp/provider-comparison
+        run: node test/compare-youtube-providers.js
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
@@ -162,5 +170,6 @@ jobs:
             /tmp/provider-test-report.json
             /tmp/provider-test-report.md
             /tmp/provider-downloads/
+            /tmp/provider-comparison/
           if-no-files-found: ignore
           retention-days: 7
