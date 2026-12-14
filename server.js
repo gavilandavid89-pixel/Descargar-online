@@ -153,6 +153,25 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
                 };
             });
             applyGenDownloadProbeSnapshot(cacheEntry, partial);
+            const probeLog = {
+                diagnosticId, formatId: cacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
+                elapsedMs: Number(progress.result?.elapsedMs || 0),
+                queueWaitMs: Number(progress.result?.queueWaitMs || 0)
+            };
+            if (progress.result?.ok) {
+                console.info('[gendownload remote probe success]', JSON.stringify({
+                    ...probeLog, actualWidth: progress.result.video.width,
+                    actualHeight: progress.result.video.height,
+                    probeBytes: progress.result.probeBytes || 0,
+                    stageTimings: progress.result.stageTimings || []
+                }));
+            } else {
+                console.warn('[gendownload remote probe failed]', JSON.stringify({
+                    ...probeLog, reason: progress.result?.reason || 'probe_failed',
+                    errorCode: progress.result?.errorCode || null,
+                    error: progress.result?.errorMessage || null
+                }));
+            }
             job.completed = progress.completed;
             job.updatedAt = Date.now();
         }
@@ -163,6 +182,11 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
             ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
         job.updatedAt = Date.now();
+        console.info('[gendownload remote probe summary]', JSON.stringify({
+            diagnosticId, probed: probed.filter(format => format.metadataVerified).length,
+            failed: probed.filter(format => !format.metadataVerified).length,
+            elapsedMs: job.updatedAt - job.createdAt, formats: probed.length
+        }));
     }).catch(error => {
         if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         job.status = controller.signal.aborted ? 'cancelled' : 'failed';
