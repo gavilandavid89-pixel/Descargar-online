@@ -154,7 +154,7 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
         'el análisis no debe consumir enlaces firmados mediante HEAD o Range');
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range sobre enlaces firmados durante el análisis/);
     assert.match(source, /deferCache: true/);
-    assert.match(source, /Solo el ganador publica datos;/);
+    assert.match(source, /GenDownload es suficiente para publicar sus opciones/);
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
