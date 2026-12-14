@@ -711,6 +711,8 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(probe.includes('metadataVerified: true'));
     assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
+    assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
+    assert.ok(server.includes('analysisController.signal, diagnosticId'));
     assert.ok(ui.includes("f.qualityUnverified === true ? '' : globalThis.getVideoResolutionLabel(f)"));
     assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
@@ -724,6 +726,8 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(server.includes('bodyTransferMs: firstByteAt ? Date.now() - firstByteAt : null'));
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
+    assert.ok(e2e.includes('qualityUnverified===true'));
+    assert.ok(e2e.includes('VIDEO_ONLY_FORMATS_SUPPORTED'));
 });
 
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
