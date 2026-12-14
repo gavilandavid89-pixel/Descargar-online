@@ -22,6 +22,28 @@ function safeProbeError(error) {
         .slice(0, 320);
 }
 
+async function acquireRemoteProbeSlot(signal, timeoutMs) {
+    const controller = new AbortController();
+    let budgetExpired = false;
+    const abortFromCaller = () => controller.abort(signal?.reason);
+    if (signal?.aborted) controller.abort(signal.reason);
+    else signal?.addEventListener('abort', abortFromCaller, { once: true });
+    const timer = setTimeout(() => {
+        budgetExpired = true;
+        controller.abort(new Error('FFprobe admission budget expired.'));
+    }, Math.max(1, timeoutMs));
+    try {
+        return await remoteProbeSemaphore.acquire(controller.signal);
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        if (budgetExpired) return null;
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abortFromCaller);
+    }
+}
+
 async function probeGenDownloadFormats(formats, options = {}) {
     const input = Array.isArray(formats) ? formats : [];
     const concurrency = Math.max(1, Math.min(4, Number(options.concurrency) || DEFAULT_CONCURRENCY));
@@ -42,8 +64,17 @@ async function probeGenDownloadFormats(formats, options = {}) {
             let slot;
             const queueStartedAt = Date.now();
             try {
-                slot = await remoteProbeSemaphore.acquire(options.signal);
+                const admissionBudgetMs = budgetMs - (Date.now() - startedAt);
+                if (admissionBudgetMs < 1000) {
+                    results.set(url, { ok: false, reason: 'budget_exhausted' });
+                    continue;
+                }
+                slot = await acquireRemoteProbeSlot(options.signal, admissionBudgetMs);
                 const queueWaitMs = Date.now() - queueStartedAt;
+                if (!slot) {
+                    results.set(url, { ok: false, reason: 'budget_exhausted', queueWaitMs });
+                    continue;
+                }
                 const remainingMs = budgetMs - (Date.now() - startedAt);
                 if (remainingMs < 1000) {
                     results.set(url, { ok: false, reason: 'budget_exhausted', queueWaitMs });
