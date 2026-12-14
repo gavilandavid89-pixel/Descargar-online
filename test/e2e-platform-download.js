@@ -201,6 +201,21 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   if(info.analysisId){
+   const analysisStarted=Date.now();let analysisState=null;
+   while(Date.now()-analysisStarted<12000){
+    const stateResponse=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(info.analysisId),{
+     cache:'no-store',signal:AbortSignal.timeout(10000)
+    });
+    if(!stateResponse.ok)throw new Error('No se pudo consultar el análisis FFprobe antes de la descarga: HTTP '+stateResponse.status);
+    analysisState=await stateResponse.json();
+    if(analysisState.status!=='running'||Number(analysisState.completed||0)>0)break;
+    await new Promise(resolve=>setTimeout(resolve,500));
+   }
+   p.analysisWarmup={
+    status:analysisState?.status||'unknown',
+    completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),
+    revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted
+   };
    const cancelResult=await post('/api/formats/analysis/'+encodeURIComponent(info.analysisId)+'/cancel',{url:rawUrl},10000);
    p.analysisCancellation={httpStatus:cancelResult.response.status,cancelled:cancelResult.data.cancelled===true,status:cancelResult.data.status||null};
    if(!cancelResult.response.ok)throw new Error('No se pudo cancelar el análisis FFprobe antes de la descarga');
