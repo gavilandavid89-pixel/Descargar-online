@@ -84,7 +84,8 @@ jobs:
         inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
       github.event_name == 'pull_request' ||
       github.ref == 'refs/heads/main' ||
-      github.ref == 'refs/heads/diagnostics/provider-e2e'
+      github.ref == 'refs/heads/diagnostics/provider-e2e' ||
+      github.ref == 'refs/heads/experiment/gendownload-normalization'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
