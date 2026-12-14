@@ -345,8 +345,10 @@ async function probeGenDownloadStream(value, options = {}) {
 
     let result;
     let probeError = null;
+    let probeErrorCode = null;
     try {
         const address = proxy.address();
+        markStage('ffprobe_started');
         result = await runFfprobe('http://127.0.0.1:' + address.port + proxyPath, {
             timeoutMs,
             ffprobeBinary: options.ffprobeBinary,
@@ -355,8 +357,11 @@ async function probeGenDownloadStream(value, options = {}) {
             readTimeoutUs: options.readTimeoutUs,
             signal: controller.signal
         });
+        markStage('ffprobe_completed');
     } catch (error) {
         probeError = error.message;
+        probeErrorCode = error.code || null;
+        markStage('ffprobe_failed');
     } finally {
         controller.abort();
         await new Promise(resolve => {
@@ -373,7 +378,21 @@ async function probeGenDownloadStream(value, options = {}) {
             ', proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
             ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') +
             ', stages=' + stageSummary + ']');
-        if (proxyErrorCode) failure.code = proxyErrorCode;
+        failure.code = proxyErrorCode || probeErrorCode || 'REMOTE_PROBE_FAILED';
+        failure.phase = proxyErrorCode === 'UPSTREAM_HEADERS_TIMEOUT'
+            ? 'upstream_headers'
+            : (proxyErrorCode ? 'upstream' : (probeErrorCode || probeError ? 'ffprobe' : 'unknown'));
+        failure.stageTimings = stageTimings;
+        failure.stages = stages;
+        failure.upstreamBytes = upstreamBytes;
+        failure.upstreamStatus = upstreamStatus;
+        failure.finalHost = finalHost;
+        failure.rangeHeader = rangeHeader;
+        failure.requestCount = requestCount;
+        failure.proxyErrorCode = proxyErrorCode;
+        failure.probeErrorCode = probeErrorCode;
+        failure.proxyError = String(proxyError || '').replace(/https?:\/\/\S+/gi, '[stream-url]').slice(0, 240);
+        failure.elapsedMs = Date.now() - startedAt;
         throw failure;
     }
 
