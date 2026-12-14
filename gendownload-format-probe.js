@@ -1,15 +1,25 @@
 'use strict';
 
 const { probeGenDownloadStream } = require('./gendownload-remote-probe');
+const { createSemaphore } = require('./yt-dlp-semaphore');
 
-const DEFAULT_CONCURRENCY = 2;
-const DEFAULT_BUDGET_MS = 60000;
+const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_BUDGET_MS = 30000;
+// Shared by every request in this Node process, not one semaphore per URL analysis.
+const remoteProbeSemaphore = createSemaphore(4);
 
 function validDimensions(video) {
     const width = Number(video?.width);
     const height = Number(video?.height);
     return Number.isInteger(width) && width > 0 && width <= 7680 &&
         Number.isInteger(height) && height > 0 && height <= 4320;
+}
+
+function safeProbeError(error) {
+    return String(error?.message || error || 'probe_failed')
+        .replace(/https?:\/\/\S+/gi, '[stream-url]')
+        .replace(/[\r\n]+/g, ' ')
+        .slice(0, 320);
 }
 
 async function probeGenDownloadFormats(formats, options = {}) {
@@ -27,16 +37,23 @@ async function probeGenDownloadFormats(formats, options = {}) {
             const index = cursor++;
             if (index >= unique.length) return;
             const url = unique[index];
-            const remainingMs = budgetMs - (Date.now() - startedAt);
-            if (remainingMs < 1000 || options.signal?.aborted) {
-                results.set(url, { ok: false, reason: options.signal?.aborted ? 'cancelled' : 'budget_exhausted' });
-                continue;
-            }
-            const probeStartedAt = Date.now();
+            if (options.signal?.aborted) throw options.signal.reason || new Error('La inspección fue cancelada.');
+
+            let slot;
+            const queueStartedAt = Date.now();
             try {
+                slot = await remoteProbeSemaphore.acquire(options.signal);
+                const queueWaitMs = Date.now() - queueStartedAt;
+                const remainingMs = budgetMs - (Date.now() - startedAt);
+                if (remainingMs < 1000) {
+                    results.set(url, { ok: false, reason: 'budget_exhausted', queueWaitMs });
+                    continue;
+                }
+
+                const probeStartedAt = Date.now();
                 const metadata = await probe(url, {
                     timeoutMs: Math.min(30000, remainingMs),
-                    upstreamTimeoutMs: Math.min(27000, remainingMs - 1000),
+                    upstreamTimeoutMs: Math.min(27000, Math.max(1000, remainingMs - 1000)),
                     signal: options.signal
                 });
                 if (!validDimensions(metadata?.video)) throw new Error('FFprobe no devolvió dimensiones válidas.');
@@ -44,16 +61,24 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     ok: true,
                     video: metadata.video,
                     audio: metadata.audio || null,
-                    elapsedMs: Date.now() - probeStartedAt
+                    elapsedMs: Date.now() - probeStartedAt,
+                    queueWaitMs,
+                    probeBytes: Number(metadata.probeBytes || 0),
+                    requestCount: Number(metadata.requestCount || 0),
+                    stageTimings: Array.isArray(metadata.stageTimings) ? metadata.stageTimings : []
                 });
             } catch (error) {
                 if (options.signal?.aborted) throw error;
                 results.set(url, {
                     ok: false,
                     reason: 'probe_failed',
-                    elapsedMs: Date.now() - probeStartedAt,
-                    errorCode: String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80)
+                    elapsedMs: Date.now() - queueStartedAt,
+                    queueWaitMs: Date.now() - queueStartedAt,
+                    errorCode: String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80),
+                    errorMessage: safeProbeError(error)
                 });
+            } finally {
+                slot?.release();
             }
         }
     }
@@ -72,7 +97,11 @@ async function probeGenDownloadFormats(formats, options = {}) {
                 qualityUnverified: false,
                 metadataVerified: true,
                 probeAudioAvailable: Boolean(result.audio),
-                probeElapsedMs: result.elapsedMs
+                probeElapsedMs: result.elapsedMs,
+                probeQueueWaitMs: result.queueWaitMs,
+                probeBytes: result.probeBytes,
+                probeRequestCount: result.requestCount,
+                probeStageTimings: result.stageTimings
             };
         }
         return {
@@ -85,7 +114,10 @@ async function probeGenDownloadFormats(formats, options = {}) {
             detectedHeight: null,
             qualityUnverified: true,
             metadataVerified: false,
-            probeFailure: result?.reason || 'probe_not_run'
+            probeFailure: result?.reason || 'probe_not_run',
+            probeError: result?.errorMessage || null,
+            probeElapsedMs: Number(result?.elapsedMs || 0),
+            probeQueueWaitMs: Number(result?.queueWaitMs || 0)
         };
     });
 }
