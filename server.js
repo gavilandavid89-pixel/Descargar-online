@@ -127,21 +127,42 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     if (existing && existing.url === url && existing.status === 'running') return existing;
     const now = Date.now();
     const controller = new AbortController();
+    // Cada diagnóstico trabaja sobre su propia instantánea. Dos solicitudes del
+    // mismo enlace nunca comparten objetos mutables ni resultados FFprobe.
+    const analysisCacheEntry = {
+        ...cacheEntry,
+        time: now,
+        data: {
+            ...cacheEntry.data,
+            formats: cacheEntry.data.formats.map(format => ({
+                ...format, width: 0, height: 0, detectedWidth: null, detectedHeight: null,
+                qualityUnverified: true, metadataVerified: false, metadataVerificationPending: true
+            })),
+            audioFormats: (cacheEntry.data.audioFormats || []).map(format => ({ ...format }))
+        },
+        providerFormats: cacheEntry.providerFormats.map(format => ({
+            ...format,
+            width: 0, height: 0, detectedWidth: null, detectedHeight: null,
+            qualityUnverified: true, metadataVerified: false
+        })),
+        providerAudioFormats: (cacheEntry.providerAudioFormats || []).map(format => ({ ...format }))
+    };
+    if (infoCache.get(url) === cacheEntry) infoCache.set(url, analysisCacheEntry);
     const job = {
-        diagnosticId, url, cacheEntry, controller, status: 'running',
+        diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
         createdAt: now, updatedAt: now, completed: 0,
-        total: new Set(cacheEntry.providerFormats.map(format => format.url)).size,
+        total: new Set(analysisCacheEntry.providerFormats.map(format => format.url)).size,
         publicTokens: new Map(), timer: null
     };
     job.timer = setTimeout(() => controller.abort(new Error('El análisis FFprobe alcanzó el límite general de 120 segundos.')), GENDOWNLOAD_ANALYSIS_BUDGET_MS);
     job.timer.unref?.();
     genDownloadAnalysisJobs.set(diagnosticId, job);
     pruneGenDownloadAnalysisJobs();
-    probeGenDownloadFormats(cacheEntry.providerFormats.map(format => ({ ...format })), {
+    probeGenDownloadFormats(analysisCacheEntry.providerFormats.map(format => ({ ...format })), {
         concurrency: 4, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
         onProgress: progress => {
             if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
-            const partial = cacheEntry.providerFormats.map(format => {
+            const partial = analysisCacheEntry.providerFormats.map(format => {
                 if (format.url !== progress.url) return format;
                 if (!progress.result?.ok) return { ...format, width: 0, height: 0, qualityUnverified: true, metadataVerified: false };
                 const video = progress.result.video;
@@ -152,7 +173,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
                     probeAudioAvailable: Boolean(progress.result.audio)
                 };
             });
-            applyGenDownloadProbeSnapshot(cacheEntry, partial);
+            applyGenDownloadProbeSnapshot(analysisCacheEntry, partial);
             const probeLog = {
                 diagnosticId, formatId: cacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
                 elapsedMs: Number(progress.result?.elapsedMs || 0),
@@ -177,7 +198,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         }
     }).then(probed => {
         if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
-        applyGenDownloadProbeSnapshot(cacheEntry, probed);
+        applyGenDownloadProbeSnapshot(analysisCacheEntry, probed);
         job.completed = job.total;
         job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
             ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
@@ -219,7 +240,7 @@ function pruneGenDownloadAnalysisJobs() {
 
 function getGenDownloadAnalysisPayload(job) {
     const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens));
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry));
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
@@ -2095,7 +2116,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
         res.json({
             ...publicData, diagnosticId,
@@ -2818,7 +2839,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2858,7 +2879,7 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null) {
         tokenMap?.set(internalId, publicToken);
     }
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL
+        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + INFO_CACHE_TTL
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
@@ -2949,7 +2970,7 @@ app.post('/api/formats', async (req, res) => {
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens)),
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
         };
@@ -3828,12 +3849,14 @@ app.post('/api/download-best', async (req, res) => {
     const height = Number(req.body?.height);
     const requestedPublicFormatId = String(req.body?.formatId || '');
     let requestedFormatId = '';
+    let requestedCacheEntry = null;
     if (requestedPublicFormatId) {
         const tokenEntry = publicFormatTokens.get(requestedPublicFormatId);
         if (!tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
             return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
         }
         requestedFormatId = tokenEntry.formatId;
+        requestedCacheEntry = tokenEntry.cacheEntry || null;
     }
 
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
@@ -3889,7 +3912,7 @@ app.post('/api/download-best', async (req, res) => {
         // No devolvemos datos privados del extractor al cliente.
         // Solo usamos la información pública ya filtrada para obtener título.
         // Volver a consultar los formatos para no descargar con un formatId obsoleto.
-        const info = await getInfo(url, platform, false, downloadAbortController.signal);
+        const info = requestedCacheEntry?.data || await getInfo(url, platform, false, downloadAbortController.signal);
         // La calidad elegida es una identidad de formato, no solo una etiqueta
         // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
