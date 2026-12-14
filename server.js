@@ -3224,10 +3224,15 @@ app.post('/api/formats', async (req, res) => {
                         diagnosticId, message: String(error?.message || error).slice(0, 400)
                     }));
                 });
-                metadataVerificationPending = Boolean(extractionCache.remoteProbePromise);
-                metadataVerificationSlots = Number(extractionCache.remoteProbeStats?.pending || 0);
+                metadataVerificationPending = Boolean(extractionCache.remoteProbePromise) &&
+                    !Boolean(extractionCache.remoteProbeCompletedAt);
+                metadataVerificationSlots = metadataVerificationPending
+                    ? Number(extractionCache.remoteProbeStats?.pending || 0)
+                    : 0;
                 metadataVerificationFailed = Boolean(extractionCache.remoteProbeCompletedAt &&
                     Number(extractionCache.remoteProbeStats?.failed || 0) > 0);
+            } else {
+                metadataVerificationFailed = true;
             }
         }
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
