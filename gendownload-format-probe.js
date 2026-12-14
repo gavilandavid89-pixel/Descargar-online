@@ -51,6 +51,9 @@ async function probeGenDownloadFormats(formats, options = {}) {
     const probe = options.probe || probeGenDownloadStream;
     const unique = [...new Map(input.filter(item => item && item.url).map(item => [item.url, item.url])).values()];
     const results = new Map();
+    // A no-headers timeout is a host-level failure, not seven independent
+    // format failures. Stop scheduling more signed URLs for that same host.
+    const unresponsiveHosts = new Set();
     let cursor = 0;
     const startedAt = Date.now();
 
@@ -60,6 +63,12 @@ async function probeGenDownloadFormats(formats, options = {}) {
             if (index >= unique.length) return;
             const url = unique[index];
             if (options.signal?.aborted) throw options.signal.reason || new Error('La inspección fue cancelada.');
+            let hostname = '';
+            try { hostname = new URL(url).hostname.toLowerCase(); } catch {}
+            if (hostname && unresponsiveHosts.has(hostname)) {
+                results.set(url, { ok: false, reason: 'host_unresponsive' });
+                continue;
+            }
 
             let slot;
             const queueStartedAt = Date.now();
@@ -100,6 +109,7 @@ async function probeGenDownloadFormats(formats, options = {}) {
                 });
             } catch (error) {
                 if (options.signal?.aborted) throw error;
+                if (error?.code === 'UPSTREAM_HEADERS_TIMEOUT' && hostname) unresponsiveHosts.add(hostname);
                 results.set(url, {
                     ok: false,
                     reason: 'probe_failed',
