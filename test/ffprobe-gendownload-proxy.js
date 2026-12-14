@@ -183,6 +183,9 @@ async function main() {
   let probeBytes = 0;
   let probeStatus = null;
   let probeHost = null;
+  let probeRangeHeader = null;
+  let probeContentRange = null;
+  let probeAcceptRanges = null;
   let proxyError = null;
 
   const proxy = http.createServer(async (req, res) => {
@@ -191,6 +194,7 @@ async function main() {
       return;
     }
     try {
+      probeRangeHeader = req.headers.range || null;
       const headers = {
         'User-Agent': 'Lavf/62.3.100',
         Accept: '*/*',
@@ -203,6 +207,8 @@ async function main() {
       );
       probeStatus = response.statusCode;
       probeHost = finalHost;
+      probeContentRange = response.headers['content-range'] || null;
+      probeAcceptRanges = response.headers['accept-ranges'] || null;
       res.statusCode = response.statusCode || 502;
       for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
         if (response.headers[name] !== undefined) res.setHeader(name, response.headers[name]);
@@ -310,8 +316,11 @@ async function main() {
     probeBytes,
     probeHttpStatus: probeStatus,
     probeRedirectFinalHost: probeHost,
-    probeRangeRequested: true,
-    probeRangeSupportedByOrigin: probeStatus === 206,
+    probeRangeHeader,
+    probeRangeRequested: Boolean(probeRangeHeader),
+    probeContentRange,
+    probeAcceptRanges,
+    probeRangeSupportedByOrigin: probeStatus === 206 && Boolean(probeContentRange),
     sameUrlDownloadHttpStatus: downloadStatus,
     sameUrlDownloadRedirectFinalHost: downloadHost,
     sameUrlDownloadBytes: downloadBytes,
