@@ -177,6 +177,7 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.match(source, /infoCache\.get\(url\) === cacheEntry\) cacheInfoEntry\(url, analysisCacheEntry\)/);
     assert.match(source, /requestedCacheEntry = tokenEntry\.cacheEntry \|\| null/);
     assert.match(source, /requestedCacheEntry\?\.data \|\| await getInfo/);
+    assert.match(source, /const cachedExtraction = requestedCacheEntry \|\| infoCacheEntryByData\.get\(info\) \|\| infoCache\.get\(url\)/);
     assert.match(source, /expiresAt: now \+ \(tokenCacheEntry \? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL\)/);
     assert.match(source, /controller\.signal\.aborted \|\| genDownloadAnalysisJobs\.get\(diagnosticId\) !== job/);
 });
