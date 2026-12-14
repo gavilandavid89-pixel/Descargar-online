@@ -986,7 +986,7 @@
                     row.append(left, actionSkeleton);
                     formatsList.appendChild(row);
                 }
-            } else if (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0) {
+            } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
                 const note = document.createElement('p');
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
@@ -1082,7 +1082,7 @@
 
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
-            if (!data.metadataVerificationPending && (!Array.isArray(data.formats) || data.formats.length === 0)) {
+            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && (!Array.isArray(data.formats) || data.formats.length === 0)) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
