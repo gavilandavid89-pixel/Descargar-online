@@ -45,16 +45,21 @@ test('los respaldos externos solo están permitidos en plataformas declaradas', 
     assert.equal(canUseFallback('unknown', 'cobalt'), false);
 });
 
-test('server.js conserva la API de YouTube como fuente de metadatos y no como fuente de formatos', () => {
+test('YouTube muestra metadatos oficiales sin bloquear la extracción posterior de formatos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const apiRouteStart = source.indexOf("app.post('/api/info'");
+    const apiRouteCall = source.indexOf('const apiInfo = await getYouTubeApiInfo(url)', apiRouteStart);
     const getInfoStart = source.indexOf('async function getInfo(');
-    assert.notEqual(getInfoStart, -1);
-    const apiCall = source.indexOf('youtubeApiInfo = await getYouTubeApiInfo(url)', getInfoStart);
     const extractorCall = source.indexOf('runYtDlp(extractArgs', getInfoStart);
-    assert.ok(apiCall > getInfoStart, 'la API debe consultarse dentro de getInfo');
-    assert.ok(extractorCall > apiCall, 'la extracción de formatos debe ejecutarse después de la API');
-    assert.match(source, /formats:\s*\[\]/);
-    assert.match(source, /infoOnly:\s*true/);
+    const apiFallbackCall = source.indexOf('youtubeApiInfo || await getYouTubeApiInfo(url)', getInfoStart);
+    assert.ok(apiRouteCall > apiRouteStart, 'la ficha inicial puede usar la API oficial de metadatos');
+    assert.ok(getInfoStart > apiRouteCall);
+    assert.ok(extractorCall > getInfoStart, 'la extracción de formatos arranca dentro de getInfo');
+    assert.ok(apiFallbackCall > extractorCall, 'la API oficial solo se espera después de fallar la extracción');
+    assert.doesNotMatch(source.slice(getInfoStart, extractorCall), /await getYouTubeApiInfo\\(url\\)/,
+        'la API no debe añadir una espera antes de la carrera de proveedores');
+    assert.match(source, /formats:\\s*\\[\\]/);
+    assert.match(source, /infoOnly:\\s*true/);
 });
 
 test('la prueba de capacidad de Render aísla tres descargas simultáneas de 1080p', () => {
