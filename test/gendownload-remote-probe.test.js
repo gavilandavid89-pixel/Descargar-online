@@ -96,5 +96,7 @@ test('remote FFprobe failure preserves phase and stage diagnostics without strea
     assert.match(source, /failure\.stageTimings = stageTimings/);
     assert.match(source, /failure\.upstreamBytes = upstreamBytes/);
     assert.match(source, /failure\.proxyErrorCode = proxyErrorCode/);
+    assert.match(source, /UPSTREAM_SOCKET_TIMEOUT/);
+    assert.match(source, /!stages\.includes\('upstream_first_byte'\)/);
     assert.match(source, /failure\.proxyError = String\(proxyError \|\| ''\)\.replace/);
 });
