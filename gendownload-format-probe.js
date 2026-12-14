@@ -164,8 +164,8 @@ async function probeGenDownloadFormats(formats, options = {}) {
         }
         return {
             ...format,
-            providerReportedWidth: Number(format?.width || 0) || null,
-            providerReportedHeight: Number(format?.height || 0) || null,
+            providerReportedWidth: Number(format?.providerReportedWidth || format?.width || 0) || null,
+            providerReportedHeight: Number(format?.providerReportedHeight || format?.height || 0) || null,
             width: 0,
             height: 0,
             detectedWidth: null,
