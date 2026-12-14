@@ -9,23 +9,19 @@ const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
 
 const TEST_URL = process.env.TEST_YOUTUBE_URL ||
   'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB';
-const MAX_TOTAL_BYTES = 8 * 1024 * 1024;
-const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
+const MAX_STREAM_BYTES = 512 * 1024 * 1024;
+const MAX_PROBE_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
 const MAX_PROBE_MS = 60000;
 
 function isPublicIpv4(address) {
   if (net.isIP(address) !== 4) return false;
-  const p = address.split('.').map(Number);
-  const [a, b, c] = p;
+  const [a, b, c] = address.split('.').map(Number);
   if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
   if (a === 100 && b >= 64 && b <= 127) return false;
   if (a === 169 && b === 254) return false;
   if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && (b === 0 || b === 168 || (b === 0 && c === 0) ||
-      (b === 0 && c === 2) || (b === 88 && c === 99) ||
-      (b === 0 && c === 0) || (b === 0 && c === 2) ||
-      (b === 0 && c === 9) || (b === 0 && c === 10))) return false;
+  if (a === 192 && (b === 0 || b === 168)) return false;
   if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
   if (a === 203 && b === 0 && c === 113) return false;
   return true;
@@ -154,6 +150,16 @@ async function runFfprobe(inputUrl) {
   });
 }
 
+function copyMediaHeaders(upstream, downstream) {
+  for (const name of [
+    'content-type', 'content-length', 'content-range', 'accept-ranges',
+    'etag', 'last-modified', 'content-disposition'
+  ]) {
+    const value = upstream.headers[name];
+    if (value !== undefined) downstream.setHeader(name, value);
+  }
+}
+
 async function main() {
   const extract = await fetch('https://gendownload.com/api/extract', {
     method: 'POST',
@@ -176,74 +182,107 @@ async function main() {
   const selected = choices.find(item => item.height >= 720) || choices[0];
   if (!selected) throw new Error('No allowlisted GenDownload video stream');
 
-  let totalBytes = 0;
-  let requestCount = 0;
-  let rangeRequestCount = 0;
-  let statuses = [];
-  let finalHosts = [];
-  let serverErrors = [];
-  let requestStages = [];
   const abortController = new AbortController();
+  let upstreamPromise = null;
+  let upstreamResponse = null;
+  let upstreamStatus = null;
+  let finalHost = null;
+  let upstreamEnded = false;
+  let upstreamError = null;
+  let activeClient = null;
+  let cache = [];
+  let cacheBytes = 0;
+  let upstreamBytes = 0;
+  let downstreamRequests = 0;
+  let rangeRequests = 0;
+  const requestStages = [];
 
   const proxy = http.createServer(async (req, res) => {
-    if (req.url !== '/stream' || req.method !== 'GET' && req.method !== 'HEAD') {
+    if (req.url !== '/stream' || req.method !== 'GET') {
       res.writeHead(404).end();
       return;
     }
-    requestCount++;
-    const range = req.headers.range;
-    if (range) rangeRequestCount++;
-    const headers = {
-      'User-Agent': 'Lavf/62.3.100',
-      'Icy-MetaData': '1',
-      Accept: '*/*',
-      'Accept-Encoding': 'identity'
-    };
-    if (range) headers.Range = range;
+    downstreamRequests++;
+    if (req.headers.range) rangeRequests++;
+
     try {
-      const { response, finalHost } = await openValidatedUpstream(
-        selected.item.url, headers, abortController.signal, requestStages
-      );
-      statuses.push(response.statusCode);
-      finalHosts.push(finalHost);
-      for (const name of [
-        'content-type', 'content-length', 'content-range', 'accept-ranges',
-        'etag', 'last-modified', 'content-disposition'
-      ]) {
-        const value = response.headers[name];
-        if (value !== undefined) res.setHeader(name, value);
+      if (!upstreamPromise) {
+        // One upstream GET only. FFprobe reads the prefix; the same live
+        // response is paused, cached, then continued for the actual download.
+        upstreamPromise = openValidatedUpstream(selected.item.url, {
+          'User-Agent': 'Lavf/62.3.100',
+          Accept: '*/*',
+          'Accept-Encoding': 'identity',
+          Range: 'bytes=0-',
+          'Icy-MetaData': '1'
+        }, abortController.signal, requestStages).then(({ response, finalHost: host }) => {
+          upstreamResponse = response;
+          upstreamStatus = response.statusCode;
+          finalHost = host;
+
+          response.on('data', chunk => {
+            upstreamBytes += chunk.length;
+            cacheBytes += chunk.length;
+            if (upstreamBytes > MAX_STREAM_BYTES) {
+              upstreamError = 'upstream_stream_limit';
+              response.destroy(new Error('Upstream stream byte limit exceeded'));
+              activeClient?.destroy();
+              return;
+            }
+            cache.push(Buffer.from(chunk));
+            if (activeClient && !activeClient.destroyed) {
+              if (!activeClient.write(chunk)) response.pause();
+            } else {
+              response.pause();
+            }
+          });
+          response.once('end', () => {
+            upstreamEnded = true;
+            if (activeClient && !activeClient.writableEnded) activeClient.end();
+          });
+          response.once('error', error => {
+            upstreamError = error.message;
+            if (activeClient && !activeClient.destroyed) activeClient.destroy(error);
+          });
+          return response;
+        });
       }
-      res.statusCode = response.statusCode || 502;
-      if (req.method === 'HEAD') {
-        response.resume();
+
+      await upstreamPromise;
+      if (upstreamError) throw new Error('Upstream stream failed: ' + upstreamError);
+
+      res.statusCode = upstreamStatus || 502;
+      copyMediaHeaders(upstreamResponse, res);
+
+      // Replay all bytes already consumed by FFprobe, then continue the same
+      // upstream response. This avoids a second request to a possibly
+      // single-use signed URL.
+      for (const chunk of cache) {
+        if (!res.write(chunk)) {
+          await new Promise(resolve => res.once('drain', resolve));
+        }
+      }
+
+      if (upstreamEnded) {
         res.end();
         return;
       }
-      let requestBytes = 0;
-      response.on('data', chunk => {
-        requestBytes += chunk.length;
-        totalBytes += chunk.length;
-        if (requestBytes > MAX_REQUEST_BYTES || totalBytes > MAX_TOTAL_BYTES) {
-          serverErrors.push('byte_limit');
-          response.destroy(new Error('Probe byte budget exceeded'));
-          res.destroy();
-        }
-      });
-      response.once('error', error => {
-        serverErrors.push(error.message);
-        if (!res.headersSent) res.writeHead(502);
-        res.destroy();
-      });
+
+      activeClient = res;
       res.once('close', () => {
-        if (!res.writableEnded && !response.destroyed) {
-          response.destroy(new Error('FFprobe closed its local stream after probing'));
+        if (activeClient === res && !res.writableEnded) {
+          activeClient = null;
+          upstreamResponse.pause();
         }
       });
-      response.pipe(res);
+      res.once('drain', () => {
+        if (activeClient === res) upstreamResponse.resume();
+      });
+      upstreamResponse.resume();
     } catch (error) {
-      serverErrors.push(error.message);
       if (!res.headersSent) res.writeHead(502);
       res.end('upstream rejected');
+      upstreamError = error.message;
     }
   });
 
@@ -252,50 +291,85 @@ async function main() {
     proxy.listen(0, '127.0.0.1', resolve);
   });
   const address = proxy.address();
+  const localUrl = 'http://127.0.0.1:' + address.port + '/stream';
   const started = Date.now();
-  let result;
+  let probeResult = null;
   let probeError = null;
-  let reuseStatus = null;
-  let reuseHost = null;
+  let downloadBytes = 0;
+  let downloadStatus = null;
   try {
-    result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream');
-    const reuse = await openValidatedUpstream(
-      selected.item.url,
-      { 'User-Agent': 'MediaGrabPro/1.0 reuse-check', Accept: '*/*', Range: 'bytes=0-0' },
-      abortController.signal,
+    probeResult = await runFfprobe(localUrl);
+    const probeBytes = upstreamBytes;
+    const downloadResponse = await fetch(localUrl, { signal: AbortSignal.timeout(180000) });
+    downloadStatus = downloadResponse.status;
+    if (!downloadResponse.ok || !downloadResponse.body) {
+      throw new Error('Local continuation download HTTP ' + downloadResponse.status);
+    }
+    for await (const chunk of downloadResponse.body) {
+      downloadBytes += chunk.length;
+      if (downloadBytes > MAX_STREAM_BYTES) {
+        throw new Error('Continued download exceeded byte limit');
+      }
+    }
+    const report = {
+      success: Boolean(
+        probeResult.video && probeResult.video.width > 0 && probeResult.video.height > 0 &&
+        probeBytes > 0 && probeBytes <= MAX_PROBE_BYTES &&
+        downloadStatus === 200 && upstreamEnded && upstreamBytes > probeBytes &&
+        downstreamRequests === 2 && rangeRequests === 1
+      ),
+      elapsedMs: Date.now() - started,
+      probeBytes,
+      continuedDownloadBytes: downloadBytes,
+      totalUpstreamBytes: upstreamBytes,
+      upstreamRequests: 1,
+      downstreamRequests,
+      rangeRequests,
+      upstreamHttpStatus: upstreamStatus,
+      rangeSupportedByOrigin: upstreamStatus === 206,
+      sameUpstreamResponseContinuedAfterProbe: upstreamEnded && downloadBytes > 0,
+      redirectFinalHost: finalHost,
+      video: probeResult.video,
+      audio: probeResult.audio,
+      durationSecondsObservedButUntrusted: probeResult.durationSeconds,
+      durationTrust: 'not used; FFprobe only inspected a partial stream prefix',
+      probeByteBudget: MAX_PROBE_BYTES,
+      streamByteLimit: MAX_STREAM_BYTES,
+      upstreamError,
       requestStages
-    );
-    reuseStatus = reuse.response.statusCode;
-    reuseHost = reuse.finalHost;
-    reuse.response.destroy();
+    };
+    console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
+    if (!report.success) throw new Error('Proxy did not preserve the stream for download after FFprobe');
   } catch (error) {
     probeError = error.message;
+    const report = {
+      success: false,
+      probeError,
+      elapsedMs: Date.now() - started,
+      probeBytes: upstreamBytes,
+      continuedDownloadBytes: downloadBytes,
+      totalUpstreamBytes: upstreamBytes,
+      upstreamRequests: upstreamPromise ? 1 : 0,
+      downstreamRequests,
+      rangeRequests,
+      upstreamHttpStatus: upstreamStatus,
+      rangeSupportedByOrigin: upstreamStatus === 206,
+      sameUpstreamResponseContinuedAfterProbe: upstreamEnded && downloadBytes > 0,
+      redirectFinalHost: finalHost,
+      video: probeResult?.video || null,
+      audio: probeResult?.audio || null,
+      durationSecondsObservedButUntrusted: probeResult?.durationSeconds || null,
+      probeByteBudget: MAX_PROBE_BYTES,
+      streamByteLimit: MAX_STREAM_BYTES,
+      upstreamError,
+      requestStages
+    };
+    console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
+    throw error;
   } finally {
     abortController.abort();
     await new Promise(resolve => proxy.close(resolve));
   }
-  const report = {
-    success: Boolean(result?.video && result.video.width > 0 && result.video.height > 0 && reuseStatus >= 200 && reuseStatus < 300),
-    probeError,
-    sameSignedUrlReusableAfterProbe: reuseStatus >= 200 && reuseStatus < 300,
-    reuseHttpStatus: reuseStatus,
-    reuseFinalHost: reuseHost,
-    elapsedMs: Date.now() - started,
-    upstreamBytesRead: totalBytes,
-    upstreamRequests: requestCount,
-    rangeRequests: rangeRequestCount,
-    upstreamHttpStatuses: statuses,
-    redirectFinalHosts: [...new Set(finalHosts)],
-    video: result?.video || null,
-    audio: result?.audio || null,
-    durationSecondsObservedButUntrusted: result?.durationSeconds || null,
-    durationTrust: 'not-used; FFprobe only inspected a partial stream prefix',
-    budgetBytes: MAX_TOTAL_BYTES,
-    serverErrors,
-    requestStages
-  };
-  console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
-  if (!report.success) throw new Error('Proxy FFprobe failed to discover video dimensions');
 }
 
 main().catch(error => {
