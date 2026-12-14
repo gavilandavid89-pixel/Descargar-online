@@ -117,6 +117,12 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   if(!p.formats.items.length)throw new Error('/api/formats no devolvió formatos de vídeo; pistas de audio independientes: '+audioFormats.length);
+  if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
+   const verified=p.formats.items.filter(format=>format.metadataVerified&&format.metadataSource==='ffprobe-remote'&&format.actualWidth>0&&format.actualHeight>0);
+   if(!p.remoteProbe||p.remoteProbe.probed<1||verified.length<1)throw new Error('/api/formats no publicó metadatos FFprobe remotos verificables para GenDownload');
+   if(verified.some(format=>format.metadataProbeBytes<=0||format.metadataProbeBytes>2*1024*1024))throw new Error('/api/formats publicó un sondeo remoto fuera del límite de bytes');
+   console.log('FORMAT_ANALYSIS_FFPROBE_OK '+JSON.stringify({formats:verified.length,probeBytes:verified.map(format=>format.metadataProbeBytes)}));
+  }
   if(p.formats.items.some(format=>format.hasAudio===false&&!format.canCombineAudio))throw new Error('/api/formats anunció una pista explícitamente sin audio y sin combinación confirmada');
   const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];
   const leakedRateFields=info.formats.some(format=>internalRateFields.some(key=>Object.prototype.hasOwnProperty.call(format,key)));
