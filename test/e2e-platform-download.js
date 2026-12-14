@@ -108,6 +108,52 @@ async function post(path,payload,timeout){
  const start=Date.now();const response=await fetch(BASE_URL+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)});
  const elapsedMs=Date.now()-start;const data=await response.json().catch(()=>({}));return {response,data,elapsedMs};
 }
+async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
+ const started=Date.now();
+ try{
+  const extraction=await post('/api/formats',{url:rawUrl},150000);
+  reportPlatform.remoteAnalysis={initialFormatsMs:extraction.elapsedMs,httpStatus:extraction.response.status};
+  if(!extraction.response.ok||!extraction.data.analysisId){
+   reportPlatform.remoteAnalysis.status='not_started';
+   reportPlatform.remoteAnalysis.error=extraction.data.error||null;
+   return;
+  }
+  const id=String(extraction.data.analysisId);
+  let latest=null;
+  while(Date.now()-started<130000){
+   const response=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(id),{
+    cache:'no-store',signal:AbortSignal.timeout(10000)
+   });
+   if(!response.ok){reportPlatform.remoteAnalysis.status='status_unavailable';break;}
+   latest=await response.json();
+   if(latest.status!=='running')break;
+   await new Promise(resolve=>setTimeout(resolve,1200));
+  }
+  const events=eventsFor(logs(),id,'youtube');
+  reportPlatform.remoteAnalysis={
+   ...reportPlatform.remoteAnalysis,
+   diagnosticId:id,status:latest?.status||reportPlatform.remoteAnalysis.status||'client_timeout',
+   completed:Number(latest?.completed||0),total:Number(latest?.total||0),
+   verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
+   elapsedMs:Date.now()-started,
+   failures:events.filter(event=>event.marker.includes('[gendownload remote probe failed]')).map(event=>({
+    formatId:event.formatId||null,phase:event.phase||null,stages:event.stages||[],
+    stageTimings:event.stageTimings||[],upstreamBytes:Number(event.upstreamBytes||0),
+    upstreamStatus:event.upstreamStatus||null,finalHost:event.finalHost||null,
+    requestCount:Number(event.requestCount||0),proxyErrorCode:event.proxyErrorCode||null,
+    probeErrorCode:event.probeErrorCode||null,error:event.error||null
+   })),
+   successes:events.filter(event=>event.marker.includes('[gendownload remote probe success]')).map(event=>({
+    formatId:event.formatId||null,actualWidth:Number(event.actualWidth||0),
+    actualHeight:Number(event.actualHeight||0),elapsedMs:Number(event.elapsedMs||0),
+    stageTimings:event.stageTimings||[]
+   }))
+  };
+ }catch(error){
+  reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
+ }
+}
+
 async function testPlatform(platform,rawUrl,hosts){
  const started=Date.now();
  const logStartIndex=logs().length;const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
@@ -242,6 +288,9 @@ async function testPlatform(platform,rawUrl,hosts){
   } else {
    p.audio.status='not_available';
    console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
+  }
+  if(platform==='youtube'&&(p.primary.provider==='gendownload'||p.policy?.primary==='gendownload')) {
+   await inspectGenDownloadBackgroundAnalysis(rawUrl,p);
   }
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
   console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' ms='+p.download.elapsedMs+' bytes='+bytes);
