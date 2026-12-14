@@ -161,7 +161,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         total: new Set(analysisCacheEntry.providerFormats.map(format => format.url)).size,
         publicTokens: new Map(), timer: null
     };
-    job.timer = setTimeout(() => controller.abort(new Error('El análisis FFprobe alcanzó el límite general de 120 segundos.')), GENDOWNLOAD_ANALYSIS_BUDGET_MS);
+    job.timer = setTimeout(() => cancelGenDownloadAnalysis(diagnosticId, 'budget_exceeded'), GENDOWNLOAD_ANALYSIS_BUDGET_MS);
     job.timer.unref?.();
     genDownloadAnalysisJobs.set(diagnosticId, job);
     pruneGenDownloadAnalysisJobs();
@@ -232,6 +232,10 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         job.status = controller.signal.aborted ? 'cancelled' : 'failed';
         job.errorCode = String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80);
         job.updatedAt = Date.now();
+        console.warn('[gendownload background analysis error]', JSON.stringify({
+            diagnosticId, platform: 'youtube', status: job.status, errorCode: job.errorCode,
+            elapsedMs: job.updatedAt - job.createdAt
+        }));
     }).finally(() => clearTimeout(job.timer));
     return job;
 }
@@ -268,7 +272,8 @@ function getGenDownloadAnalysisPayload(job) {
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
-        total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt, formats,
+        total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
+        cancelReason: job.cancelReason || null, formats,
         metadataVerificationPending: job.status === 'running',
         metadataVerificationFailed: ['partial', 'failed', 'cancelled'].includes(job.status),
         elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
