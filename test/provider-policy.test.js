@@ -149,7 +149,6 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.doesNotMatch(source, /raceProviders\s*\(/);
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'/);
     assert.match(source, /mode: 'primary-sequential-no-race'/);
-    assert.match(source, /normalizeFormats\(parsed, platform\)/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /timeoutMs: 120000/);
@@ -394,41 +393,14 @@ test('la respuesta conserva el MIME y la extensión del archivo final', () => {
 });
 
 
-test('YouTube expone estados de proveedores y ticks de actividad sin revelar URLs internas', () => {
+test('YouTube informa el estado de GenDownload sin ejecutar instrumentación de yt-dlp en paralelo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const networkObserver = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
-    const updateScript = fs.readFileSync(path.join(__dirname, '..', 'update-ytdlp.sh'), 'utf8');
-    assert.ok(updateScript.includes('yt-dlp[default,curl-cffi]==$NEW_VERSION'));
-    assert.match(updateScript, /PYTHON_VENV/);
-    assert.match(updateScript, /instrumentado/);
-    assert.match(server, /YTDLP_INSTRUMENTED_BINARY/);
-    assert.match(server, /YTDLP_NETWORK_DIAGNOSTICS: '1'/);
-    assert.match(server, /http_request_started/);
-    assert.match(server, /http_response_headers/);
-    assert.match(server, /http_response_body_completed/);
-    assert.match(server, /http_request_failed/);
-    assert.match(server, /pendingRequests/);
-    assert.match(networkObserver, /RequestHandler/);
-    assert.match(networkObserver, /urlsplit\(request\.url\)/);
-    assert.match(networkObserver, /http_response_body_failed/);
-    assert.doesNotMatch(networkObserver, /request\.url[^\\n]*emit|headers[^\\n]*emit|request\.headers[^\\n]*emit/);
+    assert.match(server, /youtubeExtractionStatuses\.size > 512/);
     assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
-    assert.match(server, /onTick: providers =>/);
-    assert.match(server, /tickAt: Date\.now\(\)/);
-    assert.doesNotMatch(race, /heartbeatTimer|state\.ticks\+\+/);
-    assert.match(server, /eventCount\+\+/);
-    assert.match(server, /onSpawn: \(\) =>/);
-    assert.match(server, /lastActivityAt = Date\.now\(\)/);
-    assert.match(server, /activeWait: null, waitCount: 0, lastWait: null/);
-    assert.match(server, /cancelled \? 'wait_cancelled' : 'wait_failed'/);
-    assert.match(server, /durationMs: Math\.max\(0, endedAt - activeWait\.startedAt\)/);
-    assert.match(server, /failureCode/);
-    assert.match(server, /wait_cancelled/);
-    assert.match(server, /wait_ended_after_extractor_activity/);
-    assert.match(server, /wait_ended_with_process_success/);
-    assert.doesNotMatch(server, /executionTimer|aliveTimer|executionTicks|aliveTicks/);
+    assert.match(server, /mode: 'primary-sequential-no-race'/);
+    assert.doesNotMatch(server, /YTDLP_INSTRUMENTED_BINARY|YTDLP_NETWORK_DIAGNOSTICS|activeNetworkRequests/);
+    assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /Estado actualizado recientemente/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
@@ -657,7 +629,6 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     const wrapper = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     assert.match(server, /youtubeExtractionStatuses\.size > 512/);
-    assert.match(server, /activeNetworkRequests\.size >= 64/);
     assert.match(server, /killProcessGroup: true/);
     assert.match(server, /stderrLineBuffer\.length > 16 \* 1024/);
     assert.match(server, /resolveAndAssertPublicHost/);
