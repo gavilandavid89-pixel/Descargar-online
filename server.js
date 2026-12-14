@@ -3895,7 +3895,15 @@ app.post('/api/download-best', async (req, res) => {
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
         // Una calidad anunciada es un compromiso: resolver únicamente la pista
         // exacta seleccionada; nunca sustituirla por una resolución inferior.
-        const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
+        // Si el usuario eligió una pista mientras FFprobe aún no había terminado,
+        // el análisis puede finalizar justo antes de que llegue esta petición. El ID
+        // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
+        const selected = unverifiedGenDownloadSelection && /^gendownload-\\d+$/.test(requestedFormatId)
+            ? info.formats.find(format => String(format.formatId) === requestedFormatId)
+            : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
+        if (!selected || !isAdvertisableVideoFormat(selected)) {
+            throw new Error('La pista seleccionada ya no está disponible. Vuelve a analizar el enlace.');
+        }
 
         const selectedHeight = Number(selected.height);
         console.log('[download selection]', JSON.stringify({
