@@ -57,10 +57,10 @@ test('YouTube muestra metadatos oficiales sin bloquear la extracción posterior 
     assert.ok(apiRouteCall > apiRouteStart, 'la ficha inicial puede usar la API oficial de metadatos');
     assert.ok(extractorCall > getInfoStart, 'la extracción de formatos arranca dentro de getInfo');
     assert.ok(apiFallbackCall > extractorCall, 'la API oficial solo se espera después de fallar la extracción');
-    assert.doesNotMatch(source.slice(getInfoStart, extractorCall), /await getYouTubeApiInfo\\(url\\)/,
+    assert.doesNotMatch(source.slice(getInfoStart, extractorCall), /await getYouTubeApiInfo/,
         'la API no debe añadir una espera antes de la carrera de proveedores');
-    assert.match(source, /formats:\\s*\\[\\]/);
-    assert.match(source, /infoOnly:\\s*true/);
+    assert.ok(source.includes('formats: [],'));
+    assert.ok(source.includes('infoOnly: true'));
 });
 
 test('la prueba de capacidad de Render aísla tres descargas simultáneas de 1080p', () => {
