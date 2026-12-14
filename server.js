@@ -10,7 +10,6 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
-const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
@@ -1437,8 +1436,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
-    // Un presupuesto total de 120 s para la carrera de proveedores de YouTube.
-    // El límite solo afecta a la carrera de proveedores de YouTube; la API oficial sigue siendo independiente.
+    // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
+    // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
     let youtubeExtractorDeadline = null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
@@ -1447,375 +1446,55 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
         ...(platform === 'youtube' ? ['--verbose'] : []),
         '--js-runtimes', 'deno',
-        '--extractor-retries', platform === 'youtube' ? '2' : '2',
+        '--extractor-retries', '2',
         '--socket-timeout', platform === 'youtube' ? '8' : '15',
         ...cookieFileArgs(platform),
         ...(platform === 'tiktok' ? ['--user-agent', TIKTOK_USER_AGENT] : []),
         '--',
         url
     ];
-    // YouTube ejecuta GenDownload y yt-dlp en paralelo. Gana el primero que
-    // entregue formatos normalizables; al ganar, se cancela el proceso perdedor.
     try {
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
             youtubeExtractorDeadline = Date.now() + 120000;
-            const raceStartedAt = Date.now();
-            let latestRaceProviderStates = {};
-            let latestYtDlpRuntime = null;
-            let winner;
-            try {
-                winner = await raceProviders([
-                {
-                    name: 'gendownload',
-                    run: async raceSignal => {
-                        const result = await tryGenDownloadProvider('carrera paralela de YouTube', raceSignal, {
-                            deferCache: true,
-                            timeoutMs: 120000
-                        });
-                        if (!result?.data || !Array.isArray(result.data.formats) || result.data.formats.length === 0) {
-                            throw new Error('GenDownload no devolvió formatos válidos.');
-                        }
-                        return result;
-                    }
-                },
-                {
-                    name: 'yt-dlp',
-                    run: async raceSignal => {
-                        const timeoutMs = remainingExtractorTimeout(120000);
-                        console.info('[extractor attempt]', JSON.stringify({
-                            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs, mode: 'parallel-race'
-                        }));
-                        const extractorStartedAt = Date.now();
-                        const ytDlpRuntime = {
-                            state: 'starting', phase: 'starting',
-                            eventCount: 0, lastActivityAt: null, lastEvent: null,
-                            activeWait: null, waitCount: 0, lastWait: null, lastEventDetails: null,
-                            network: { requestCount: 0, responseCount: 0, failureCount: 0, httpErrorCount: 0, bodyCompletedCount: 0, pendingRequests: 0, droppedTrackingCount: 0, lastStatus: null, lastHost: null }
-                        };
-                        latestYtDlpRuntime = ytDlpRuntime;
-                        let lastPublishedAt = 0;
-                        const publishYtDlpRuntime = force => {
-                            const now = Date.now();
-                            if (!force && now - lastPublishedAt < 250) return;
-                            lastPublishedAt = now;
-                            setYoutubeExtractionStatus(diagnosticId, {
-                                status: 'processing',
-                                providers: {
-                                    ...(latestRaceProviderStates || {}),
-                                    'yt-dlp': { ...(latestRaceProviderStates?.['yt-dlp'] || {}), ...ytDlpRuntime }
-                                },
-                                tickAt: now,
-                                elapsedMs: now - raceStartedAt
-                            });
-                        };
-                        const recordYtDlpEvent = (event, phase, state, details = {}) => {
-                            const now = Date.now();
-                            ytDlpRuntime.state = state;
-                            ytDlpRuntime.phase = phase;
-                            ytDlpRuntime.eventCount++;
-                            ytDlpRuntime.lastActivityAt = now;
-                            ytDlpRuntime.lastEvent = event;
-                            ytDlpRuntime.lastEventDetails = details;
-                            publishYtDlpRuntime(true);
-                        };
-                        const closeYtDlpWait = (outcome, details = {}) => {
-                            const activeWait = ytDlpRuntime.activeWait;
-                            if (!activeWait) return false;
-                            const endedAt = Date.now();
-                            const wait = {
-                                phase: activeWait.phase,
-                                startedAt: activeWait.startedAt,
-                                endedAt,
-                                durationMs: Math.max(0, endedAt - activeWait.startedAt),
-                                outcome,
-                                ...details
-                            };
-                            ytDlpRuntime.activeWait = null;
-                            ytDlpRuntime.lastWait = wait;
-                            recordYtDlpEvent(outcome, 'wait_finished', outcome === 'wait_failed' ? 'failed' : 'working', wait);
-                            return true;
-                        };
-                        const activeNetworkRequests = new Map();
-                        const closeTrackedNetworkRequest = (requestId, outcome, details = {}) => {
-                            const pending = activeNetworkRequests.get(requestId);
-                            if (!pending) return false;
-                            activeNetworkRequests.delete(requestId);
-                            ytDlpRuntime.network.pendingRequests = activeNetworkRequests.size;
-                            const waitDetails = {
-                                requestId,
-                                host: pending.host,
-                                method: pending.method,
-                                handler: pending.handler,
-                                durationMs: Math.max(0, Date.now() - pending.startedAt),
-                                ...details
-                            };
-                            if (ytDlpRuntime.activeWait?.requestId === requestId) {
-                                closeYtDlpWait(outcome, waitDetails);
-                                const next = [...activeNetworkRequests.entries()].sort((a, b) => a[1].startedAt - b[1].startedAt)[0];
-                                if (next) {
-                                    ytDlpRuntime.activeWait = {
-                                        phase: 'http_request',
-                                        requestId: next[0],
-                                        startedAt: next[1].startedAt
-                                    };
-                                    recordYtDlpEvent('http_request_still_pending', 'network_request', 'waiting', {
-                                        pendingRequests: activeNetworkRequests.size,
-                                        host: next[1].host
-                                    });
-                                }
-                            } else {
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent(outcome, stillWaiting ? 'network_request' : 'network_response', stillWaiting ? 'waiting' : 'working', {
-                                    ...waitDetails,
-                                    pendingRequests: activeNetworkRequests.size
-                                });
-                            }
-                            return true;
-                        };
-                        const onYtDlpNetworkEvent = line => {
-                            const prefix = 'YTDLP_NET ';
-                            if (!String(line || '').startsWith(prefix)) return false;
-                            let event;
-                            try { event = JSON.parse(String(line).slice(prefix.length)); } catch { return true; }
-                            const requestId = Number(event.request_id);
-                            if (!Number.isSafeInteger(requestId) || requestId < 1) return true;
-                            const host = typeof event.host === 'string' && /^[a-z0-9.-]{1,253}$/i.test(event.host) ? event.host.toLowerCase() : '';
-                            const method = typeof event.method === 'string' && /^[A-Z]{1,12}$/.test(event.method) ? event.method : 'GET';
-                            const handler = typeof event.handler === 'string' ? event.handler.replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 48) : 'unknown';
-                            if (event.event === 'http_request_started') {
-                                if (activeNetworkRequests.has(requestId)) return true;
-                                if (activeNetworkRequests.size >= 64) {
-                                    ytDlpRuntime.network.droppedTrackingCount++;
-                                    recordYtDlpEvent('http_request_tracking_limit', 'network_request', 'waiting', {
-                                        pendingRequests: activeNetworkRequests.size
-                                    });
-                                    return true;
-                                }
-                                const startedAt = Date.now();
-                                activeNetworkRequests.set(requestId, { startedAt, host, method, handler });
-                                ytDlpRuntime.network.requestCount++;
-                                ytDlpRuntime.network.pendingRequests = activeNetworkRequests.size;
-                                ytDlpRuntime.network.lastHost = host || null;
-                                if (ytDlpRuntime.activeWait && !ytDlpRuntime.activeWait.requestId) {
-                                    closeYtDlpWait('wait_replaced_by_http_request');
-                                }
-                                ytDlpRuntime.waitCount++;
-                                if (!ytDlpRuntime.activeWait) {
-                                    ytDlpRuntime.activeWait = { phase: 'http_request', requestId, startedAt };
-                                }
-                                recordYtDlpEvent('http_request_started', 'network_request', 'waiting', {
-                                    requestId, host, method, handler,
-                                    pendingRequests: activeNetworkRequests.size
-                                });
-                            } else if (event.event === 'http_response_headers') {
-                                const status = Number.isInteger(Number(event.status)) ? Number(event.status) : 0;
-                                ytDlpRuntime.network.responseCount++;
-                                if (status >= 400) ytDlpRuntime.network.httpErrorCount++;
-                                ytDlpRuntime.network.lastStatus = status || null;
-                                closeTrackedNetworkRequest(requestId, 'wait_ended_http_headers_received', {
-                                    status,
-                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent('http_response_headers', stillWaiting ? 'network_request' : 'network_response', stillWaiting ? 'waiting' : 'working', {
-                                    requestId, host, method, handler, status,
-                                    pendingRequests: activeNetworkRequests.size,
-                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                            } else if (event.event === 'http_request_failed') {
-                                ytDlpRuntime.network.failureCount++;
-                                closeTrackedNetworkRequest(requestId, 'wait_request_failed', {
-                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
-                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent('http_request_failed', stillWaiting ? 'network_request' : 'network_error', stillWaiting ? 'waiting' : 'working', {
-                                    requestId, host, method, handler,
-                                    pendingRequests: activeNetworkRequests.size,
-                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'NetworkError',
-                                    requestDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                            } else if (event.event === 'http_response_body_completed') {
-                                ytDlpRuntime.network.bodyCompletedCount++;
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent('http_response_body_completed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
-                                    requestId, pendingRequests: activeNetworkRequests.size,
-                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                            } else if (event.event === 'http_response_body_failed') {
-                                ytDlpRuntime.network.failureCount++;
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent('http_response_body_failed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
-                                    requestId, pendingRequests: activeNetworkRequests.size,
-                                    errorType: typeof event.error_type === 'string' ? event.error_type.slice(0, 64) : 'TransportError',
-                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                            } else if (event.event === 'http_response_body_closed') {
-                                const stillWaiting = activeNetworkRequests.size > 0;
-                                recordYtDlpEvent('http_response_body_closed', stillWaiting ? 'network_request' : 'network_response_body', stillWaiting ? 'waiting' : 'working', {
-                                    requestId, pendingRequests: activeNetworkRequests.size,
-                                    eofObserved: event.eof_observed === true,
-                                    bodyDurationMs: Math.max(0, Number(event.duration_ms) || 0)
-                                });
-                            }
-                            return true;
-                        };
-                        const onYtDlpStderrLine = line => {
-                            // El prefijo estructurado proviene de RequestHandler.send; nunca contiene URLs ni cabeceras.
-                            if (onYtDlpNetworkEvent(line)) return;
-                            // Solo contamos eventos reales de yt-dlp; el texto bruto nunca sale del servidor.
-                            const value = String(line || '').toLowerCase();
-                            let phase = null;
-                            let state = 'working';
-                            let event = 'extractor_event';
-                            if (/downloading webpage/.test(value)) {
-                                phase = 'page_request'; state = 'waiting'; event = 'page_request_started';
-                            } else if (/downloading .*?(?:api json|player api|player.*json)/.test(value)) {
-                                phase = 'player_api'; state = 'waiting'; event = 'player_api_request_started';
-                            } else if (/downloading .*?(?:manifest|m3u8 information)|requesting header/.test(value)) {
-                                phase = 'manifest'; state = 'waiting'; event = 'manifest_request_started';
-                            } else if (/extracting url|extracting .*?information|parsing/.test(value)) {
-                                phase = 'extracting'; state = 'working'; event = 'extractor_parsing';
-                            } else if (/available formats|formats? found|resolved/.test(value)) {
-                                phase = 'resolving_formats'; state = 'working'; event = 'formats_resolved';
-                            } else if (/\[(?:youtube|youtube:tab|debug|info|warning)\]/i.test(line)) {
-                                phase = 'extractor'; state = 'working'; event = 'extractor_log_event';
-                            } else {
-                                return;
-                            }
-                            if (ytDlpRuntime.activeWait?.requestId) {
-                                // Los mensajes del extractor no cierran una petición HTTP real: solo la respuesta de red puede hacerlo.
-                                recordYtDlpEvent(
-                                    state === 'waiting' ? 'extractor_wait_signal_during_http_wait' : 'extractor_activity_during_http_wait',
-                                    'network_request',
-                                    'waiting',
-                                    { pendingRequests: activeNetworkRequests.size, extractorEvent: event }
-                                );
-                                return;
-                            }
-                            if (state === 'waiting') {
-                                if (ytDlpRuntime.activeWait) closeYtDlpWait('wait_superseded');
-                                ytDlpRuntime.activeWait = { phase, startedAt: Date.now() };
-                                ytDlpRuntime.waitCount++;
-                            } else if (ytDlpRuntime.activeWait) {
-                                // El extractor volvió a emitir actividad; no afirmamos haber observado el HTTP body.
-                                closeYtDlpWait('wait_ended_after_extractor_activity', { resumedBy: event });
-                            }
-                            recordYtDlpEvent(event, phase, state);
-                        };
-                        try {
-                            const result = await runYtDlp(extractArgs, {
-                                timeoutMs, signal: raceSignal, killGraceMs: 250,
-                                binary: process.env.YTDLP_INSTRUMENTED_BINARY || '/app/yt_dlp_instrumented.py',
-                                killProcessGroup: true,
-                                env: { YTDLP_NETWORK_DIAGNOSTICS: '1' },
-                                redactStderr: true,
-                                onSemaphoreQueued: ({ active, queueDepth, limit }) => {
-                                    recordYtDlpEvent('yt_dlp_extractor_slot_queued', 'resource_queue', 'waiting', { active, queueDepth, limit });
-                                },
-                                onSemaphoreAcquired: ({ waitMs, queued, active, queueDepth, limit }) => {
-                                    recordYtDlpEvent('yt_dlp_extractor_slot_acquired', 'resource_slot', 'working', { waitMs, queued, active, queueDepth, limit });
-                                },
-                                onStderrLine: onYtDlpStderrLine,
-                                onSpawn: () => { ytDlpRuntime.state = 'alive'; ytDlpRuntime.phase = 'process_started'; publishYtDlpRuntime(true); }
-                            });
-                        const parsed = JSON.parse(result.stdout);
-                        const validFormats = normalizeFormats(parsed, platform);
-                        if (!validFormats.length) {
-                            throw new Error('yt-dlp terminó sin formatos de vídeo válidos.');
-                        }
-                        console.info('[provider response]', JSON.stringify({
-                            diagnosticId, provider: 'yt-dlp', platform,
-                            elapsedMs: Date.now() - extractorStartedAt,
-                            formats: validFormats.length,
-                            mode: 'parallel-race'
-                        }));
-                        if (ytDlpRuntime.activeWait) {
-                            closeYtDlpWait('wait_ended_with_process_success', { processState: 'completed' });
-                        }
-                        ytDlpRuntime.state = 'completed';
-                        ytDlpRuntime.phase = 'finished';
-                        publishYtDlpRuntime(true);
-                        return parsed;
-                        } catch (error) {
-                            const cancelled = raceSignal.aborted;
-                            if (ytDlpRuntime.activeWait) {
-                                const rawCode = error?.code;
-                                const failureCode = Number.isInteger(rawCode) ? rawCode
-                                    : (/^[A-Z0-9_]{1,32}$/.test(String(rawCode || '')) ? String(rawCode) : 'PROCESS_ERROR');
-                                closeYtDlpWait(cancelled ? 'wait_cancelled' : 'wait_failed', {
-                                    failureCode,
-                                    processState: cancelled ? 'cancelled' : 'failed',
-                                    pendingRequestsAtFailure: activeNetworkRequests.size
-                                });
-                                activeNetworkRequests.clear();
-                                ytDlpRuntime.network.pendingRequests = 0;
-                            }
-                            ytDlpRuntime.state = cancelled ? 'cancelled' : 'failed';
-                            ytDlpRuntime.phase = 'finished';
-                            if (!ytDlpRuntime.lastWait || !['wait_failed', 'wait_cancelled'].includes(ytDlpRuntime.lastWait.outcome)) {
-                                ytDlpRuntime.lastEvent = cancelled ? 'process_cancelled' : 'process_failed';
-                                ytDlpRuntime.lastActivityAt = Date.now();
-                                ytDlpRuntime.eventCount++;
-                                ytDlpRuntime.lastEventDetails = {
-                                    failureCode: Number.isInteger(error?.code) ? error.code
-                                        : (/^[A-Z0-9_]{1,32}$/.test(String(error?.code || '')) ? String(error.code) : 'PROCESS_ERROR')
-                                };
-                            }
-                            publishYtDlpRuntime(true);
-                            throw error;
-                        }
-                    }
-                }
-                ], signal, {
-                    timeoutMs: 120000,
-                    onTick: providers => {
-                    latestRaceProviderStates = providers;
-                    const providerSnapshot = { ...providers };
-                    if (latestYtDlpRuntime) providerSnapshot['yt-dlp'] = {
-                        ...(providers['yt-dlp'] || {}), ...latestYtDlpRuntime
-                    };
-                    setYoutubeExtractionStatus(diagnosticId, {
-                        status: 'processing', providers: providerSnapshot,
-                        tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
-                    });
-                } });
-            } catch (raceError) {
-                // Promise.any conserva los errores en el mismo orden de los proveedores.
-                // Propagamos el error real de yt-dlp para mantener el manejo de bot-challenge.
-                setYoutubeExtractionStatus(diagnosticId, {
-                    status: raceError?.code === 'PROVIDER_RACE_TIMEOUT' ? 'timeout' : 'failed',
-                    tickAt: Date.now()
-                });
-                const providerErrors = Array.isArray(raceError?.errors) ? raceError.errors : [];
-                const ytDlpError = providerErrors[1] || raceError;
-                ytDlpError.providerRaceErrors = providerErrors.map(error => String(error?.message || error).slice(0, 300));
-                throw ytDlpError;
-            }
-            setYoutubeExtractionStatus(diagnosticId, {
-                status: 'completed', winner: winner.provider, providers: undefined,
-                tickAt: Date.now(), elapsedMs: Date.now() - raceStartedAt
+            const primaryStartedAt = Date.now();
+            const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube', signal, {
+                deferCache: true,
+                timeoutMs: remainingExtractorTimeout(120000)
             });
-            console.info('[youtube provider race winner]', JSON.stringify({
-                diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
+            if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
+                infoCache.set(url, primaryProviderData.cacheEntry);
+                setYoutubeExtractionStatus(diagnosticId, {
+                    status: 'completed',
+                    winner: 'gendownload',
+                    providers: undefined,
+                    tickAt: Date.now(),
+                    elapsedMs: Date.now() - primaryStartedAt
+                });
+                console.info('[youtube provider selection]', JSON.stringify({
+                    diagnosticId,
+                    provider: 'gendownload',
+                    mode: 'primary-sequential-no-race',
+                    elapsedMs: Date.now() - primaryStartedAt,
+                    formats: primaryProviderData.data.formats.length
+                }));
+                return primaryProviderData.data;
+            }
+            console.warn('[youtube primary provider unavailable]', JSON.stringify({
+                diagnosticId,
+                provider: 'gendownload',
+                mode: 'sequential-fallback-eligible',
+                elapsedMs: Date.now() - primaryStartedAt
             }));
-            if (winner.provider === 'gendownload') {
-                // GenDownload es suficiente para publicar sus opciones. No esperamos a yt-dlp:
-                // si YouTube lo bloquea, el análisis no debe demorarse ni depender de ese extractor.
-                // Los metadatos que GenDownload no declara se mantienen como desconocidos hasta
-                // poder inspeccionar el archivo real durante la descarga.
-                infoCache.set(url, winner.value.cacheEntry);
-                return winner.value.data;
-            }
-            output = winner.value;
-        } else {
-            if (providerPolicy.primary === 'gendownload') {
-                const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
-                if (primaryProviderData) return primaryProviderData;
-            }
-            if (platform === 'youtube') youtubeExtractorDeadline = Date.now() + 10000;
+            setYoutubeExtractionStatus(diagnosticId, {
+                status: 'processing',
+                providers: { gendownload: { state: 'failed', phase: 'finished' } },
+                tickAt: Date.now(),
+                elapsedMs: Date.now() - primaryStartedAt
+            });
+        } else if (providerPolicy.primary === 'gendownload') {
+            const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
+            if (primaryProviderData) return primaryProviderData;
         }
-
         if (!output) {
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
             console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
