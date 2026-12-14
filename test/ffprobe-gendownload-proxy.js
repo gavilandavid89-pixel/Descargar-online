@@ -38,14 +38,16 @@ async function resolvePinnedPublicIpv4(hostname) {
   return publicRecord;
 }
 
-function requestPinned(url, headers, signal) {
+function requestPinned(url, headers, signal, stages) {
   return new Promise(async (resolve, reject) => {
     try {
       const parsed = new URL(url);
       if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(parsed.toString())) {
         throw new Error('Upstream URL rejected by GenDownload host policy');
       }
+      stages.push('dns_start');
       const pinned = await resolvePinnedPublicIpv4(parsed.hostname);
+      stages.push('dns_pinned_ipv4');
       const req = https.request(parsed, {
         method: 'GET',
         headers,
@@ -56,6 +58,13 @@ function requestPinned(url, headers, signal) {
         }
       }, resolve);
       const abort = () => req.destroy(new Error('Upstream request aborted'));
+      req.on('socket', socket => {
+        stages.push('socket_assigned');
+        socket.once('lookup', error => stages.push(error ? 'dns_socket_error' : 'socket_lookup_ok'));
+        socket.once('connect', () => stages.push('tcp_connected'));
+        socket.once('secureConnect', () => stages.push('tls_connected'));
+      });
+      req.setTimeout(12000, () => req.destroy(new Error('Upstream socket timeout')));
       if (signal.aborted) abort();
       else signal.addEventListener('abort', abort, { once: true });
       req.once('close', () => signal.removeEventListener('abort', abort));
@@ -67,10 +76,10 @@ function requestPinned(url, headers, signal) {
   });
 }
 
-async function openValidatedUpstream(initialUrl, headers, signal) {
+async function openValidatedUpstream(initialUrl, headers, signal, stages) {
   let current = initialUrl;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    const response = await requestPinned(current, headers, signal);
+    const response = await requestPinned(current, headers, signal, stages);
     if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
       const location = response.headers.location;
       response.resume();
@@ -173,6 +182,7 @@ async function main() {
   let statuses = [];
   let finalHosts = [];
   let serverErrors = [];
+  let requestStages = [];
   const abortController = new AbortController();
 
   const proxy = http.createServer(async (req, res) => {
@@ -191,7 +201,7 @@ async function main() {
     if (range) headers.Range = range;
     try {
       const { response, finalHost } = await openValidatedUpstream(
-        selected.item.url, headers, abortController.signal
+        selected.item.url, headers, abortController.signal, requestStages
       );
       statuses.push(response.statusCode);
       finalHosts.push(finalHost);
@@ -260,7 +270,8 @@ async function main() {
     audio: result?.audio || null,
     durationSeconds: result?.durationSeconds || null,
     budgetBytes: MAX_TOTAL_BYTES,
-    serverErrors
+    serverErrors,
+    requestStages
   };
   console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
   if (!report.success) throw new Error('Proxy FFprobe failed to discover video dimensions');
