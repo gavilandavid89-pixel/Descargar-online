@@ -477,6 +477,43 @@
             if (youtubeFormatsPollTimer) clearInterval(youtubeFormatsPollTimer);
             youtubeFormatsPollTimer = null;
         }
+        let genDownloadAnalysisId = '';
+        let genDownloadAnalysisTimer = null;
+        function stopGenDownloadAnalysisPolling() {
+            if (genDownloadAnalysisTimer) clearTimeout(genDownloadAnalysisTimer);
+            genDownloadAnalysisTimer = null;
+        }
+        function startGenDownloadAnalysisPolling(analysisId, analyzedUrl, baseData) {
+            if (!/^[a-f0-9]{12}$/i.test(String(analysisId || ''))) return;
+            stopGenDownloadAnalysisPolling();
+            genDownloadAnalysisId = analysisId;
+            const poll = async () => {
+                if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                try {
+                    const response = await fetch('/api/formats/analysis/' + encodeURIComponent(analysisId), { cache: 'no-store' });
+                    if (!response.ok || currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    const status = await response.json();
+                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    mostrarResultados({
+                        ...baseData, formats: status.formats || baseData.formats,
+                        metadataVerificationPending: status.metadataVerificationPending === true,
+                        metadataVerificationFailed: status.metadataVerificationFailed === true,
+                        remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
+                    });
+                    if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
+                } catch {}
+                if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
+            };
+            genDownloadAnalysisTimer = setTimeout(poll, 700);
+        }
+        function cancelGenDownloadAnalysis() {
+            const id = genDownloadAnalysisId;
+            stopGenDownloadAnalysisPolling();
+            if (id) fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true
+            }).catch(() => {});
+        }
+
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
@@ -590,6 +627,8 @@
             const urlInput = document.getElementById('videoUrl').value.trim();
             if (!urlInput) return;
 
+            cancelGenDownloadAnalysis();
+            genDownloadAnalysisId = '';
             if (infoAbortController) infoAbortController.abort();
             if (formatsAbortController) formatsAbortController.abort();
             formatsAbortController = null;
@@ -639,6 +678,7 @@
                 mostrarResultados(data.infoOnly && data.platform === 'youtube'
                     ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
                     : data);
+                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -680,6 +720,19 @@
                             infoOnly: false,
                             notice: undefined
                         });
+                        if (formatsData.analysisId) {
+                            const mergedData = {
+                                ...formatsData, ...data,
+                                title: data.title || formatsData.title,
+                                thumbnail: data.thumbnail || formatsData.thumbnail,
+                                duration: data.duration || formatsData.duration,
+                                views: data.views || formatsData.views,
+                                likes: data.likes || formatsData.likes,
+                                uploader: data.uploader || formatsData.uploader,
+                                formats: formatsData.formats, infoOnly: false, notice: undefined
+                            };
+                            startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
+                        }
                     }).catch(() => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
@@ -907,7 +960,7 @@
                 note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
                 note.setAttribute('role', 'status');
                 note.setAttribute('aria-live', 'polite');
-                note.textContent = 'Estamos comprobando las calidades disponibles. Enseguida aparecerán las opciones verificadas.';
+                note.textContent = 'Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.';
                 formatsList.appendChild(note);
 
                 const placeholders = Math.max(1, Math.min(4, Number(data.metadataVerificationSlots || 2)));
@@ -934,8 +987,8 @@
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
                 note.textContent = Number(data.remoteProbe.probed || 0) > 0
-                    ? 'Algunas calidades no pudieron verificarse. Solo mostramos las que sí inspeccionamos; la resolución del archivo final también se comprobará.'
-                    : 'El proveedor no permitió verificar las calidades en este intento. Vuelve a analizar el enlace para intentarlo de nuevo.';
+                    ? 'Algunas resoluciones no pudieron verificarse. Se conservan los formatos originales y la resolución del archivo final también se comprobará.'
+                    : 'No se pudo verificar la resolución de algunos formatos. Se conservan las opciones originales del proveedor y la descarga comprobará el archivo final.';
                 formatsList.appendChild(note);
             }
 
@@ -1224,6 +1277,8 @@
 
         function ejecutarDescargaDirecta(height, formatId) {
             if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+            const analysisId = genDownloadAnalysisId;
+            cancelGenDownloadAnalysis();
             // Enviar el formulario al navegador, en vez de acumular todo el archivo
             // en un Blob. Así Android/Chrome administra la descarga nativamente y
             // puede mostrar el progreso mientras recibe el archivo del servidor.
@@ -1234,7 +1289,7 @@
             form.style.display = 'none';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), jobId };
+            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), jobId, analysisId };
             for (const [name, value] of Object.entries(fields)) {
                 const input = document.createElement('input');
                 input.type = 'hidden';
