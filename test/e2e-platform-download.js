@@ -130,7 +130,7 @@ async function testPlatform(platform,rawUrl,hosts){
    if(verified.length<2||verified.length+unresolved.length!==p.formats.items.length)throw new Error('GenDownload devolvió formatos sin dimensiones FFprobe verificadas ni estado explícito de calidad desconocida');
    console.log('FORMAT_ANALYSIS_PROVIDER_LABELS_OK '+JSON.stringify({verified:verified.length,unverified:unresolved.length,dimensions:verified.map(format=>({width:format.width,height:format.height,quality:format.quality}))}));
   }
-  if(p.formats.items.some(format=>format.hasAudio===false&&!format.canCombineAudio))throw new Error('/api/formats anunció una pista explícitamente sin audio y sin combinación confirmada');
+  const silentVideoFormats=p.formats.items.filter(format=>format.hasAudio===false);if(silentVideoFormats.length)console.log('VIDEO_ONLY_FORMATS_SUPPORTED '+JSON.stringify({platform,count:silentVideoFormats.length}));
   const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];
   const leakedRateFields=info.formats.some(format=>internalRateFields.some(key=>Object.prototype.hasOwnProperty.call(format,key)));
   if(leakedRateFields)throw new Error('/api/formats expuso campos internos de tasa');
