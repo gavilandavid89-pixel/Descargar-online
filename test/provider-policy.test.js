@@ -169,6 +169,10 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.match(source, /primary-sequential-no-race/);
     assert.match(source, /unverifiedGenDownloadSelection && \/\^gendownload-\\d\+\$\//);
     assert.match(source, /cancelGenDownloadAnalysis\(analysisId, 'download_started'\)/);
+    assert.match(source, /const analysisCacheEntry = \{/);
+    assert.match(source, /infoCache\.get\(url\) === cacheEntry\) infoCache\.set\(url, analysisCacheEntry\)/);
+    assert.match(source, /requestedCacheEntry = tokenEntry\.cacheEntry \|\| null/);
+    assert.match(source, /requestedCacheEntry\?\.data \|\| await getInfo/);
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
