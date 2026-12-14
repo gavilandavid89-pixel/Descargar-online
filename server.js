@@ -199,7 +199,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     }).then(probed => {
         if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         applyGenDownloadProbeSnapshot(analysisCacheEntry, probed);
-        job.completed = job.total;
+        job.completed = new Set(probed.filter(format => format.metadataVerified || format.probeFailure !== 'probe_not_run').map(format => format.url)).size;
         job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
             ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
         job.updatedAt = Date.now();
