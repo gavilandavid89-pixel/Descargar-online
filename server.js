@@ -2939,7 +2939,7 @@ app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
     if (!job || job.url !== normalizeUrl(req.body?.url)) return res.status(404).json({ error: 'Análisis no disponible.' });
     const cancelled = cancelGenDownloadAnalysis(id, 'download_started');
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ cancelled });
+    res.json({ cancelled, status: job.status });
 });
 
 app.post('/api/formats', async (req, res) => {
