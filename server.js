@@ -2972,6 +2972,7 @@ app.post('/api/formats', async (req, res) => {
         }
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
         const analysisCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
+        if (analysisCacheEntry) analysisCacheEntry.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
             : null;
