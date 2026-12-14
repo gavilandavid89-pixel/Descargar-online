@@ -727,7 +727,7 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
-    assert.ok(ui.includes("f.qualityUnverified === true ? '' : globalThis.getVideoResolutionLabel(f)"));
+    assert.ok(ui.includes("f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f)"));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
