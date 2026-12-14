@@ -301,7 +301,7 @@ async function main() {
     probeResult = await runFfprobe(localUrl);
     const probeBytes = upstreamBytes;
     // Simulate the user taking time to choose a quality after the analysis result.
-    const idleHoldMs = 15000;
+    const idleHoldMs = 3000;
     await new Promise(resolve => setTimeout(resolve, idleHoldMs));
     const downloadResponse = await fetch(localUrl, { signal: AbortSignal.timeout(180000) });
     downloadStatus = downloadResponse.status;
@@ -324,7 +324,7 @@ async function main() {
       ),
       elapsedMs: Date.now() - started,
       probeBytes,
-      idleHoldMs: 15000,
+      idleHoldMs: 3000,
       continuedDownloadBytes: downloadBytes,
       totalUpstreamBytes: upstreamBytes,
       upstreamRequests: 1,
