@@ -682,18 +682,19 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
 
-test('GenDownload-first YouTube analysis retains yt-dlp metadata and exposes independent choices', () => {
+test('GenDownload-first YouTube analysis never waits for yt-dlp metadata enrichment', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
-    const merge = fs.readFileSync(path.join(__dirname, '..', 'format-provider-merge.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(server, /retainOnWinner:\s*'gendownload'/);
-    assert.match(server, /retainProviders:\s*\['yt-dlp'\]/);
-    assert.match(server, /retainTimeoutMs:\s*20000/);
-    assert.match(server, /mergeAlternativeVideoFormats\(/);
+    const youtubeStart = server.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')");
+    const youtubeEnd = server.indexOf("\n        } else {", youtubeStart);
+    const youtubeRace = server.slice(youtubeStart, youtubeEnd);
+    assert.ok(youtubeStart >= 0 && youtubeEnd > youtubeStart);
+    assert.match(youtubeRace, /raceProviders\(/);
+    assert.doesNotMatch(youtubeRace, /retainOnWinner|retainProviders|retainTimeoutMs|mergeAlternativeVideoFormats|retainedResults/);
+    assert.match(server, /Los metadatos que GenDownload no declara se mantienen como desconocidos/);
     assert.match(server, /sourceLabel:\s*'GenDownload'/);
-    assert.match(race, /winner\.retainedResults/);
-    assert.match(merge, /sourceLabel/);
+    assert.match(race, /controller\.abort\(new Error\('La carrera de proveedores ha finalizado\.'\)\)/);
     assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
 });
 
