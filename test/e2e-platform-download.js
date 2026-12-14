@@ -42,6 +42,14 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')||e.marker.includes('[download selection]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||e.extractionProvider||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null}));
  const primaryName=String(policy?.primary||p.primary.provider||'unknown');
  if(policy?.primary)p.primary.provider=policy.primary;
+ const remoteFailures=ev.filter(e=>e.marker.includes('[gendownload remote probe failed]'));
+ if(remoteFailures.length)p.remoteProbeFailures=remoteFailures.map(e=>({
+  formatId:e.formatId||null,phase:e.phase||null,stages:e.stages||[],
+  stageTimings:e.stageTimings||[],upstreamBytes:Number(e.upstreamBytes||0),
+  upstreamStatus:e.upstreamStatus||null,finalHost:e.finalHost||null,
+  requestCount:Number(e.requestCount||0),proxyErrorCode:e.proxyErrorCode||null,
+  probeErrorCode:e.probeErrorCode||null,error:e.error||null
+ }));
  const remoteProbe=ev.find(e=>e.marker.includes('[gendownload remote probe summary]'));
  if(remoteProbe){
   const probes=ev.filter(e=>e.marker.includes('[gendownload remote probe success]'));
