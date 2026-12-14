@@ -982,7 +982,7 @@
             } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
                 const note = document.createElement('p');
                 note.dataset.remoteProbeNote = 'true';
-                note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
+                note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
                 note.textContent = Number(data.remoteProbe.probed || 0) > 0
                     ? 'Se mantienen las etiquetas originales de GenDownload; la resolución real se comprobará al descargar.'
                     : 'Se mantienen las etiquetas originales de GenDownload; la resolución real se comprobará al descargar.';
