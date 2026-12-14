@@ -176,6 +176,40 @@ async function runFfprobe(inputUrl) {
   });
 }
 
+async function fetchNativeValidated(initialUrl, headers, signal, stages) {
+  let current = initialUrl;
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    const parsed = new URL(current);
+    if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(current)) {
+      throw new Error('Native fetch URL rejected by GenDownload host policy');
+    }
+    stages.push('dns_validate_start');
+    await resolvePinnedPublicIpv4(parsed.hostname);
+    stages.push('dns_validate_public');
+    const response = await fetch(current, {
+      method: 'GET',
+      headers,
+      redirect: 'manual',
+      signal
+    });
+    stages.push('native_fetch_response_' + response.status);
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
+      if (!location || redirects === MAX_REDIRECTS) {
+        throw new Error('Native fetch redirect limit exceeded');
+      }
+      current = new URL(location, current).toString();
+      if (!isAllowedGenDownloadStreamUrl(current)) {
+        throw new Error('Native fetch redirect target rejected');
+      }
+      continue;
+    }
+    return { response, finalHost: parsed.hostname };
+  }
+  throw new Error('Native fetch could not resolve redirect chain');
+}
+
 async function main() {
   const firstChoice = await extractVideoChoice();
   const probeAbort = new AbortController();
@@ -272,27 +306,27 @@ async function main() {
   let downloadBytes = 0;
   let downloadError = null;
   try {
-    const { response, finalHost } = await openValidatedUpstream(
+    const { response, finalHost } = await fetchNativeValidated(
       firstChoice.item.url,
       {
-        'User-Agent': 'MediaGrabPro/1.0 same-url-download',
+        'User-Agent': 'MediaGrabPro/1.0',
         Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
         'Accept-Encoding': 'identity'
       },
       downloadAbort.signal,
       downloadStages
     );
-    downloadStatus = response.statusCode;
+    downloadStatus = response.status;
     downloadHost = finalHost;
-    if (downloadStatus < 200 || downloadStatus >= 300) {
-      response.destroy();
-      throw new Error('Fresh signed URL returned HTTP ' + downloadStatus);
+    if (!response.ok || !response.body) {
+      await response.body?.cancel().catch(() => {});
+      throw new Error('Native fetch download HTTP ' + downloadStatus);
     }
-    for await (const chunk of response) {
+    for await (const chunk of response.body) {
       downloadBytes += chunk.length;
       if (downloadBytes > MAX_STREAM_BYTES) {
-        response.destroy();
-        throw new Error('Fresh download exceeded byte limit');
+        await response.body.cancel().catch(() => {});
+        throw new Error('Native fetch download exceeded byte limit');
       }
     }
   } catch (error) {
@@ -333,7 +367,8 @@ async function main() {
     probeProxyError: proxyError,
     sameUrlDownloadError: downloadError,
     probeRequestStages: probeStages,
-    sameUrlDownloadRequestStages: downloadStages
+    sameUrlDownloadRequestStages: downloadStages,
+    downloadImplementation: 'Node native fetch with manual redirect validation'
   };
   console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
   if (!report.success) throw new Error('Probe plus fresh extraction download did not pass');
