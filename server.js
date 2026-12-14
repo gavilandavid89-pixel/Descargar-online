@@ -2917,6 +2917,8 @@ app.get('/api/formats/analysis/:diagnosticId', (req, res) => {
 app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
     const id = String(req.params.diagnosticId || '');
     if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de análisis no válido.' });
+    const job = genDownloadAnalysisJobs.get(id);
+    if (!job || job.url !== normalizeUrl(req.body?.url)) return res.status(404).json({ error: 'Análisis no disponible.' });
     const cancelled = cancelGenDownloadAnalysis(id, 'download_started');
     res.setHeader('Cache-Control', 'no-store');
     res.json({ cancelled });
@@ -3718,7 +3720,7 @@ app.post('/api/download-audio', async (req, res) => {
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
     const platform = detectPlatform(url);
     const analysisId = String(req.body?.analysisId || '');
-    if (/^[a-f0-9]{12}$/i.test(analysisId)) cancelGenDownloadAnalysis(analysisId, 'download_started');
+    if (/^[a-f0-9]{12}$/i.test(analysisId) && genDownloadAnalysisJobs.get(analysisId)?.url === url) cancelGenDownloadAnalysis(analysisId, 'download_started');
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10 });
