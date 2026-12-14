@@ -705,3 +705,14 @@ test('la prueba E2E registra el proveedor de cada formato', () => {
     assert.match(e2e, /provider:f\.sourceLabel\|\|null/);
     assert.match(e2e, /Proveedor \(si verificable\)/);
 });
+
+test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actualizaciones', () => {
+    const dockerfile = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
+    const updater = fs.readFileSync(path.join(__dirname, '..', 'update-ytdlp.sh'), 'utf8');
+    assert.match(dockerfile, /yt-dlp_linux(?:_aarch64)?/);
+    assert.match(dockerfile, /yt-dlp\\[default,curl-cffi\\]/);
+    assert.match(dockerfile, /--list-impersonate-targets/);
+    assert.match(updater, /yt-dlp_linux(?:_aarch64)?/);
+    assert.match(updater, /yt-dlp\\[default,curl-cffi\\]/);
+    assert.match(updater, /--list-impersonate-targets/);
+});
