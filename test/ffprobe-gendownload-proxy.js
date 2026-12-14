@@ -300,6 +300,9 @@ async function main() {
   try {
     probeResult = await runFfprobe(localUrl);
     const probeBytes = upstreamBytes;
+    // Simulate the user taking time to choose a quality after the analysis result.
+    const idleHoldMs = 15000;
+    await new Promise(resolve => setTimeout(resolve, idleHoldMs));
     const downloadResponse = await fetch(localUrl, { signal: AbortSignal.timeout(180000) });
     downloadStatus = downloadResponse.status;
     if (!downloadResponse.ok || !downloadResponse.body) {
@@ -315,11 +318,13 @@ async function main() {
       success: Boolean(
         probeResult.video && probeResult.video.width > 0 && probeResult.video.height > 0 &&
         probeBytes > 0 && probeBytes <= MAX_PROBE_BYTES &&
+        downloadBytes === upstreamBytes &&
         downloadStatus === 200 && upstreamEnded && upstreamBytes > probeBytes &&
         downstreamRequests === 2 && rangeRequests === 1
       ),
       elapsedMs: Date.now() - started,
       probeBytes,
+      idleHoldMs: 15000,
       continuedDownloadBytes: downloadBytes,
       totalUpstreamBytes: upstreamBytes,
       upstreamRequests: 1,
