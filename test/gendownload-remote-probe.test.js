@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { probeGenDownloadStream, normalizeProbeRange } = require('../gendownload-remote-probe');
+const { probeGenDownloadFormats } = require('../gendownload-format-probe');
 
 test('remote FFprobe rejects insecure URLs before opening a socket', async () => {
     await assert.rejects(
@@ -54,4 +55,27 @@ test('remote FFprobe bounds DNS resolution and uses an unguessable local proxy p
     assert.match(source, /La resolución DNS del proveedor superó el tiempo máximo/);
     assert.match(source, /const proxyPath = '\/stream-' \+ crypto\.randomBytes\(18\)\.toString\('hex'\)/);
     assert.match(source, /req\.url !== proxyPath/);
+});
+
+
+test('GenDownload remote probing opens a host circuit after missing HTTP response headers', async () => {
+    let calls = 0;
+    const formats = Array.from({ length: 7 }, (_, index) => ({
+        url: 'https://rr1.googlevideo.com/videoplayback?format=' + index,
+        formatId: 'gendownload-' + index,
+        height: 0
+    }));
+    const result = await probeGenDownloadFormats(formats, {
+        concurrency: 4,
+        probe: async () => {
+            calls++;
+            const error = new Error('El proveedor no respondió las cabeceras HTTP dentro del límite de inspección.');
+            error.code = 'UPSTREAM_HEADERS_TIMEOUT';
+            throw error;
+        }
+    });
+    assert.equal(calls, 4, 'only the first bounded batch should reach an unresponsive host');
+    assert.equal(result.length, 7);
+    assert.ok(result.every(format => format.qualityUnverified === true));
+    assert.equal(result.filter(format => format.probeFailure === 'host_unresponsive').length, 3);
 });
