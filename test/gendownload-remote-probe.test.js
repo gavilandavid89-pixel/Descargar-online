@@ -88,3 +88,13 @@ test('GenDownload remote probing stops the batch immediately after missing HTTP 
     assert.ok(result.every(format => format.qualityUnverified === true));
     assert.ok(result.every(format => format.metadataVerified === false));
 });
+
+test('remote FFprobe failure preserves phase and stage diagnostics without stream URLs', () => {
+    const fs = require('node:fs');
+    const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
+    assert.match(source, /failure\.phase = proxyErrorCode/);
+    assert.match(source, /failure\.stageTimings = stageTimings/);
+    assert.match(source, /failure\.upstreamBytes = upstreamBytes/);
+    assert.match(source, /failure\.proxyErrorCode = proxyErrorCode/);
+    assert.match(source, /failure\.proxyError = String\(proxyError \|\| ''\)\.replace/);
+});
