@@ -3898,7 +3898,7 @@ app.post('/api/download-best', async (req, res) => {
         // Si el usuario eligió una pista mientras FFprobe aún no había terminado,
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
-        const selected = unverifiedGenDownloadSelection && /^gendownload-\\d+$/.test(requestedFormatId)
+        const selected = unverifiedGenDownloadSelection && /^gendownload-\d+$/.test(requestedFormatId)
             ? info.formats.find(format => String(format.formatId) === requestedFormatId)
             : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
         if (!selected || !isAdvertisableVideoFormat(selected)) {
