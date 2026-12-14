@@ -3624,14 +3624,18 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
                 bodyTransferMs: firstByteAt ? Date.now()-firstByteAt : null, totalMs: Date.now()-startedAt }
         };
     } catch (error) {
+        const reportedError = abortReason ? Object.assign(
+            new Error('GenDownload no entregó datos a tiempo (' + abortReason.phase + ').'),
+            { code: abortReason.code, phase: abortReason.phase, providerError: 'stream_timeout' }
+        ) : error;
         console.warn('[provider video transfer failed]', JSON.stringify({
             provider:'gendownload', platform:options.platform || null,
             sourceHost:(()=>{try{return new URL(url).hostname}catch{return null}})(),
-            phase:error?.phase || abortReason?.phase || phase, code:error?.code || error?.name || 'GENDOWNLOAD_TRANSFER_FAILED',
+            phase:reportedError?.phase || phase, code:reportedError?.code || reportedError?.name || 'GENDOWNLOAD_TRANSFER_FAILED',
             elapsedMs:Date.now()-startedAt, responseHeadersMs:responseHeadersAt ? responseHeadersAt-startedAt : null,
             firstByteMs:firstByteAt ? firstByteAt-startedAt : null, abortReason:abortReason?.code || null
         }));
-        throw error;
+        throw reportedError;
     } finally { clearPhaseTimer(); timeout.cleanup(); }
 }
 
