@@ -1,4 +1,4 @@
-const UNKNOWN_DIAGNOSTIC_CODE = 137;
+const UNKNOWN_DIAGNOSTIC_CODE = 'EXTRACTION_FAILED';
 
 function classifyExtractionFailure(platform, detail) {
     const text = String(detail || '').toLowerCase();
@@ -138,7 +138,7 @@ function buildPublicError(platform, detail) {
     const classified = classifyExtractionFailure(platform, detail);
     const code = diagnosticCode(classified);
     return {
-        error: classified?.message || `Error ${code}`,
+        error: classified?.message || 'No se pudo completar la extracción. Inténtalo de nuevo.',
         failureCode: code,
         ...(classified ? { availability: classified.availability } : {})
     };
