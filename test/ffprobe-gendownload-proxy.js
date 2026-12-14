@@ -1,18 +1,15 @@
 'use strict';
 
-const http = require('node:http');
-const https = require('node:https');
 const dns = require('node:dns').promises;
 const net = require('node:net');
-const { spawn } = require('node:child_process');
 const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
+const { probeGenDownloadStream } = require('../gendownload-remote-probe');
 
 const TEST_URL = process.env.TEST_YOUTUBE_URL ||
   'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB';
 const MAX_STREAM_BYTES = 512 * 1024 * 1024;
 const MAX_PROBE_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
-const MAX_PROBE_MS = 60000;
 
 function isPublicIpv4(address) {
   if (net.isIP(address) !== 4) return false;
@@ -27,70 +24,33 @@ function isPublicIpv4(address) {
   return true;
 }
 
-async function resolvePinnedPublicIpv4(hostname) {
-  const records = await dns.lookup(hostname, { all: true, verbatim: true });
-  const publicRecord = records.find(record => isPublicIpv4(record.address));
-  if (!publicRecord) throw new Error('No public IPv4 destination for upstream host');
-  return publicRecord;
-}
-
-function requestPinned(url, headers, signal, stages) {
-  return new Promise(async (resolve, reject) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(parsed.toString())) {
-        throw new Error('Upstream URL rejected by GenDownload host policy');
-      }
-      stages.push('dns_start');
-      const pinned = await resolvePinnedPublicIpv4(parsed.hostname);
-      stages.push('dns_pinned_ipv4');
-      const req = https.request(parsed, {
-        method: 'GET',
-        headers,
-        servername: parsed.hostname,
-        lookup: (_hostname, options, callback) => {
-          if (options?.all) callback(null, [pinned]);
-          else callback(null, pinned.address, pinned.family);
-        }
-      }, resolve);
-      const abort = () => req.destroy(new Error('Upstream request aborted'));
-      req.on('socket', socket => {
-        stages.push('socket_assigned');
-        socket.once('lookup', error => stages.push(error ? 'dns_socket_error' : 'socket_lookup_ok'));
-        socket.once('connect', () => stages.push('tcp_connected'));
-        socket.once('secureConnect', () => stages.push('tls_connected'));
-      });
-      req.setTimeout(45000, () => req.destroy(new Error('Upstream socket timeout')));
-      if (signal.aborted) abort();
-      else signal.addEventListener('abort', abort, { once: true });
-      req.once('close', () => signal.removeEventListener('abort', abort));
-      req.once('error', reject);
-      req.end();
-    } catch (error) {
-      reject(error);
-    }
-  });
-}
-
-async function openValidatedUpstream(initialUrl, headers, signal, stages) {
+async function fetchNativeValidated(initialUrl, headers, signal, stages) {
   let current = initialUrl;
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    const response = await requestPinned(current, headers, signal, stages);
-    if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
-      const location = response.headers.location;
-      response.resume();
-      if (!location || redirects === MAX_REDIRECTS) {
-        throw new Error('Upstream redirect limit exceeded');
-      }
+    const parsed = new URL(current);
+    if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(current)) {
+      throw new Error('Native fetch URL rejected by GenDownload host policy');
+    }
+    stages.push('dns_validate_start');
+    const records = await dns.lookup(parsed.hostname, { all: true, verbatim: true });
+    const ipv4 = records.filter(record => record.family === 4);
+    if (!ipv4.length || ipv4.some(record => !isPublicIpv4(record.address))) {
+      throw new Error('Native fetch destination did not resolve to a public IPv4');
+    }
+    stages.push('dns_validate_public');
+    const response = await fetch(current, { method: 'GET', headers, redirect: 'manual', signal });
+    stages.push('native_fetch_response_' + response.status);
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
+      if (!location || redirects === MAX_REDIRECTS) throw new Error('Native fetch redirect limit exceeded');
       current = new URL(location, current).toString();
-      if (!isAllowedGenDownloadStreamUrl(current)) {
-        throw new Error('Redirect target rejected by GenDownload host policy');
-      }
+      if (!isAllowedGenDownloadStreamUrl(current)) throw new Error('Native fetch redirect target rejected');
       continue;
     }
-    return { response, finalHost: new URL(current).hostname };
+    return { response, finalHost: parsed.hostname };
   }
-  throw new Error('Could not resolve upstream redirect chain');
+  throw new Error('Native fetch could not resolve redirect chain');
 }
 
 async function extractVideoChoice() {
@@ -119,187 +79,21 @@ async function extractVideoChoice() {
   return selected;
 }
 
-async function runFfprobe(inputUrl) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.env.FFPROBE_BINARY || '/usr/bin/ffprobe', [
-      '-hide_banner', '-loglevel', 'debug',
-      '-protocol_whitelist', 'http,tcp',
-      '-show_entries',
-      'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration,size',
-      '-of', 'json', inputUrl
-    ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-    let stdout = '';
-    let stderr = '';
-    let settled = false;
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      finish(new Error('FFprobe proxy timeout'));
-    }, MAX_PROBE_MS);
-
-    function finish(error, result) {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (error) reject(error);
-      else resolve(result);
-    }
-
-    child.stdout.on('data', chunk => { stdout += chunk.toString(); });
-    child.stderr.on('data', chunk => {
-      stderr = (stderr + chunk.toString()).slice(-1024 * 1024);
-    });
-    child.once('error', finish);
-    child.once('close', (code, signal) => {
-      if (code !== 0) {
-        const safe = stderr.split('\n').filter(line => !/https?:\/\//i.test(line)).slice(-25).join('\n');
-        return finish(new Error('FFprobe proxy exited code=' + code + ' signal=' + (signal || 'none') + '\n' + safe));
-      }
-      try {
-        const data = JSON.parse(stdout);
-        const video = (data.streams || []).find(stream => stream.codec_type === 'video');
-        const audio = (data.streams || []).find(stream => stream.codec_type === 'audio');
-        finish(null, {
-          video: video ? {
-            codec: video.codec_name || null,
-            width: video.width || null,
-            height: video.height || null,
-            frameRate: video.r_frame_rate || null
-          } : null,
-          audio: audio ? { codec: audio.codec_name || null } : null,
-          durationSeconds: Number(data.format?.duration) || null
-        });
-      } catch (error) {
-        finish(new Error('Invalid FFprobe JSON: ' + error.message));
-      }
-    });
-  });
-}
-
-async function fetchNativeValidated(initialUrl, headers, signal, stages) {
-  let current = initialUrl;
-  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-    const parsed = new URL(current);
-    if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(current)) {
-      throw new Error('Native fetch URL rejected by GenDownload host policy');
-    }
-    stages.push('dns_validate_start');
-    await resolvePinnedPublicIpv4(parsed.hostname);
-    stages.push('dns_validate_public');
-    const response = await fetch(current, {
-      method: 'GET',
-      headers,
-      redirect: 'manual',
-      signal
-    });
-    stages.push('native_fetch_response_' + response.status);
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      const location = response.headers.get('location');
-      await response.body?.cancel().catch(() => {});
-      if (!location || redirects === MAX_REDIRECTS) {
-        throw new Error('Native fetch redirect limit exceeded');
-      }
-      current = new URL(location, current).toString();
-      if (!isAllowedGenDownloadStreamUrl(current)) {
-        throw new Error('Native fetch redirect target rejected');
-      }
-      continue;
-    }
-    return { response, finalHost: parsed.hostname };
-  }
-  throw new Error('Native fetch could not resolve redirect chain');
-}
-
 async function main() {
-  const firstChoice = await extractVideoChoice();
-  const probeAbort = new AbortController();
-  const probeStages = [];
-  let probeBytes = 0;
-  let probeStatus = null;
-  let probeHost = null;
-  let probeRangeHeader = null;
-  let probeContentRange = null;
-  let probeAcceptRanges = null;
-  let proxyError = null;
-
-  const proxy = http.createServer(async (req, res) => {
-    if (req.url !== '/stream' || req.method !== 'GET') {
-      res.writeHead(404).end();
-      return;
-    }
-    try {
-      probeRangeHeader = req.headers.range || null;
-      const headers = {
-        'User-Agent': 'Lavf/62.3.100',
-        Accept: '*/*',
-        'Accept-Encoding': 'identity',
-        'Icy-MetaData': '1'
-      };
-      if (req.headers.range) headers.Range = req.headers.range;
-      const { response, finalHost } = await openValidatedUpstream(
-        firstChoice.item.url, headers, probeAbort.signal, probeStages
-      );
-      probeStatus = response.statusCode;
-      probeHost = finalHost;
-      probeContentRange = response.headers['content-range'] || null;
-      probeAcceptRanges = response.headers['accept-ranges'] || null;
-      res.statusCode = response.statusCode || 502;
-      for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-        if (response.headers[name] !== undefined) res.setHeader(name, response.headers[name]);
-      }
-      response.on('data', chunk => {
-        probeBytes += chunk.length;
-        if (probeBytes > MAX_PROBE_BYTES) {
-          proxyError = 'probe_byte_budget_exceeded';
-          response.destroy(new Error('Probe byte budget exceeded'));
-          res.destroy();
-        }
-      });
-      response.once('error', error => {
-        if (!probeAbort.signal.aborted) proxyError = error.message;
-        if (!res.destroyed) res.destroy();
-      });
-      res.once('close', () => {
-        if (!res.writableEnded && !response.destroyed) {
-          response.destroy();
-        }
-      });
-      response.pipe(res);
-    } catch (error) {
-      proxyError = error.message;
-      if (!res.headersSent) res.writeHead(502);
-      res.end('upstream rejected');
-    }
-  });
-
-  await new Promise((resolve, reject) => {
-    proxy.once('error', reject);
-    proxy.listen(0, '127.0.0.1', resolve);
-  });
-  const address = proxy.address();
+  const selected = await extractVideoChoice();
   const started = Date.now();
-  let probeResult = null;
-  let probeError = null;
-  try {
-    probeResult = await runFfprobe('http://127.0.0.1:' + address.port + '/stream');
-  } catch (error) {
-    probeError = error.message;
-  } finally {
-    probeAbort.abort();
-    await new Promise(resolve => proxy.close(resolve));
-  }
+  const probe = await probeGenDownloadStream(selected.item.url, {
+    timeoutMs: 20000,
+    maxBytes: MAX_PROBE_BYTES
+  });
 
-  if (!probeResult?.video || probeBytes <= 0 || probeBytes > MAX_PROBE_BYTES) {
-    throw new Error('Remote probe failed: ' + (probeError || proxyError || 'missing video metadata'));
-  }
-
-  // Simulate time for the user to choose a quality, then reopen the exact
-  // same signed URL with a normal GET (without Range). GenDownload ignored
-  // Range during probing, but a fresh full GET may still be reusable.
+  // Wait close to the two-minute format-token lifetime before reopening the
+  // same signed URL. This mirrors the user's time to choose a quality.
   const selectionDelayMs = 90000;
   await new Promise(resolve => setTimeout(resolve, selectionDelayMs));
 
   const downloadAbort = new AbortController();
+  const downloadTimer = setTimeout(() => downloadAbort.abort(), 240000);
   const downloadStages = [];
   let downloadStatus = null;
   let downloadHost = null;
@@ -307,7 +101,7 @@ async function main() {
   let downloadError = null;
   try {
     const { response, finalHost } = await fetchNativeValidated(
-      firstChoice.item.url,
+      selected.item.url,
       {
         'User-Agent': 'MediaGrabPro/1.0',
         Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
@@ -332,46 +126,46 @@ async function main() {
   } catch (error) {
     downloadError = error.message;
   } finally {
+    clearTimeout(downloadTimer);
     downloadAbort.abort();
   }
 
   const report = {
     success: Boolean(
-      probeResult.video.width > 0 && probeResult.video.height > 0 &&
-      probeBytes <= MAX_PROBE_BYTES &&
+      probe.video.width > 0 && probe.video.height > 0 &&
+      probe.probeBytes > 0 && probe.probeBytes <= MAX_PROBE_BYTES &&
       downloadStatus >= 200 && downloadStatus < 300 &&
-      downloadBytes > probeBytes && !downloadError
+      downloadBytes > probe.probeBytes && !downloadError
     ),
     elapsedMs: Date.now() - started,
-    selectedTier: firstChoice.label,
-    selectedProviderIndex: firstChoice.providerIndex,
+    selectedTier: selected.label,
+    selectedProviderIndex: selected.providerIndex,
     sameSignedUrlReusedAfterProbe: true,
     selectionDelayMs,
-    probeBytes,
-    probeHttpStatus: probeStatus,
-    probeRedirectFinalHost: probeHost,
-    probeRangeHeader,
-    probeRangeRequested: Boolean(probeRangeHeader),
-    probeContentRange,
-    probeAcceptRanges,
-    probeRangeSupportedByOrigin: probeStatus === 206 && Boolean(probeContentRange),
+    probeBytes: probe.probeBytes,
+    probeHttpStatus: probe.upstreamStatus,
+    probeRedirectFinalHost: probe.finalHost,
+    probeRangeHeader: probe.rangeHeader,
+    probeRangeRequested: Boolean(probe.rangeHeader),
+    probeContentRange: probe.contentRange,
+    probeAcceptRanges: probe.acceptRanges,
+    probeRangeSupportedByOrigin: probe.rangeSupported,
+    probeRequestCount: probe.requestCount,
     sameUrlDownloadHttpStatus: downloadStatus,
     sameUrlDownloadRedirectFinalHost: downloadHost,
     sameUrlDownloadBytes: downloadBytes,
-    video: probeResult.video,
-    audio: probeResult.audio,
-    durationSecondsObservedButUntrusted: probeResult.durationSeconds,
-    durationTrust: 'not used; FFprobe only inspected a partial stream prefix',
+    video: probe.video,
+    audio: probe.audio,
+    probeElapsedMs: probe.elapsedMs,
     probeByteBudget: MAX_PROBE_BYTES,
     sameUrlDownloadByteLimit: MAX_STREAM_BYTES,
-    probeProxyError: proxyError,
+    probeRequestStages: probe.requestStages,
     sameUrlDownloadError: downloadError,
-    probeRequestStages: probeStages,
     sameUrlDownloadRequestStages: downloadStages,
     downloadImplementation: 'Node native fetch with manual redirect validation'
   };
   console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
-  if (!report.success) throw new Error('Probe plus fresh extraction download did not pass');
+  if (!report.success) throw new Error('Remote FFprobe plus same-URL native-fetch download did not pass');
 }
 
 main().catch(error => {
