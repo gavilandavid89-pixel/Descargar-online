@@ -225,6 +225,10 @@ function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
     job.updatedAt = Date.now();
     clearTimeout(job.timer);
     job.controller.abort(new Error('El análisis remoto se canceló porque comenzó la descarga.'));
+    console.info('[gendownload background analysis cancelled]', JSON.stringify({
+        diagnosticId: job.diagnosticId, reason, completed: job.completed, total: job.total,
+        elapsedMs: job.updatedAt - job.createdAt
+    }));
     return true;
 }
 
