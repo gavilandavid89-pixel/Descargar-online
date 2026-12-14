@@ -231,6 +231,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const ls=logs();
   const dline=ls.filter(l=>(l.includes('[download delivered]')||l.includes('[provider direct delivery]')||l.includes('[mobile direct delivery]')||l.includes('[download failed]'))&&(l.includes('"platform":"'+platform+'"')||l.includes('platform='+platform))).at(-1);
   if(dline){const i=dline.indexOf('{');if(i>=0)try{p.download.serverEvent=JSON.parse(dline.slice(i))}catch{}}
+  const providerLine=ls.filter(l=>l.includes('[provider video received]')&&l.includes('"platform":"'+platform+'"')).at(-1);
+  if(providerLine){const i=providerLine.indexOf('{');if(i>=0)try{p.download.providerTransfer=JSON.parse(providerLine.slice(i)).transferTimings||null}catch{}}
   const mline=ls.filter(l=>l.includes('[mini-agent decision]')&&l.includes('"platform":"'+platform+'"')).at(-1);
   if(mline){const i=mline.indexOf('{');if(i>=0)try{p.download.quality=JSON.parse(mline.slice(i))}catch{}}
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';

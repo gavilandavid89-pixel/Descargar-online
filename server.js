@@ -3754,6 +3754,9 @@ async function downloadGenDownloadVideo(url, destination, signal) {
     }
     const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
     const maxBytes = 512 * 1024 * 1024;
+    const transferStartedAt = Date.now();
+    let responseHeadersAt = 0;
+    let firstByteAt = 0;
     try {
         const response = await fetchValidatedPublicUrl(url, {
             method: 'GET',
@@ -3766,6 +3769,7 @@ async function downloadGenDownloadVideo(url, destination, signal) {
                 'Accept-Encoding': 'identity'
             }
         });
+        responseHeadersAt = Date.now();
         if (!response.ok || !response.body) {
             const errorType = String(response.headers.get('content-type') || '').toLowerCase();
             let providerError = '';
@@ -3796,6 +3800,7 @@ async function downloadGenDownloadVideo(url, destination, signal) {
         let received = 0;
         const limiter = new Transform({
             transform(chunk, encoding, callback) {
+                if (!firstByteAt) firstByteAt = Date.now();
                 received += chunk.length;
                 callback(received > maxBytes
                     ? new Error('El vídeo supera el límite de tamaño permitido.')
@@ -3834,7 +3839,13 @@ async function downloadGenDownloadVideo(url, destination, signal) {
             contentDisposition: disposition ? disposition.slice(0, 300) : null,
             providerFilename,
             etag: response.headers.get('etag') || null,
-            lastModified: response.headers.get('last-modified') || null
+            lastModified: response.headers.get('last-modified') || null,
+            transferTimings: {
+                responseHeadersMs: responseHeadersAt - transferStartedAt,
+                firstByteMs: firstByteAt ? firstByteAt - transferStartedAt : null,
+                bodyTransferMs: firstByteAt ? Date.now() - firstByteAt : null,
+                totalMs: Date.now() - transferStartedAt
+            }
         };
     } finally {
         timeout.cleanup();
@@ -4221,7 +4232,8 @@ app.post('/api/download-best', async (req, res) => {
                 contentRange: received.contentRange,
                 providerFilename: received.providerFilename,
                 etag: received.etag,
-                lastModified: received.lastModified
+                lastModified: received.lastModified,
+                transferTimings: received.transferTimings
             }));
         }
 

@@ -735,6 +735,16 @@ test('GenDownload FFprobe no bloquea /api/formats y publica estado para actualiz
     assert.ok(e2e.includes('REMOTE_PROBE_COMPLETED'));
 });
 
+test('GenDownload download telemetry separates provider response, first byte and transfer time', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.ok(server.includes('responseHeadersMs: responseHeadersAt - transferStartedAt'));
+    assert.ok(server.includes('firstByteMs: firstByteAt ? firstByteAt - transferStartedAt : null'));
+    assert.ok(server.includes('bodyTransferMs: firstByteAt ? Date.now() - firstByteAt : null'));
+    assert.ok(server.includes('transferTimings: received.transferTimings'));
+    assert.ok(e2e.includes('p.download.providerTransfer'));
+});
+
 test('GenDownload quality rows stay hidden behind skeletons until remote metadata finishes', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
