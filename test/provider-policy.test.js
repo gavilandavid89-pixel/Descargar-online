@@ -700,14 +700,16 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     const probe = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.ok(server.includes("require('./gendownload-format-probe')"));
-    assert.ok(server.includes('await probeGenDownloadFormats(providerFormats'));
-    assert.ok(server.includes('format.width = metadata.width'));
-    assert.ok(server.includes('format.height = metadata.height'));
-    assert.ok(server.includes('providerFormats.splice(0, providerFormats.length, ...probed)'));
+    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)'));
+    assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
+    assert.ok(server.includes('format.width = Number(metadata.width || 0)'));
+    assert.ok(server.includes('format.height = Number(metadata.height || 0)'));
+    assert.ok(server.includes('applyGenDownloadProbeSnapshot(cacheEntry, probedFormats)'));
     assert.ok(server.includes("console.info('[gendownload remote probe success]'"));
     assert.ok(server.includes("console.info('[gendownload remote probe summary]'"));
     assert.ok(server.includes('concurrency: 4'));
-    assert.ok(server.includes('budgetMs: 120000'));
+    assert.ok(server.includes('GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000'));
+    assert.ok(server.includes("app.post('/api/formats/analysis/:diagnosticId/cancel'"));
     assert.ok(probe.includes('batchController.abort(error)'));
     assert.ok(probe.includes('if (batchFailed || batchController.signal.aborted) return;'));
     assert.ok(probe.includes('qualityUnverified: true'));
@@ -719,7 +721,8 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
     assert.ok(ui.includes("f.qualityUnverified === true ? '' : globalThis.getVideoResolutionLabel(f)"));
-    assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data)'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
 });
 
@@ -745,6 +748,7 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('animate-spin'));
+    assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
     assert.ok(ui.includes('Verificando calidad disponible'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });
