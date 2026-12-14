@@ -2804,9 +2804,10 @@ app.post('/api/formats', async (req, res) => {
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
         const extractionCache = infoCache.get(url);
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
-        // Publicamos todas las etiquetas que el proveedor entregó en una única respuesta.
-        // La verificación autoritativa de dimensiones se realiza sobre el archivo completo
-        // antes de entregarlo; no hacemos sondas remotas lentas de cada URL firmada.
+        // GenDownload/YouTube ya inspecciona sus streams firmados con FFprobe remoto
+        // durante la extracción y conserva esos metadatos en caché para la descarga.
+        // Los demás proveedores mantienen su validación autoritativa sobre el archivo
+        // seleccionado, sin lanzar sondas HTTP especulativas de tamaño.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
