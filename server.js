@@ -12,6 +12,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
+const { probeGenDownloadFormats } = require('./gendownload-format-probe');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -1044,6 +1045,40 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // Mantener el orden original de GenDownload: no inferimos una jerarquía
         // de calidad a partir de resolución, bitrate, tamaño o FPS.
         }).filter(Boolean);
+
+        // YouTube puede devolver etiquetas de calidad que no coinciden con el medio.
+        // Inspeccionamos los streams firmados con FFprobe remoto (GET/range real, nunca
+        // HEAD especulativo), con concurrencia y presupuesto acotados. Los resultados
+        // se guardan en la caché de extracción y se reutilizan al descargar.
+        if (platform === 'youtube' && providerFormats.length) {
+            const probeStartedAt = Date.now();
+            const probed = await probeGenDownloadFormats(providerFormats, {
+                signal,
+                concurrency: 2,
+                budgetMs: 60000
+            });
+            const byFormatId = new Map(probed.map(format => [format.formatId, format]));
+            providerFormats.splice(0, providerFormats.length, ...probed);
+            for (const format of formats) {
+                const metadata = byFormatId.get(format.formatId);
+                if (!metadata) continue;
+                format.width = metadata.width;
+                format.height = metadata.height;
+                format.detectedWidth = metadata.detectedWidth;
+                format.detectedHeight = metadata.detectedHeight;
+                format.qualityUnverified = metadata.qualityUnverified;
+                format.metadataVerified = metadata.metadataVerified;
+                if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
+            }
+            console.info('[gendownload remote metadata]', JSON.stringify({
+                platform,
+                formatCount: probed.length,
+                verifiedCount: probed.filter(format => format.metadataVerified).length,
+                unverifiedCount: probed.filter(format => !format.metadataVerified).length,
+                elapsedMs: Date.now() - probeStartedAt,
+                concurrency: 2
+            }));
+        }
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
 
