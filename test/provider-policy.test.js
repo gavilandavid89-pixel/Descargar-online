@@ -164,7 +164,7 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
         'el análisis no debe consumir enlaces firmados mediante HEAD o Range');
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range especulativos para estimar tamaños/);
     assert.doesNotMatch(genDownloadBlock, /await probeGenDownloadFormats\(providerFormats/);
-    assert.match(source, /probeGenDownloadFormats\(cacheEntry\.providerFormats/);
+    assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
     assert.match(source, /deferCache: true/);
     assert.match(source, /primary-sequential-no-race/);
     assert.match(source, /unverifiedGenDownloadSelection && \/\^gendownload-\\d\+\$\//);
