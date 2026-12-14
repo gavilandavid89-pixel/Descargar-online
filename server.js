@@ -1056,7 +1056,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const probed = await probeGenDownloadFormats(providerFormats, {
                 signal,
                 concurrency: 4,
-                budgetMs: 30000
+                budgetMs: 120000
             });
             const byFormatId = new Map(probed.map(format => [format.formatId, format]));
             providerFormats.splice(0, providerFormats.length, ...probed);
