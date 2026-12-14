@@ -4,7 +4,8 @@ const { probeGenDownloadStream } = require('./gendownload-remote-probe');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 
 const DEFAULT_CONCURRENCY = 4;
-const DEFAULT_BUDGET_MS = 30000;
+// Preselection must tolerate slow signed-CDN headers across sequential batches.
+const DEFAULT_BUDGET_MS = 90000;
 // Shared by every request in this Node process, not one semaphore per URL analysis.
 const remoteProbeSemaphore = createSemaphore(4);
 
@@ -92,8 +93,8 @@ async function probeGenDownloadFormats(formats, options = {}) {
 
                 const probeStartedAt = Date.now();
                 const metadata = await probe(url, {
-                    timeoutMs: Math.min(30000, remainingMs),
-                    upstreamTimeoutMs: Math.min(27000, Math.max(1000, remainingMs - 1000)),
+                    timeoutMs: Math.min(60000, remainingMs),
+                    upstreamTimeoutMs: Math.min(57000, Math.max(1000, remainingMs - 1000)),
                     signal: options.signal
                 });
                 if (!validDimensions(metadata?.video)) throw new Error('FFprobe no devolvió dimensiones válidas.');
