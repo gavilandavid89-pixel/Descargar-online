@@ -52,8 +52,9 @@ test('YouTube muestra metadatos oficiales sin bloquear la extracción posterior 
     const getInfoStart = source.indexOf('async function getInfo(');
     const extractorCall = source.indexOf('runYtDlp(extractArgs', getInfoStart);
     const apiFallbackCall = source.indexOf('youtubeApiInfo || await getYouTubeApiInfo(url)', getInfoStart);
+    assert.ok(getInfoStart > 0);
+    assert.ok(apiRouteStart > getInfoStart);
     assert.ok(apiRouteCall > apiRouteStart, 'la ficha inicial puede usar la API oficial de metadatos');
-    assert.ok(getInfoStart > apiRouteCall);
     assert.ok(extractorCall > getInfoStart, 'la extracción de formatos arranca dentro de getInfo');
     assert.ok(apiFallbackCall > extractorCall, 'la API oficial solo se espera después de fallar la extracción');
     assert.doesNotMatch(source.slice(getInfoStart, extractorCall), /await getYouTubeApiInfo\\(url\\)/,
