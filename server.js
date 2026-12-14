@@ -11,7 +11,6 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { raceProviders } = require('./provider-race');
-const { mergeAlternativeVideoFormats } = require('./format-provider-merge');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
@@ -1787,11 +1786,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 }
                 ], signal, {
                     timeoutMs: 120000,
-                    // Si GenDownload gana, dejamos que yt-dlp termine un breve análisis
-                    // de metadatos. Sus formatos se añaden como opciones independientes.
-                    retainOnWinner: 'gendownload',
-                    retainProviders: ['yt-dlp'],
-                    retainTimeoutMs: 20000,
                     onTick: providers => {
                     latestRaceProviderStates = providers;
                     const providerSnapshot = { ...providers };
@@ -1823,25 +1817,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 diagnosticId, provider: winner.provider, elapsedMs: Date.now() - raceStartedAt
             }));
             if (winner.provider === 'gendownload') {
-                // Solo el ganador publica datos; yt-dlp aporta opciones descargables independientes.
-                const retainedYtDlp = (winner.retainedResults || []).find(result => result.provider === 'yt-dlp');
-                if (retainedYtDlp?.value) {
-                    const alternativeFormats = normalizeFormats(retainedYtDlp.value, platform);
-                    const mergedFormats = mergeAlternativeVideoFormats(winner.value.data.formats, alternativeFormats, 'yt-dlp');
-                    winner.value.data.formats = mergedFormats;
-                    winner.value.cacheEntry.data.formats = mergedFormats;
-                    console.info('[provider format enrichment]', JSON.stringify({
-                        diagnosticId, platform, provider: 'yt-dlp', role: 'metadata-enrichment', formats: mergedFormats.filter(format => format.sourceLabel === 'yt-dlp').length,
-                        primaryProvider: 'gendownload', metadataProvider: 'yt-dlp',
-                        providerFormats: mergedFormats.filter(format => format.sourceLabel === 'GenDownload').length,
-                        alternativeFormats: mergedFormats.filter(format => format.sourceLabel === 'yt-dlp').length,
-                        totalFormats: mergedFormats.length
-                    }));
-                } else {
-                    console.info('[provider format enrichment unavailable]', JSON.stringify({
-                        diagnosticId, platform, primaryProvider: 'gendownload', metadataProvider: 'yt-dlp'
-                    }));
-                }
+                // GenDownload es suficiente para publicar sus opciones. No esperamos a yt-dlp:
+                // si YouTube lo bloquea, el análisis no debe demorarse ni depender de ese extractor.
+                // Los metadatos que GenDownload no declara se mantienen como desconocidos hasta
+                // poder inspeccionar el archivo real durante la descarga.
                 infoCache.set(url, winner.value.cacheEntry);
                 return winner.value.data;
             }
