@@ -104,7 +104,11 @@ function requestPinned(url, headers, signal, markStage, timeoutMs, responseHeade
                     socket.once('connect', () => markStage('tcp_connected'));
                     socket.once('secureConnect', () => markStage('tls_connected'));
                 });
-                request.setTimeout(timeoutMs, () => request.destroy(new Error('El proveedor tardó demasiado en responder.')));
+                request.setTimeout(timeoutMs, () => {
+                    const error = new Error('El proveedor tardó demasiado en responder.');
+                    error.code = 'UPSTREAM_SOCKET_TIMEOUT';
+                    request.destroy(error);
+                });
                 if (signal?.aborted) abort();
                 else signal?.addEventListener('abort', abort, { once: true });
                 request.once('close', () => { clearHeaderTimer(); signal?.removeEventListener('abort', abort); });
@@ -378,10 +382,14 @@ async function probeGenDownloadStream(value, options = {}) {
             ', proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
             ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') +
             ', stages=' + stageSummary + ']');
-        failure.code = proxyErrorCode || probeErrorCode || 'REMOTE_PROBE_FAILED';
+        failure.code = proxyErrorCode || probeErrorCode ||
+            (upstreamStatus >= 400 ? 'UPSTREAM_HTTP_' + upstreamStatus : 'REMOTE_PROBE_FAILED');
         failure.phase = proxyErrorCode === 'UPSTREAM_HEADERS_TIMEOUT'
             ? 'upstream_headers'
-            : (proxyErrorCode ? 'upstream' : (probeErrorCode || probeError ? 'ffprobe' : 'unknown'));
+            : (proxyErrorCode ? 'upstream'
+                : (upstreamStatus >= 400 ? 'upstream_http'
+                    : (!stages.includes('upstream_first_byte') ? 'upstream_first_byte'
+                        : (probeErrorCode || probeError ? 'ffprobe' : 'unknown'))));
         failure.stageTimings = stageTimings;
         failure.stages = stages;
         failure.upstreamBytes = upstreamBytes;
