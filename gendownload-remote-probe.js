@@ -113,7 +113,7 @@ function runFfprobe(inputUrl, options) {
             '-protocol_whitelist', 'http,tcp',
             '-probesize', String(options.probeSizeBytes || 2 * 1024 * 1024),
             '-analyzeduration', String(options.analyzeDurationUs || 2000000),
-            '-rw_timeout', String(options.readTimeoutUs || 15000000),
+            '-rw_timeout', String(options.readTimeoutUs || 55000000),
             '-show_entries',
             'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate,sample_rate,channels',
             '-of', 'json',
@@ -223,10 +223,9 @@ async function probeGenDownloadStream(value, options = {}) {
         rangeHeader = req.headers.range || null;
         try {
             const headers = {
-                'User-Agent': 'Lavf/62.3.100',
-                Accept: '*/*',
-                'Accept-Encoding': 'identity',
-                'Icy-MetaData': '1'
+                'User-Agent': 'MediaGrabPro/1.0',
+                Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
+                'Accept-Encoding': 'identity'
             };
             if (rangeHeader) headers.Range = rangeHeader;
             const opened = await openValidatedUpstream(url, headers, controller.signal, stages, timeoutMs);
