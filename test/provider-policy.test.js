@@ -190,8 +190,11 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.match(source, /GENDOWNLOAD_BODY_IDLE_TIMEOUT/);
     assert.match(source, /downloadYoutubeGenDownloadFallback\(url, selected, outputTemplate, downloadAbortController\.signal\)/);
     assert.match(source, /yt-dlp no encontró la altura exacta solicitada/);
-    assert.match(source, /fetchValidatedPublicUrl\(url, \{[\s\S]*?maxRedirects: 4/);
-    assert.match(source, /validateUrl: parsed => parsed\.protocol === 'https:' && isAllowedGenDownloadStreamUrl\(parsed\.toString\(\)\)/);
+    assert.match(source, /https\.request\(parsed, \{/);
+    assert.match(source, /lookup: \(_hostname, lookupOptions, callback\)/);
+    assert.match(source, /transport: 'https_pinned_ipv4'/);
+    assert.match(source, /isAllowedGenDownloadStreamUrl\(nextUrl\)/);
+    assert.match(source, /socket\.once\('secureConnect'/);
     assert.match(source, /const maxBytes = 512 \* 1024 \* 1024/);
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
