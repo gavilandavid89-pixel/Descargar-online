@@ -168,3 +168,20 @@ test('the analysis budget also bounds time waiting for global probe admission', 
         setRemoteProbeAdmissionPaused(false);
     }
 });
+
+test('remote format analysis emits progressive updates as formats finish', async () => {
+    const updates = [];
+    const formats = [0, 1, 2].map(index => ({
+        formatId: 'progress-' + index,
+        url: 'https://dl.gendownload.com/api/stream?t=progress&i=' + index
+    }));
+    const result = await probeGenDownloadFormats(formats, {
+        concurrency: 1, budgetMs: 5000,
+        probe: async () => ({ video: { width: 1280, height: 720 }, audio: null }),
+        onProgress: update => updates.push(update)
+    });
+    assert.equal(result.length, 3);
+    assert.equal(updates.length, 3);
+    assert.deepEqual(updates.map(update => update.completed), [1, 2, 3]);
+    assert.ok(updates.every(update => update.total === 3 && update.result.ok));
+});
