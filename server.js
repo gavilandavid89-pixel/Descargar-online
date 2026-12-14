@@ -3042,8 +3042,16 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
         youtubeExtractionStatuses.delete(id);
         return res.status(404).json({ error: 'Estado de extracción no disponible.' });
     }
+    const cacheEntry = [...infoCache.values()].find(entry => entry?.diagnosticId === id);
+    const remoteProbe = cacheEntry?.providerName === 'gendownload' ? {
+        status: cacheEntry.remoteProbeCompletedAt ? 'completed' : (cacheEntry.remoteProbePromise ? 'running' : 'pending'),
+        completed: Boolean(cacheEntry.remoteProbeCompletedAt),
+        probed: Number(cacheEntry.remoteProbeStats?.probed || 0),
+        failed: Number(cacheEntry.remoteProbeStats?.failed || 0),
+        elapsedMs: Number(cacheEntry.remoteProbeStats?.elapsedMs || 0)
+    } : null;
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ diagnosticId: id, ...status });
+    res.json({ diagnosticId: id, ...status, ...(remoteProbe ? { remoteProbe } : {}) });
 });
 
 async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId) {
@@ -3165,10 +3173,31 @@ app.post('/api/formats', async (req, res) => {
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
     if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
     try {
-        const data = await getInfo(url, platform, true, undefined, diagnosticId);
+        const cachedAnalysis = infoCache.get(url);
+        const reuseCachedAnalysis = cachedAnalysis?.diagnosticId === diagnosticId &&
+            Date.now() - Number(cachedAnalysis.time || 0) < INFO_CACHE_TTL;
+        if (platform === 'youtube' && !reuseCachedAnalysis) {
+            setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
+        }
+        const data = await getInfo(url, platform, !reuseCachedAnalysis, undefined, diagnosticId);
         const extractionCache = infoCache.get(url);
+        let metadataVerificationPending = false;
+        if (extractionCache) extractionCache.diagnosticId = diagnosticId;
         if (extractionCache?.providerName === 'gendownload') {
-            await enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId);
+            const hasProbeCandidate = Array.isArray(extractionCache.providerFormats) &&
+                extractionCache.providerFormats.some(item => isAllowedGenDownloadStreamUrl(item.url));
+            if (hasProbeCandidate) {
+                const probeWasFresh = extractionCache.remoteProbeCompletedAt &&
+                    Date.now() - extractionCache.remoteProbeCompletedAt < INFO_CACHE_TTL;
+                metadataVerificationPending = !probeWasFresh;
+                // No bloqueamos la respuesta de formatos esperando al primer byte de GenDownload.
+                // La UI recibe opciones provisionales y consulta el estado hasta que FFprobe termine.
+                void enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId).catch(error => {
+                    console.warn('[gendownload remote probe background error]', JSON.stringify({
+                        diagnosticId, message: String(error?.message || error).slice(0, 400)
+                    }));
+                });
+            }
         }
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
@@ -3183,10 +3212,18 @@ app.post('/api/formats', async (req, res) => {
             extractionProvider: undefined,
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
-            formats: data.formats.filter(isAdvertisableVideoFormat).map(format => toPublicFormat(format, data.duration, url)),
+            formats: data.formats.filter(isAdvertisableVideoFormat).map(format => ({
+                ...toPublicFormat(format, data.duration, url),
+                ...(metadataVerificationPending ? { metadataVerificationPending: true } : {})
+            })),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url))
         };
-        res.json({ ...publicData, diagnosticId });
+        res.json({
+            ...publicData,
+            diagnosticId,
+            metadataVerificationPending,
+            remoteProbe: extractionCache?.remoteProbeStats || null
+        });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[formats failed]', JSON.stringify({
