@@ -50,8 +50,10 @@ function requestPinned(url, headers, signal) {
         method: 'GET',
         headers,
         servername: parsed.hostname,
-        lookup: (_hostname, _options, callback) =>
-          callback(null, pinned.address, pinned.family)
+        lookup: (_hostname, options, callback) => {
+          if (options?.all) callback(null, [pinned]);
+          else callback(null, pinned.address, pinned.family);
+        }
       }, resolve);
       const abort = () => req.destroy(new Error('Upstream request aborted'));
       if (signal.aborted) abort();
