@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { probeGenDownloadFormats } = require('../gendownload-format-probe');
+const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
 test('FFprobe dimensions replace misleading GenDownload quality labels', async () => {
     const formats = await probeGenDownloadFormats([{
@@ -106,4 +106,23 @@ test('the FFprobe semaphore is shared across simultaneous format analyses', asyn
     ]);
     assert.equal(first.length + second.length, 8);
     assert.equal(maximumActive, 4);
+});
+
+test('the analysis budget also bounds time waiting for global probe admission', async () => {
+    setRemoteProbeAdmissionPaused(true);
+    const startedAt = Date.now();
+    try {
+        const result = await probeGenDownloadFormats([{
+            formatId: 'queued',
+            url: 'https://dl.gendownload.com/api/stream?t=queued&i=1'
+        }], {
+            concurrency: 1,
+            budgetMs: 1000,
+            probe: async () => { throw new Error('must not start while admission is paused'); }
+        });
+        assert.equal(result[0].probeFailure, 'budget_exhausted');
+        assert.ok(Date.now() - startedAt < 2500);
+    } finally {
+        setRemoteProbeAdmissionPaused(false);
+    }
 });
