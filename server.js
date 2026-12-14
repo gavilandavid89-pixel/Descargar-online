@@ -3073,7 +3073,7 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                 try {
                     slot = await genDownloadProbeSemaphore.acquire();
                     const result = await probeGenDownloadStream(providerFormat.url, {
-                        timeoutMs: 12000,
+                        timeoutMs: 20000,
                         maxBytes: 2 * 1024 * 1024
                     });
                     const fpsParts = String(result.video.frameRate || '').split('/');
