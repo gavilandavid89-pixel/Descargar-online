@@ -3318,7 +3318,7 @@ async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
             partialStat.size > 512 * 1024 * 1024) {
             throw new Error('El MP4 reempaquetado está vacío o supera el límite permitido.');
         }
-        const outputProbe = await probeMedia(partialPath, { timeoutMs: 20000, signal });
+        const outputProbe = await probeMedia(partialPath, { timeoutMs: 20000, signal, operation: 'video-remux-output-validation' });
         if (!outputProbe.video || !outputProbe.audio || outputProbe.formatName.split(',').every(name => name !== 'mp4')) {
             throw new Error('El resultado no es un MP4 completo con audio y vídeo.');
         }
@@ -3350,33 +3350,31 @@ async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
     }
 }
 
-async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '') {
+async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '', signal = undefined) {
     // Cuando el proveedor entrega vídeo y audio por separado, solo se remultiplexan.
     // Matroska permite conservar códecs diversos sin forzar H.264/AAC ni reescalar.
     const finalPath = path.join(tempDir, id + '-original.mkv');
-    await new Promise((resolve, reject) => {
-        const args = [
-            '-hide_banner', '-loglevel', 'error', '-y',
-            '-i', videoPath, '-i', audioPath,
-            '-map', '0', '-map', '1',
-            '-map_metadata', '0', '-map_chapters', '0',
-            '-c', 'copy', '-f', 'matroska',
-            '-progress', 'pipe:2', '-nostats', finalPath
-        ];
-        const ffmpeg = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
-        let stderr = '';
-        ffmpeg.stderr.on('data', d => {
-            const chunk = d.toString();
-            stderr += chunk;
+    const args = [
+        '-hide_banner', '-loglevel', 'error', '-y',
+        '-i', videoPath, '-i', audioPath,
+        '-map', '0', '-map', '1',
+        '-map_metadata', '0', '-map_chapters', '0',
+        '-c', 'copy', '-f', 'matroska',
+        '-progress', 'pipe:2', '-nostats', finalPath
+    ];
+    await runFfmpeg(args, {
+        timeoutMs: 4 * 60 * 1000,
+        killGraceMs: 2500,
+        signal,
+        operation: 'video-separate-streams-remux',
+        onProgress: chunk => {
             if (jobId && /out_time_ms=/.test(chunk)) {
                 updateDownloadJob(jobId, {
                     status: 'active', phase: 'uniendo pistas sin recodificar',
                     message: 'Conservando los streams originales.'
                 });
             }
-        });
-        ffmpeg.on('error', reject);
-        ffmpeg.on('close', code => code === 0 ? resolve() : reject(new Error(stderr || 'No se pudieron unir las pistas sin recodificarlas.')));
+        }
     });
     return finalPath;
 }
@@ -3703,7 +3701,11 @@ async function runFfmpeg(args, options = {}) {
         if (options.signal?.aborted) abort();
         else options.signal?.addEventListener('abort', abort, { once: true });
         child.stderr.on('data', chunk => {
-            if (stderr.length < 128 * 1024) stderr += chunk.toString().slice(0, 128 * 1024 - stderr.length);
+            const textChunk = chunk.toString();
+            if (stderr.length < 128 * 1024) stderr += textChunk.slice(0, 128 * 1024 - stderr.length);
+            if (typeof options.onProgress === 'function') {
+                try { options.onProgress(textChunk); } catch {}
+            }
         });
         child.on('error', error => finish(reject, error));
         child.on('close', code => {
@@ -4100,22 +4102,39 @@ app.post('/api/download-best', async (req, res) => {
 
         // Inspeccionar cada archivo: no asumir que el primer MP4 es el vídeo.
         const inspected = [];
-        for (const name of files) {
-            const fullPath = path.join(downloadResult.outputDir, name);
-            try {
-                const mediaFacts = await probeMedia(fullPath);
-                inspected.push({ path: fullPath, ...mediaFacts });
-                console.info('[media metadata discovered]', JSON.stringify({
-                    platform, file: path.basename(name), bytes: Number((await fs.promises.stat(fullPath)).size),
-                    video: Boolean(mediaFacts.video), audio: Boolean(mediaFacts.audio),
-                    width: mediaFacts.width || null, height: mediaFacts.height || null,
-                    videoCodec: mediaFacts.videoCodec || null, audioCodec: mediaFacts.audioCodec || null,
-                    fps: mediaFacts.fps || null, bitrateKbps: mediaFacts.bitrateKbps || null,
-                    duration: mediaFacts.duration || null
-                }));
-            } catch (probeError) {
-                console.warn('[media probe skipped]', path.extname(name), probeError.message);
-            }
+        // FFprobe trabaja sobre archivos independientes. Procesamos como máximo
+        // dos a la vez: solapamos I/O sin saturar el CPU fraccional de Render.
+        for (let offset = 0; offset < files.length; offset += 2) {
+            const batch = files.slice(offset, offset + 2);
+            const results = await Promise.all(batch.map(async name => {
+                const fullPath = path.join(downloadResult.outputDir, name);
+                const probeStartedAt = Date.now();
+                try {
+                    const mediaFacts = await probeMedia(fullPath, {
+                        signal: downloadAbortController.signal,
+                        operation: 'video-source-validation'
+                    });
+                    const stat = await fs.promises.stat(fullPath);
+                    console.info('[media metadata discovered]', JSON.stringify({
+                        platform, file: path.basename(name), bytes: Number(stat.size),
+                        probeElapsedMs: Date.now() - probeStartedAt,
+                        video: Boolean(mediaFacts.video), audio: Boolean(mediaFacts.audio),
+                        width: mediaFacts.width || null, height: mediaFacts.height || null,
+                        videoCodec: mediaFacts.videoCodec || null, audioCodec: mediaFacts.audioCodec || null,
+                        fps: mediaFacts.frameRate || null, bitrateKbps: mediaFacts.bitrateKbps || null,
+                        duration: mediaFacts.duration || null
+                    }));
+                    return { path: fullPath, ...mediaFacts };
+                } catch (probeError) {
+                    console.warn('[media probe skipped]', JSON.stringify({
+                        platform, file: path.basename(name),
+                        elapsedMs: Date.now() - probeStartedAt,
+                        message: String(probeError?.message || probeError).slice(0, 400)
+                    }));
+                    return null;
+                }
+            }));
+            inspected.push(...results.filter(Boolean));
         }
         const videoFile = inspected.find(f => f.video);
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
@@ -4161,8 +4180,11 @@ app.post('/api/download-best', async (req, res) => {
             } else {
                 // Solo cambia el contenedor para alojar ambas pistas; -c copy evita
                 // cualquier recodificación de audio o vídeo.
-                finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId);
-                finalProbe = await probeMedia(finalPath);
+                finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId, downloadAbortController.signal);
+                finalProbe = await probeMedia(finalPath, {
+                    signal: downloadAbortController.signal,
+                    operation: 'video-merged-output-validation'
+                });
                 agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
             }
         }
