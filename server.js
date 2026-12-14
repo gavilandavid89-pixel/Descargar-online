@@ -93,6 +93,120 @@ if (resourceAdmissionController) resourceAdmissionController.start();
 else console.info('[resource admission] disabled outside Render unless explicitly enabled.');
 const downloadJobs = new Map();
 
+const genDownloadAnalysisJobs = new Map();
+const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000;
+const GENDOWNLOAD_ANALYSIS_TTL_MS = 5 * 60 * 1000;
+
+function applyGenDownloadProbeSnapshot(cacheEntry, probedFormats) {
+    if (!cacheEntry || !Array.isArray(probedFormats)) return;
+    const byId = new Map(probedFormats.map(format => [String(format.formatId), format]));
+    cacheEntry.providerFormats.splice(0, cacheEntry.providerFormats.length,
+        ...cacheEntry.providerFormats.map(format => ({ ...format, ...(byId.get(String(format.formatId)) || {}) })));
+    for (const format of cacheEntry.data?.formats || []) {
+        const metadata = byId.get(String(format.formatId));
+        if (!metadata) continue;
+        format.width = Number(metadata.width || 0);
+        format.height = Number(metadata.height || 0);
+        format.detectedWidth = metadata.detectedWidth || null;
+        format.detectedHeight = metadata.detectedHeight || null;
+        format.providerReportedWidth = metadata.providerReportedWidth || format.providerReportedWidth || null;
+        format.providerReportedHeight = metadata.providerReportedHeight || format.providerReportedHeight || null;
+        format.qualityUnverified = metadata.qualityUnverified === true;
+        format.metadataVerified = metadata.metadataVerified === true;
+        format.metadataVerificationPending = false;
+        if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
+    }
+    cacheEntry.time = Date.now();
+}
+
+function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
+    if (!cacheEntry || cacheEntry.providerName !== 'gendownload' ||
+        !Array.isArray(cacheEntry.providerFormats) || !cacheEntry.providerFormats.length ||
+        !Array.isArray(cacheEntry.data?.formats) || !cacheEntry.data.formats.length) return null;
+    const existing = genDownloadAnalysisJobs.get(diagnosticId);
+    if (existing && existing.url === url && existing.status === 'running') return existing;
+    const now = Date.now();
+    const controller = new AbortController();
+    const job = {
+        diagnosticId, url, cacheEntry, controller, status: 'running',
+        createdAt: now, updatedAt: now, completed: 0,
+        total: new Set(cacheEntry.providerFormats.map(format => format.url)).size,
+        publicTokens: new Map(), timer: null
+    };
+    job.timer = setTimeout(() => controller.abort(new Error('El análisis FFprobe alcanzó el límite general de 120 segundos.')), GENDOWNLOAD_ANALYSIS_BUDGET_MS);
+    job.timer.unref?.();
+    genDownloadAnalysisJobs.set(diagnosticId, job);
+    pruneGenDownloadAnalysisJobs();
+    probeGenDownloadFormats(cacheEntry.providerFormats.map(format => ({ ...format })), {
+        concurrency: 4, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
+        onProgress: progress => {
+            if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
+            const partial = cacheEntry.providerFormats.map(format => {
+                if (format.url !== progress.url) return format;
+                if (!progress.result?.ok) return { ...format, width: 0, height: 0, qualityUnverified: true, metadataVerified: false };
+                const video = progress.result.video;
+                return {
+                    ...format, width: Number(video.width), height: Number(video.height),
+                    detectedWidth: Number(video.width), detectedHeight: Number(video.height),
+                    qualityUnverified: false, metadataVerified: true,
+                    probeAudioAvailable: Boolean(progress.result.audio)
+                };
+            });
+            applyGenDownloadProbeSnapshot(cacheEntry, partial);
+            job.completed = progress.completed;
+            job.updatedAt = Date.now();
+        }
+    }).then(probed => {
+        if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
+        applyGenDownloadProbeSnapshot(cacheEntry, probed);
+        job.completed = job.total;
+        job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
+            ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
+        job.updatedAt = Date.now();
+    }).catch(error => {
+        if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
+        job.status = controller.signal.aborted ? 'cancelled' : 'failed';
+        job.errorCode = String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80);
+        job.updatedAt = Date.now();
+    }).finally(() => clearTimeout(job.timer));
+    return job;
+}
+
+function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
+    const job = genDownloadAnalysisJobs.get(String(diagnosticId || ''));
+    if (!job || job.status !== 'running') return false;
+    job.status = 'cancelled';
+    job.cancelReason = reason;
+    job.updatedAt = Date.now();
+    clearTimeout(job.timer);
+    job.controller.abort(new Error('El análisis remoto se canceló porque comenzó la descarga.'));
+    return true;
+}
+
+function pruneGenDownloadAnalysisJobs() {
+    const now = Date.now();
+    for (const [id, job] of genDownloadAnalysisJobs) {
+        if (now - job.updatedAt > GENDOWNLOAD_ANALYSIS_TTL_MS) {
+            cancelGenDownloadAnalysis(id, 'expired');
+            genDownloadAnalysisJobs.delete(id);
+        }
+    }
+}
+
+function getGenDownloadAnalysisPayload(job) {
+    const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens));
+    const verified = formats.filter(format => format.metadataVerified === true).length;
+    return {
+        diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
+        total: job.total, verified, formats,
+        metadataVerificationPending: job.status === 'running',
+        metadataVerificationFailed: ['partial', 'failed', 'cancelled'].includes(job.status),
+        elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
+    };
+}
+
+
 function updateDownloadJob(jobId, patch) {
     if (!/^[a-f0-9]{16,32}$/i.test(String(jobId || ''))) return;
     const now = Date.now();
@@ -1047,72 +1161,27 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // de calidad a partir de resolución, bitrate, tamaño o FPS.
         }).filter(Boolean);
 
-        // YouTube puede devolver etiquetas de calidad que no coinciden con el medio.
-        // Inspeccionamos los streams firmados con FFprobe remoto (GET/range real, nunca
-        // HEAD especulativo), con concurrencia y presupuesto acotados. Los resultados
-        // se guardan en la caché de extracción y se reutilizan al descargar.
-        if (platform === 'youtube' && providerFormats.length) {
-            const probeStartedAt = Date.now();
-            const probed = await probeGenDownloadFormats(providerFormats, {
-                signal,
-                concurrency: 4,
-                budgetMs: 120000
-            });
-            const byFormatId = new Map(probed.map(format => [format.formatId, format]));
-            providerFormats.splice(0, providerFormats.length, ...probed);
+        // Devolver GenDownload sin esperar a FFprobe. Las dimensiones declaradas
+        // por YouTube se conservan solo como referencia, nunca como calidad confirmada.
+        if (platform === 'youtube') {
+            for (const format of providerFormats) {
+                format.providerReportedWidth = Number(format.width || 0) || null;
+                format.providerReportedHeight = Number(format.height || 0) || null;
+                format.width = 0;
+                format.height = 0;
+                format.qualityUnverified = true;
+                format.metadataVerified = false;
+            }
             for (const format of formats) {
-                const metadata = byFormatId.get(format.formatId);
-                if (!metadata) continue;
-                format.width = metadata.width;
-                format.height = metadata.height;
-                format.detectedWidth = metadata.detectedWidth;
-                format.detectedHeight = metadata.detectedHeight;
-                format.qualityUnverified = metadata.qualityUnverified;
-                format.metadataVerified = metadata.metadataVerified;
-                if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
+                const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
+                format.providerReportedWidth = providerFormat?.providerReportedWidth || null;
+                format.providerReportedHeight = providerFormat?.providerReportedHeight || null;
+                format.width = 0;
+                format.height = 0;
+                format.qualityUnverified = true;
+                format.metadataVerified = false;
+                format.metadataVerificationPending = true;
             }
-            for (const format of probed) {
-                const probeEvent = {
-                    diagnosticId: options.diagnosticId || null,
-                    platform,
-                    formatId: format.formatId,
-                    quality: format.label || null,
-                    actualWidth: format.detectedWidth || 0,
-                    actualHeight: format.detectedHeight || 0,
-                    probeBytes: format.probeBytes || 0,
-                    elapsedMs: format.probeElapsedMs || 0,
-                    stageTimings: format.probeStageTimings || []
-                };
-                if (format.metadataVerified) {
-                    console.info('[gendownload remote probe success]', JSON.stringify(probeEvent));
-                } else {
-                    console.warn('[gendownload remote probe failed]', JSON.stringify({
-                        ...probeEvent,
-                        reason: format.probeFailure || 'probe_not_run',
-                        error: format.probeError || null,
-                        queueWaitMs: format.probeQueueWaitMs || 0
-                    }));
-                }
-            }
-            const verifiedProbeCount = probed.filter(format => format.metadataVerified).length;
-            const failedProbeCount = probed.length - verifiedProbeCount;
-            console.info('[gendownload remote probe summary]', JSON.stringify({
-                diagnosticId: options.diagnosticId || null,
-                platform,
-                probed: verifiedProbeCount,
-                failed: failedProbeCount,
-                elapsedMs: Date.now() - probeStartedAt,
-                formats: probed.length
-            }));
-            console.info('[gendownload remote metadata]', JSON.stringify({
-                diagnosticId: options.diagnosticId || null,
-                platform,
-                formatCount: probed.length,
-                verifiedCount: verifiedProbeCount,
-                unverifiedCount: failedProbeCount,
-                elapsedMs: Date.now() - probeStartedAt,
-                concurrency: 4
-            }));
         }
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
@@ -1973,6 +2042,12 @@ app.post('/api/info', async (req, res) => {
             }
         }
         const data = await getInfo(url, platform, false, undefined, diagnosticId);
+        const infoCacheEntry = infoCache.get(url);
+        if (infoCacheEntry) infoCacheEntry.diagnosticId = diagnosticId;
+        const analysisJob = platform === 'youtube'
+            ? startGenDownloadAnalysis(url, diagnosticId, infoCacheEntry)
+            : null;
+
         if (platform === 'youtube') {
             console.info('[youtube format variants]', JSON.stringify({
                 diagnosticId,
@@ -1998,7 +2073,10 @@ app.post('/api/info', async (req, res) => {
         const publicData = Array.isArray(data.formats)
             ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
-        res.json({ ...publicData, diagnosticId });
+        res.json({
+            ...publicData, diagnosticId,
+            ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
+        });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[analysis failed]', JSON.stringify({
@@ -2716,7 +2794,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
-function toPublicFormat(format, _duration, sourceUrl) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2750,9 +2828,11 @@ function toPublicFormat(format, _duration, sourceUrl) {
         if (entry.expiresAt <= now) publicFormatTokens.delete(token);
     }
     const internalId = String(internalFormatId || '');
-    const publicToken = internalId && sourceUrl
-        ? crypto.randomBytes(18).toString('hex')
-        : '';
+    let publicToken = internalId && sourceUrl ? tokenMap?.get(internalId) : '';
+    if (internalId && sourceUrl && !publicToken) {
+        publicToken = crypto.randomBytes(18).toString('hex');
+        tokenMap?.set(internalId, publicToken);
+    }
     if (publicToken) publicFormatTokens.set(publicToken, {
         sourceUrl, formatId: internalId, expiresAt: now + INFO_CACHE_TTL
     });
@@ -2779,6 +2859,24 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
     res.json({ diagnosticId: id, ...status });
 });
 
+app.get('/api/formats/analysis/:diagnosticId', (req, res) => {
+    pruneGenDownloadAnalysisJobs();
+    const id = String(req.params.diagnosticId || '');
+    if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de análisis no válido.' });
+    const job = genDownloadAnalysisJobs.get(id);
+    if (!job || Date.now() - job.updatedAt > GENDOWNLOAD_ANALYSIS_TTL_MS) return res.status(404).json({ error: 'Análisis no disponible.' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getGenDownloadAnalysisPayload(job));
+});
+
+app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
+    const id = String(req.params.diagnosticId || '');
+    if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de análisis no válido.' });
+    const cancelled = cancelGenDownloadAnalysis(id, 'download_started');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ cancelled });
+});
+
 app.post('/api/formats', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -2802,6 +2900,11 @@ app.post('/api/formats', async (req, res) => {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
+        const analysisCacheEntry = infoCache.get(url);
+        const analysisJob = platform === 'youtube'
+            ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
+            : null;
+
         const extractionCache = infoCache.get(url);
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
         // GenDownload/YouTube ya inspecciona sus streams firmados con FFprobe remoto
@@ -2822,15 +2925,14 @@ app.post('/api/formats', async (req, res) => {
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url)),
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
         };
         res.json({
             ...publicData,
             diagnosticId,
-            // Las calidades son las declaradas por el proveedor; la resolución real
-            // se valida con FFprobe después de descargar y antes de enviar el archivo.
+            ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
@@ -3570,6 +3672,8 @@ app.post('/api/download-audio', async (req, res) => {
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
     const platform = detectPlatform(url);
+    const analysisId = String(req.body?.analysisId || '');
+    if (/^[a-f0-9]{12}$/i.test(analysisId)) cancelGenDownloadAnalysis(analysisId, 'download_started');
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10 });
