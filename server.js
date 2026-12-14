@@ -3088,7 +3088,7 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                         timeoutMs: 35000,
                         readTimeoutUs: 32000000,
                         probeSizeBytes: 256 * 1024,
-                        analyzeDurationUs: 300000,
+                        analyzeDurationUs: 500000,
                         maxBytes: 512 * 1024
                     });
                     const fpsParts = String(result.video.frameRate || '').split('/');
@@ -3982,7 +3982,10 @@ app.post('/api/download-audio', async (req, res) => {
                         ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
                     await runBinary(attemptArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
                 },
-                refreshInfo: () => getInfo(url, platform, true, controller.signal),
+                refreshInfo: async () => {
+                    const refreshed = await getInfo(url, platform, true, controller.signal);
+                    return { ...refreshed, audioFormats: deduplicateAudioFormats(refreshed.audioFormats) };
+                },
                 onRetry: primaryError => console.warn('[instagram audio refresh retry]', JSON.stringify({
                     platform, reason: 'empty_media_response', attempt: 1,
                     processExitCode: Number.isInteger(primaryError?.code) ? primaryError.code : null,
