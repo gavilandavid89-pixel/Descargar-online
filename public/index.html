@@ -493,7 +493,16 @@
                 if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
                 try {
                     const response = await fetch('/api/formats/analysis/' + encodeURIComponent(analysisId), { cache: 'no-store' });
-                    if (!response.ok || currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    if (response.status === 404) {
+                        mostrarResultados({
+                            ...baseData, metadataVerificationPending: false,
+                            metadataVerificationFailed: true
+                        }, { preserveInteraction: true });
+                        stopGenDownloadAnalysisPolling();
+                        return;
+                    }
+                    if (!response.ok) throw new Error('No se pudo consultar el progreso del análisis.');
                     const status = await response.json();
                     if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
                     if (Number(status.revision || 0) !== lastRevision || status.status !== lastStatus) {
