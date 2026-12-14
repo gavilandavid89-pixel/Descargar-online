@@ -106,7 +106,9 @@ jobs:
         with:
           deno-version: v2.x
       - name: Install FFmpeg
-        uses: FedericoCarboni/setup-ffmpeg@v3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Verify FFmpeg installation
         run: |
           command -v ffmpeg
@@ -115,11 +117,8 @@ jobs:
       - name: Benchmark FFprobe concurrency and FFmpeg stream-copy remux
         run: node --test test/media-tools-benchmark.test.js
 
-      - name: Install distro FFprobe for comparison
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          /usr/bin/ffprobe -version
+      - name: Verify distro FFprobe for comparison
+        run: /usr/bin/ffprobe -version
       - name: Install runtime dependencies
         run: |
           python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
