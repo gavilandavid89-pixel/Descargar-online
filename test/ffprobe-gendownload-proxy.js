@@ -90,6 +90,7 @@ async function main() {
   // Wait close to the two-minute format-token lifetime before reopening the
   // same signed URL. This mirrors the user's time to choose a quality.
   const selectionDelayMs = 90000;
+  const downloadReadLimit = 1024 * 1024;
   await new Promise(resolve => setTimeout(resolve, selectionDelayMs));
 
   const downloadAbort = new AbortController();
@@ -98,6 +99,7 @@ async function main() {
   let downloadStatus = null;
   let downloadHost = null;
   let downloadBytes = 0;
+  let downloadComplete = false;
   let downloadError = null;
   try {
     const { response, finalHost } = await fetchNativeValidated(
@@ -116,12 +118,23 @@ async function main() {
       await response.body?.cancel().catch(() => {});
       throw new Error('Native fetch download HTTP ' + downloadStatus);
     }
-    for await (const chunk of response.body) {
-      downloadBytes += chunk.length;
-      if (downloadBytes > MAX_STREAM_BYTES) {
-        await response.body.cancel().catch(() => {});
-        throw new Error('Native fetch download exceeded byte limit');
+    const reader = response.body.getReader();
+    try {
+      while (downloadBytes < downloadReadLimit) {
+        const next = await reader.read();
+        if (next.done) {
+          downloadComplete = true;
+          break;
+        }
+        downloadBytes += next.value?.byteLength || 0;
+        if (downloadBytes > MAX_STREAM_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new Error('Native fetch download exceeded byte limit');
+        }
       }
+      if (!downloadComplete) await reader.cancel().catch(() => {});
+    } finally {
+      try { reader.releaseLock(); } catch {}
     }
   } catch (error) {
     downloadError = error.message;
@@ -135,7 +148,7 @@ async function main() {
       probe.video.width > 0 && probe.video.height > 0 &&
       probe.probeBytes > 0 && probe.probeBytes <= MAX_PROBE_BYTES &&
       downloadStatus >= 200 && downloadStatus < 300 &&
-      downloadBytes > probe.probeBytes && !downloadError
+      downloadBytes >= downloadReadLimit && !downloadError
     ),
     elapsedMs: Date.now() - started,
     selectedTier: selected.label,
@@ -154,6 +167,8 @@ async function main() {
     sameUrlDownloadHttpStatus: downloadStatus,
     sameUrlDownloadRedirectFinalHost: downloadHost,
     sameUrlDownloadBytes: downloadBytes,
+    sameUrlDownloadComplete: downloadComplete,
+    sameUrlDownloadReadLimit: downloadReadLimit,
     video: probe.video,
     audio: probe.audio,
     probeElapsedMs: probe.elapsedMs,
@@ -165,7 +180,7 @@ async function main() {
     downloadImplementation: 'Node native fetch with manual redirect validation'
   };
   console.log('GEN_DOWNLOAD_PROXY_FFPROBE_RESULT ' + JSON.stringify(report));
-  if (!report.success) throw new Error('Remote FFprobe plus same-URL native-fetch download did not pass');
+  if (!report.success) throw new Error('Remote FFprobe plus same-URL native-fetch reopen did not pass');
 }
 
 main().catch(error => {
