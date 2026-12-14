@@ -41,7 +41,7 @@ function runFfprobe(inputUrl) {
         const safeTail = stderr.split('\n')
           .filter(line => !/https?:\/\//i.test(line))
           .slice(-35).join('\n');
-        return finish(new Error('FFprobe exited ' + code + ':\n' + safeTail));
+        return finish(new Error('FFprobe exited code=' + code + ' signal=' + (signal || 'none') + ':\n' + safeTail));
       }
       try {
         const data = JSON.parse(stdout);
