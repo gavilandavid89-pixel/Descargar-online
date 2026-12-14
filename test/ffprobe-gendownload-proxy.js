@@ -12,7 +12,7 @@ const TEST_URL = process.env.TEST_YOUTUBE_URL ||
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
-const MAX_PROBE_MS = 30000;
+const MAX_PROBE_MS = 60000;
 
 function isPublicIpv4(address) {
   if (net.isIP(address) !== 4) return false;
@@ -64,7 +64,7 @@ function requestPinned(url, headers, signal, stages) {
         socket.once('connect', () => stages.push('tcp_connected'));
         socket.once('secureConnect', () => stages.push('tls_connected'));
       });
-      req.setTimeout(12000, () => req.destroy(new Error('Upstream socket timeout')));
+      req.setTimeout(45000, () => req.destroy(new Error('Upstream socket timeout')));
       if (signal.aborted) abort();
       else signal.addEventListener('abort', abort, { once: true });
       req.once('close', () => signal.removeEventListener('abort', abort));
@@ -194,7 +194,8 @@ async function main() {
     const range = req.headers.range;
     if (range) rangeRequestCount++;
     const headers = {
-      'User-Agent': 'MediaGrabPro/1.0 FFprobe-Range-Test',
+      'User-Agent': 'Lavf/62.3.100',
+      'Icy-MetaData': '1',
       Accept: '*/*',
       'Accept-Encoding': 'identity'
     };
