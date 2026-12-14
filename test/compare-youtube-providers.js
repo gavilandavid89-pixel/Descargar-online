@@ -6,7 +6,7 @@ const { performance } = require('node:perf_hooks');
 const { execFileSync } = require('node:child_process');
 
 const BASE = process.env.DOWNLOADER_BASE_URL || 'http://127.0.0.1:3000';
-const URL = String(process.env.TEST_YOUTUBE_URL || 'https://youtube.com/shorts/pTJMjGRxyUI').trim();
+const VIDEO_URL = String(process.env.TEST_YOUTUBE_URL || 'https://youtube.com/shorts/pTJMjGRxyUI').trim();
 const YTDLP = process.env.YTDLP_BINARY || 'yt-dlp';
 const OUT = process.env.PROVIDER_COMPARE_DIR || '/tmp/provider-comparison';
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -55,7 +55,7 @@ function runYtDlp(height, file) {
       '--no-playlist', '--no-warnings', '--newline', '--no-part',
       '--progress-template', 'download:PROGRESS:%(progress.downloaded_bytes)s',
       '-f', 'bv*[height<=' + height + ']+ba/b[height<=' + height + ']',
-      '--merge-output-format', 'mp4', '-o', file, URL
+      '--merge-output-format', 'mp4', '-o', file, VIDEO_URL
     ];
     const started = performance.now();
     let firstByteMs = null;
@@ -78,10 +78,10 @@ function runYtDlp(height, file) {
 }
 
 async function main() {
-  const parsedUrl = new URL(URL);
+  const parsedUrl = new URL(VIDEO_URL);
   const report = { url: parsedUrl.origin + parsedUrl.pathname, startedAt: new Date().toISOString(), target: null, genDownload: null, ytDlp: null, qualityComparable: false };
   const infoStart = performance.now();
-  const formatsResponse = await fetch(BASE + '/api/formats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: URL }), signal: AbortSignal.timeout(150000) });
+  const formatsResponse = await fetch(BASE + '/api/formats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: VIDEO_URL }), signal: AbortSignal.timeout(150000) });
   const formatsMs = Math.round(performance.now() - infoStart);
   if (!formatsResponse.ok) throw new Error('/api/formats HTTP ' + formatsResponse.status + ': ' + (await formatsResponse.text()).slice(0, 1000));
   const info = await formatsResponse.json();
@@ -93,7 +93,7 @@ async function main() {
 
   const genFile = path.join(OUT, 'youtube-gendownload.mp4');
   const genStart = performance.now();
-  const genResponse = await fetch(BASE + '/api/download-best', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: URL, height: Number(selected.height), formatId: String(selected.formatId) }), signal: AbortSignal.timeout(300000), redirect: 'follow' });
+  const genResponse = await fetch(BASE + '/api/download-best', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: VIDEO_URL, height: Number(selected.height), formatId: String(selected.formatId) }), signal: AbortSignal.timeout(300000), redirect: 'follow' });
   const genTransfer = await saveResponse(genResponse, genFile, genStart);
   report.genDownload = { ...genTransfer, quality: probe(genFile), file: path.basename(genFile) };
 
