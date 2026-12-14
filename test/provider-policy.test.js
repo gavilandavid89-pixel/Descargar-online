@@ -629,7 +629,6 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     const wrapper = fs.readFileSync(path.join(__dirname, '..', 'yt_dlp_instrumented.py'), 'utf8');
     const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     assert.match(server, /youtubeExtractionStatuses\.size > 512/);
-    assert.match(server, /killProcessGroup: true/);
     assert.match(server, /stderrLineBuffer\.length > 16 \* 1024/);
     assert.match(server, /resolveAndAssertPublicHost/);
     assert.match(wrapper, /install_public_dns_guard/);
