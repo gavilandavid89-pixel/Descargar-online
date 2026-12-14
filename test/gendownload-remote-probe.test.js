@@ -30,7 +30,16 @@ test('remote FFprobe forwards the configured read timeout to the child process',
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
     assert.match(source, /readTimeoutUs: options\.readTimeoutUs/);
-    assert.match(source, /options\.readTimeoutUs \|\| 32000000/);
+    assert.match(source, /options\.readTimeoutUs \|\| 60000000/);
+});
+
+test('remote FFprobe allows slow GenDownload headers but stops waiting immediately on an early response', () => {
+    const fs = require('node:fs');
+    const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
+    assert.match(source, /const DEFAULT_TIMEOUT_MS = 60000/);
+    assert.match(source, /Math\.min\(45000, Number\(options\.responseHeaderTimeoutMs\)\)/);
+    assert.match(source, /: 45000;/);
+    assert.match(source, /response => \{ clearHeaderTimer\(\); markStage\('upstream_headers'\)/);
 });
 
 test('remote FFprobe keeps bounded metadata reads and reports upstream timing on failures', () => {
