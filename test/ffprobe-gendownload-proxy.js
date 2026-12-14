@@ -236,23 +236,27 @@ async function main() {
   const address = proxy.address();
   const started = Date.now();
   let result;
+  let probeError = null;
   try {
     result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream');
+  } catch (error) {
+    probeError = error.message;
   } finally {
     abortController.abort();
     await new Promise(resolve => proxy.close(resolve));
   }
   const report = {
-    success: Boolean(result.video && result.video.width > 0 && result.video.height > 0),
+    success: Boolean(result?.video && result.video.width > 0 && result.video.height > 0),
+    probeError,
     elapsedMs: Date.now() - started,
     upstreamBytesRead: totalBytes,
     upstreamRequests: requestCount,
     rangeRequests: rangeRequestCount,
     upstreamHttpStatuses: statuses,
     redirectFinalHosts: [...new Set(finalHosts)],
-    video: result.video,
-    audio: result.audio,
-    durationSeconds: result.durationSeconds,
+    video: result?.video || null,
+    audio: result?.audio || null,
+    durationSeconds: result?.durationSeconds || null,
     budgetBytes: MAX_TOTAL_BYTES,
     serverErrors
   };
