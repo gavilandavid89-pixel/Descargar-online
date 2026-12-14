@@ -135,7 +135,6 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
    ...reportPlatform.remoteAnalysis,
    diagnosticId:id,status:latest?.status==='running'?'client_timeout':(latest?.status||reportPlatform.remoteAnalysis.status||'client_timeout'),
    budgetExceeded:latest?.status==='running',
-   if(latest?.status==='running')process.exitCode=1,
    completed:Number(latest?.completed||0),total:Number(latest?.total||0),
    verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
    elapsedMs:Date.now()-started,
@@ -152,6 +151,7 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
     stageTimings:event.stageTimings||[]
    }))
   };
+  if(reportPlatform.remoteAnalysis.budgetExceeded)process.exitCode=1;
  }catch(error){
   reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
  }
