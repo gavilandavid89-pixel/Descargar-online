@@ -66,6 +66,8 @@ jobs:
       - name: Check server and integration test syntax
         run: |
           node --check server.js
+          node --check gendownload-remote-probe.js
+          node --check test/gendownload-remote-probe.test.js
           node --check test/e2e-platform-download.js
           node --check test/ffprobe-gendownload-direct.js
           node --check test/ffprobe-gendownload-proxy.js
