@@ -125,6 +125,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         !Array.isArray(cacheEntry.data?.formats) || !cacheEntry.data.formats.length) return null;
     const existing = genDownloadAnalysisJobs.get(diagnosticId);
     if (existing && existing.url === url && existing.status === 'running') return existing;
+    if (existing && existing.status === 'running') cancelGenDownloadAnalysis(diagnosticId, 'superseded');
     const now = Date.now();
     const controller = new AbortController();
     // Cada diagnóstico trabaja sobre su propia instantánea. Dos solicitudes del
