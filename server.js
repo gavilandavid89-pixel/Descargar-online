@@ -28,6 +28,11 @@ const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
 const INFO_CACHE_TTL = 2 * 60 * 1000;
 const infoCache = new Map();
+const infoCacheEntryByData = new WeakMap();
+function cacheInfoEntry(url, entry) {
+    infoCache.set(url, entry);
+    if (entry?.data && typeof entry.data === 'object') infoCacheEntryByData.set(entry.data, entry);
+}
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
 const publicFormatTokens = new Map();
 const publicAudioFormatTokens = new Map();
@@ -148,7 +153,8 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         })),
         providerAudioFormats: (cacheEntry.providerAudioFormats || []).map(format => ({ ...format }))
     };
-    if (infoCache.get(url) === cacheEntry) infoCache.set(url, analysisCacheEntry);
+    infoCacheEntryByData.set(analysisCacheEntry.data, analysisCacheEntry);
+    if (infoCache.get(url) === cacheEntry) cacheInfoEntry(url, analysisCacheEntry);
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
         createdAt: now, updatedAt: now, completed: 0, revision: 0,
@@ -1612,7 +1618,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 providerRawMetadata: external.rawProviderMetadata || null,
                 providerName: 'gendownload'
             };
-            if (!options.deferCache) infoCache.set(url, cacheEntry);
+            if (!options.deferCache) cacheInfoEntry(url, cacheEntry);
             console.info('[provider attempt success]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
@@ -1665,7 +1671,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 timeoutMs: remainingExtractorTimeout(120000)
             });
             if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
-                infoCache.set(url, primaryProviderData.cacheEntry);
+                cacheInfoEntry(url, primaryProviderData.cacheEntry);
                 setYoutubeExtractionStatus(diagnosticId, {
                     status: 'completed',
                     winner: 'gendownload',
@@ -2105,7 +2111,7 @@ app.post('/api/info', async (req, res) => {
             }
         }
         const data = await getInfo(url, platform, false, undefined, diagnosticId);
-        const infoCacheEntry = infoCache.get(url);
+        const infoCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
         if (infoCacheEntry) infoCacheEntry.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, infoCacheEntry)
@@ -2965,7 +2971,7 @@ app.post('/api/formats', async (req, res) => {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
-        const analysisCacheEntry = infoCache.get(url);
+        const analysisCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
             : null;
