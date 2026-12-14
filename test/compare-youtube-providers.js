@@ -78,7 +78,8 @@ function runYtDlp(height, file) {
 }
 
 async function main() {
-  const report = { url: new URLObject(URL).origin + new URLObject(URL).pathname, startedAt: new Date().toISOString(), target: null, genDownload: null, ytDlp: null, qualityComparable: false };
+  const parsedUrl = new URL(URL);
+  const report = { url: parsedUrl.origin + parsedUrl.pathname, startedAt: new Date().toISOString(), target: null, genDownload: null, ytDlp: null, qualityComparable: false };
   const infoStart = performance.now();
   const formatsResponse = await fetch(BASE + '/api/formats', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: URL }), signal: AbortSignal.timeout(150000) });
   const formatsMs = Math.round(performance.now() - infoStart);
@@ -129,6 +130,4 @@ async function main() {
   console.log(md);
   if (!report.genDownload.matchesRequestedHeight || !report.ytDlp.matchesRequestedHeight || !report.qualityComparable) process.exitCode = 2;
 }
-
-function new URLObject(value) { return new URL(value); }
 main().catch(error => { console.error(error); process.exitCode = 1; });
