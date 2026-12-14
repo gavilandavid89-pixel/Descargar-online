@@ -26,10 +26,11 @@ function isPublicIpv4(address) {
 
 async function resolvePinnedPublicIpv4(hostname) {
     const records = await dns.lookup(hostname, { all: true, verbatim: true });
-    if (!records.length || records.some(record => !isPublicIpv4(record.address))) {
-        throw new Error('El destino del proveedor no resolvió exclusivamente a IPv4 pública.');
+    const ipv4Records = records.filter(record => record.family === 4);
+    if (!ipv4Records.length || ipv4Records.some(record => !isPublicIpv4(record.address))) {
+        throw new Error('El destino del proveedor no resolvió a una IPv4 pública compatible.');
     }
-    const record = records.find(item => item.family === 4);
+    const record = ipv4Records[0];
     if (!record) throw new Error('El proveedor no dispone de una dirección IPv4 pública compatible.');
     return record;
 }
