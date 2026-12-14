@@ -137,6 +137,7 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
    budgetExceeded:latest?.status==='running',
    completed:Number(latest?.completed||0),total:Number(latest?.total||0),
    verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
+   cancelReason:latest?.cancelReason||null,budgetReached:latest?.cancelReason==='budget_exceeded',
    elapsedMs:Date.now()-started,
    failures:events.filter(event=>event.marker.includes('[gendownload remote probe failed]')).map(event=>({
     formatId:event.formatId||null,phase:event.phase||null,stages:event.stages||[],
