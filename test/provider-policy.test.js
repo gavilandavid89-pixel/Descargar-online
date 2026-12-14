@@ -710,6 +710,8 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(probe.includes('qualityUnverified: true'));
     assert.ok(probe.includes('metadataVerified: true'));
     assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
+    assert.ok(probe.includes('remoteProbeSemaphore.setPaused(Boolean(paused))'));
+    assert.ok(server.includes('setRemoteProbeAdmissionPaused(event.paused)'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
