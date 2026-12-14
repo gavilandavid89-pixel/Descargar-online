@@ -694,12 +694,17 @@ test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actu
     assert.match(updater, /import yt_dlp, curl_cffi/);
 });
 
-test('GenDownload publica todas las etiquetas del proveedor sin sondas remotas previas', () => {
+test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva la caché', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const probe = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('formats: data.formats.filter(isAdvertisableVideoFormat)'));
-    assert.doesNotMatch(server, /format\.metadataVerified === true/);
-    assert.doesNotMatch(server, /enrichGenDownloadFormatsFromRemoteProbe/);
+    assert.ok(server.includes("require('./gendownload-format-probe')"));
+    assert.ok(server.includes('await probeGenDownloadFormats(providerFormats'));
+    assert.ok(server.includes('format.width = metadata.width'));
+    assert.ok(server.includes('format.height = metadata.height'));
+    assert.ok(server.includes('providerFormats.splice(0, providerFormats.length, ...probed)'));
+    assert.ok(probe.includes('qualityUnverified: true'));
+    assert.ok(probe.includes('metadataVerified: true'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
@@ -715,12 +720,13 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(e2e.includes('p.download.providerTransfer'));
 });
 
-test('YouTube muestra skeleton durante la extracción y luego todas las calidades declaradas', () => {
+test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('formats: data.formats.filter(isAdvertisableVideoFormat)'));
-    assert.doesNotMatch(server, /format\.metadataVerified === true/);
-    assert.match(server, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
+    assert.ok(server.includes('await probeGenDownloadFormats(providerFormats'));
+    assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth'));
+    assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight'));
+    assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('animate-spin'));
     assert.ok(ui.includes('Verificando calidad disponible'));
