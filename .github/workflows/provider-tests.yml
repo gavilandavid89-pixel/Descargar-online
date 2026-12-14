@@ -6,6 +6,7 @@ on:
       - main
       - refactor/platform-provider-isolation
       - diagnostics/provider-e2e
+      - experiment/gendownload-normalization
   pull_request:
     branches:
       - main
