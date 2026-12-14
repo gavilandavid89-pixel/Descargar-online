@@ -114,6 +114,7 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     requestCount: Number(metadata.requestCount || 0),
                     stageTimings: Array.isArray(metadata.stageTimings) ? metadata.stageTimings : []
                 });
+                if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: results.get(url) });
             } catch (error) {
                 if (options.signal?.aborted) throw error;
                 if (batchController.signal.aborted) {
@@ -129,6 +130,7 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     errorCode: String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80),
                     errorMessage: safeProbeError(error)
                 });
+                if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: results.get(url) });
                 // A failed inspection must not make the visitor wait for the
                 // remaining signed URLs: preserve GenDownload's original list.
                 batchFailed = true;
