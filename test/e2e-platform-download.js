@@ -147,35 +147,6 @@ async function testPlatform(platform,rawUrl,hosts){
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  if(audioFormats.length){
-   report.summary.audioAvailable++;
-   const as=Date.now();
-   try{
-    const audioSelected=audioFormats[0];
-    const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(240000),redirect:'follow'});
-    p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();
-    if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
-    if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
-    const audioReader=audioResponse.body?.getReader();if(!audioReader)throw new Error('Descarga MP3 sin cuerpo');
-    let audioBytes=0;const audioChunks=[];
-    try{while(true){const r=await audioReader.read();if(r.done)break;const chunk=Buffer.from(r.value||[]);audioBytes+=chunk.length;if(audioBytes>MAX_BYTES){await audioReader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}audioChunks.push(chunk)}}finally{try{audioReader.releaseLock()}catch{}}
-    if(audioBytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+audioBytes+' bytes');
-    const audioPath=path.join(DOWNLOAD_DIR,platform+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(audioChunks));
-    const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
-    const audioStream=audioProbe.streams?.find(s=>s.codec_type==='audio');
-    if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
-    p.audio.success=true;p.audio.bytes=audioBytes;p.audio.elapsedMs=Date.now()-as;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
-    report.summary.audioPassed++;
-    console.log('AUDIO_OK '+platform+' provider=no-verificado ms='+p.audio.elapsedMs+' bytes='+audioBytes);
-   }catch(audioError){
-    p.audio.error=String(audioError?.message||audioError);p.audio.elapsedMs=Date.now()-as;
-    report.summary.audioFailed++;
-    console.error('AUDIO_FAILED '+platform+': '+p.audio.error);
-   }
-  } else {
-   p.audio.status='not_available';
-   console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
-  }
   const selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
@@ -243,6 +214,35 @@ async function testPlatform(platform,rawUrl,hosts){
   if(providerLine){const i=providerLine.indexOf('{');if(i>=0)try{p.download.providerTransfer=JSON.parse(providerLine.slice(i)).transferTimings||null}catch{}}
   const mline=ls.filter(l=>l.includes('[mini-agent decision]')&&l.includes('"platform":"'+platform+'"')).at(-1);
   if(mline){const i=mline.indexOf('{');if(i>=0)try{p.download.quality=JSON.parse(mline.slice(i))}catch{}}
+  if(audioFormats.length){
+   report.summary.audioAvailable++;
+   const as=Date.now();
+   try{
+    const audioSelected=audioFormats[0];
+    const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(240000),redirect:'follow'});
+    p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();
+    if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
+    if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
+    const audioReader=audioResponse.body?.getReader();if(!audioReader)throw new Error('Descarga MP3 sin cuerpo');
+    let audioBytes=0;const audioChunks=[];
+    try{while(true){const r=await audioReader.read();if(r.done)break;const chunk=Buffer.from(r.value||[]);audioBytes+=chunk.length;if(audioBytes>MAX_BYTES){await audioReader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}audioChunks.push(chunk)}}finally{try{audioReader.releaseLock()}catch{}}
+    if(audioBytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+audioBytes+' bytes');
+    const audioPath=path.join(DOWNLOAD_DIR,platform+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(audioChunks));
+    const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
+    const audioStream=audioProbe.streams?.find(s=>s.codec_type==='audio');
+    if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
+    p.audio.success=true;p.audio.bytes=audioBytes;p.audio.elapsedMs=Date.now()-as;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
+    report.summary.audioPassed++;
+    console.log('AUDIO_OK '+platform+' provider=no-verificado ms='+p.audio.elapsedMs+' bytes='+audioBytes);
+   }catch(audioError){
+    p.audio.error=String(audioError?.message||audioError);p.audio.elapsedMs=Date.now()-as;
+    report.summary.audioFailed++;
+    console.error('AUDIO_FAILED '+platform+': '+p.audio.error);
+   }
+  } else {
+   p.audio.status='not_available';
+   console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
+  }
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
   console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' ms='+p.download.elapsedMs+' bytes='+bytes);
  }catch(e){p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';console.error('PLATFORM_FAILED '+platform+': '+p.error)}
