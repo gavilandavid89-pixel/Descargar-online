@@ -4,6 +4,7 @@ const http = require('node:http');
 const https = require('node:https');
 const dns = require('node:dns').promises;
 const net = require('node:net');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
 
@@ -25,15 +26,36 @@ function isPublicIpv4(address) {
     return true;
 }
 
-async function resolvePinnedPublicIpv4(hostname) {
-    const records = await dns.lookup(hostname, { all: true, verbatim: true });
+async function resolvePinnedPublicIpv4(hostname, signal, timeoutMs) {
+    let timer;
+    let abortHandler;
+    const lookup = dns.lookup(hostname, { all: true, verbatim: true });
+    const guards = [
+        lookup,
+        new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('La resolución DNS del proveedor superó el tiempo máximo.')), timeoutMs);
+            timer.unref?.();
+        })
+    ];
+    if (signal) {
+        guards.push(new Promise((_, reject) => {
+            abortHandler = () => reject(signal.reason || new Error('La resolución DNS fue cancelada.'));
+            if (signal.aborted) abortHandler();
+            else signal.addEventListener('abort', abortHandler, { once: true });
+        }));
+    }
+    let records;
+    try {
+        records = await Promise.race(guards);
+    } finally {
+        clearTimeout(timer);
+        if (abortHandler) signal?.removeEventListener('abort', abortHandler);
+    }
     const ipv4Records = records.filter(record => record.family === 4);
     if (!ipv4Records.length || ipv4Records.some(record => !isPublicIpv4(record.address))) {
         throw new Error('El destino del proveedor no resolvió a una IPv4 pública compatible.');
     }
-    const record = ipv4Records[0];
-    if (!record) throw new Error('El proveedor no dispone de una dirección IPv4 pública compatible.');
-    return record;
+    return ipv4Records[0];
 }
 
 function normalizeProbeRange(value, maxBytes) {
@@ -63,7 +85,7 @@ function requestPinned(url, headers, signal, markStage, timeoutMs) {
                     throw new Error('La URL del proveedor no superó la política HTTPS.');
                 }
                 markStage('dns_start');
-                const pinned = await resolvePinnedPublicIpv4(parsed.hostname);
+                const pinned = await resolvePinnedPublicIpv4(parsed.hostname, signal, timeoutMs);
                 markStage('dns_pinned_ipv4');
                 request = https.request(parsed, {
                     method: 'GET',
@@ -229,6 +251,7 @@ async function probeGenDownloadStream(value, options = {}) {
     const stages = [];
     const stageTimings = [];
     const startedAt = Date.now();
+    const proxyPath = '/stream-' + crypto.randomBytes(18).toString('hex');
     const markStage = stage => {
         stages.push(stage);
         stageTimings.push({ stage, elapsedMs: Date.now() - startedAt });
@@ -243,7 +266,7 @@ async function probeGenDownloadStream(value, options = {}) {
     let requestCount = 0;
 
     const proxy = http.createServer(async (req, res) => {
-        if (!['GET', 'HEAD'].includes(req.method) || req.url !== '/stream' || requestCount >= MAX_PROXY_REQUESTS) {
+        if (!['GET', 'HEAD'].includes(req.method) || req.url !== proxyPath || requestCount >= MAX_PROXY_REQUESTS) {
             res.writeHead(404).end();
             return;
         }
@@ -307,7 +330,7 @@ async function probeGenDownloadStream(value, options = {}) {
     let probeError = null;
     try {
         const address = proxy.address();
-        result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream', {
+        result = await runFfprobe('http://127.0.0.1:' + address.port + proxyPath, {
             timeoutMs,
             ffprobeBinary: options.ffprobeBinary,
             probeSizeBytes: options.probeSizeBytes,
