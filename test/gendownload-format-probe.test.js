@@ -9,7 +9,7 @@ test('the default preselection analysis budget allows slow GenDownload CDN respo
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
     assert.match(source, /const DEFAULT_BUDGET_MS = 120000/);
     const server = fs.readFileSync(require.resolve('../server'), 'utf8');
-    assert.match(server, /budgetMs: 120000/);
+    assert.match(server, /GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000/);
     assert.match(source, /timeoutMs: Math\.min\(60000, remainingMs\)/);
     assert.match(source, /upstreamTimeoutMs: Math\.min\(57000/);
 });
