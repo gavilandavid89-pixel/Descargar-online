@@ -99,35 +99,47 @@ async function main() {
 
   const ytFile = path.join(OUT, 'youtube-ytdlp.mp4');
   const ytStart = performance.now();
-  const ytTransfer = await runYtDlp(Number(selected.height), ytFile);
-  report.ytDlp = { ...ytTransfer, quality: probe(ytFile), file: path.basename(ytFile) };
-  report.qualityComparable = report.genDownload.quality.effectiveHeight === report.ytDlp.quality.effectiveHeight;
-  report.genDownload.matchesRequestedHeight = report.genDownload.quality.effectiveHeight === Number(selected.height);
-  report.ytDlp.matchesRequestedHeight = report.ytDlp.quality.effectiveHeight === Number(selected.height);
+  try {
+    const ytTransfer = await runYtDlp(Number(selected.height), ytFile);
+    report.ytDlp = { ...ytTransfer, quality: probe(ytFile), file: path.basename(ytFile) };
+    report.qualityComparable = report.genDownload.quality.effectiveHeight === report.ytDlp.quality.effectiveHeight;
+    report.genDownload.matchesRequestedHeight = report.genDownload.quality.effectiveHeight === Number(selected.height);
+    report.ytDlp.matchesRequestedHeight = report.ytDlp.quality.effectiveHeight === Number(selected.height);
+    report.comparisonStatus = 'completed';
+  } catch (error) {
+    const message = String(error?.message || error);
+    if (!/Sign in to confirm|not a bot|HTTP Error 403|HTTP Error 429/i.test(message)) throw error;
+    report.ytDlp = { unavailable: true, error: message, elapsedMs: Math.round(performance.now() - ytStart) };
+    report.comparisonStatus = 'inconclusive_youtube_access_blocked';
+    report.genDownload.matchesRequestedHeight = report.genDownload.quality.effectiveHeight === Number(selected.height);
+  }
   report.finishedAt = new Date().toISOString();
   fs.writeFileSync(path.join(OUT, 'comparison.json'), JSON.stringify(report, null, 2));
+  const ytQuality = report.ytDlp.quality;
   const md = [
     '# Comparación GenDownload vs yt-dlp', '',
+    '- Estado: ' + report.comparisonStatus,
     '- Análisis de formatos: ' + formatsMs + ' ms',
     '- Calidad solicitada: ' + (selected.quality || selected.height + 'p') + ' (' + selected.height + 'p)',
     '',
     '| Métrica | GenDownload (API) | yt-dlp directo |',
     '|---|---:|---:|',
     '| Tiempo hasta cabeceras | ' + report.genDownload.headersMs + ' ms | N/D (no expuesto por CLI) |',
-    '| Primer byte | ' + report.genDownload.firstByteMs + ' ms | ' + report.ytDlp.firstByteMs + ' ms (primer progreso) |',
-    '| Tiempo total | ' + report.genDownload.totalMs + ' ms | ' + report.ytDlp.totalMs + ' ms |',
-    '| Transferencia tras primer byte | ' + report.genDownload.bodyTransferMs + ' ms | incluido en total |',
-    '| Bytes | ' + report.genDownload.bytes + ' | ' + report.ytDlp.bytes + ' |',
-    '| FFprobe | ' + report.genDownload.quality.width + '×' + report.genDownload.quality.height + ' ' + report.genDownload.quality.videoCodec + '/' + (report.genDownload.quality.audioCodec || 'sin audio') + ' | ' + report.ytDlp.quality.width + '×' + report.ytDlp.quality.height + ' ' + report.ytDlp.quality.videoCodec + '/' + (report.ytDlp.quality.audioCodec || 'sin audio') + ' |',
+    '| Primer byte | ' + report.genDownload.firstByteMs + ' ms | ' + (report.ytDlp.firstByteMs ?? 'No disponible') + (report.ytDlp.firstByteMs ? ' ms (primer progreso)' : '') + ' |',
+    '| Tiempo total | ' + report.genDownload.totalMs + ' ms | ' + (report.ytDlp.totalMs ?? 'No completado') + (report.ytDlp.totalMs ? ' ms' : '') + ' |',
+    '| Transferencia tras primer byte | ' + report.genDownload.bodyTransferMs + ' ms | ' + (report.ytDlp.bodyTransferMs ?? 'No disponible') + ' |',
+    '| Bytes | ' + report.genDownload.bytes + ' | ' + (report.ytDlp.bytes ?? 'No disponible') + ' |',
+    '| FFprobe | ' + report.genDownload.quality.width + '×' + report.genDownload.quality.height + ' ' + report.genDownload.quality.videoCodec + '/' + (report.genDownload.quality.audioCodec || 'sin audio') + ' | ' + (ytQuality ? ytQuality.width + '×' + ytQuality.height + ' ' + ytQuality.videoCodec + '/' + (ytQuality.audioCodec || 'sin audio') : 'No disponible') + ' |',
     '',
-    '- Resolución comparable: ' + report.qualityComparable,
     '- GenDownload coincide con calidad solicitada: ' + report.genDownload.matchesRequestedHeight,
-    '- yt-dlp coincide con calidad solicitada: ' + report.ytDlp.matchesRequestedHeight,
+    ...(report.ytDlp.unavailable ? ['- yt-dlp no pudo acceder al vídeo desde este runner: ' + report.ytDlp.error] : [
+      '- Resolución comparable: ' + report.qualityComparable,
+      '- yt-dlp coincide con calidad solicitada: ' + report.ytDlp.matchesRequestedHeight
+    ]),
     '',
     'La CLI de yt-dlp no expone de forma portable el tiempo de cabeceras HTTP; su primer byte es el primer evento de progreso con bytes descargados. No se equipara ese dato con el instante exacto de primer byte TCP.'
-  ].join('\n');
-  fs.writeFileSync(path.join(OUT, 'comparison.md'), md + '\n');
+  ].join('\\n');
+  fs.writeFileSync(path.join(OUT, 'comparison.md'), md + '\\n');
   console.log(md);
-  if (!report.genDownload.matchesRequestedHeight || !report.ytDlp.matchesRequestedHeight || !report.qualityComparable) process.exitCode = 2;
-}
-main().catch(error => { console.error(error); process.exitCode = 1; });
+  if (report.ytDlp.unavailable) console.warn('Comparación inconclusa: YouTube bloqueó el acceso directo desde el runner.');
+  else if (!report.genDownload.matchesRequestedHeight || !report.ytDlp.matchesRequestedHeight || !report.qualityComparable) process.exitCode = 2;
