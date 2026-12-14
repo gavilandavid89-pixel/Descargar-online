@@ -707,7 +707,9 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes("console.info('[gendownload remote probe success]'"));
     assert.ok(server.includes("console.info('[gendownload remote probe summary]'"));
     assert.ok(server.includes('concurrency: 4'));
-    assert.ok(server.includes('budgetMs: 30000'));
+    assert.ok(server.includes('budgetMs: 120000'));
+    assert.ok(probe.includes('batchController.abort(error)'));
+    assert.ok(probe.includes('if (batchFailed || batchController.signal.aborted) return;'));
     assert.ok(probe.includes('qualityUnverified: true'));
     assert.ok(probe.includes('metadataVerified: true'));
     assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
