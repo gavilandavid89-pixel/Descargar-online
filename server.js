@@ -1117,10 +1117,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
 
-        // No hacemos HEAD ni GET Range sobre enlaces firmados durante el análisis.
-        // Algunas URL de proveedor son efímeras o pueden comportarse como enlaces de un solo uso.
-        // El tamaño JSON se conserva como aproximado; el tamaño exacto se obtiene al recibir
-        // el archivo durante la descarga, junto con sus encabezados HTTP.
+        // No hacemos HEAD ni GET Range especulativos para estimar tamaños.
+        // FFprobe usa GET Range acotados únicamente para inspeccionar metadatos del stream,
+        // detrás de un proxy con validación de host/redirecciones y límites de bytes/tiempo.
+        // No descargamos el archivo completo durante el análisis; el tamaño exacto se obtiene
+        // al recibir el archivo seleccionado durante la descarga.
         const reportedSizeCounts = new Map();
         for (const format of providerFormats) {
             const size = Number(format.filesize || 0);
