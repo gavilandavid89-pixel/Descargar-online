@@ -716,7 +716,7 @@
                             return;
                         }
                         formatsController.remoteProbePending = Boolean(formatsData.metadataVerificationPending);
-                        formatsController.remoteProbeDeadline = Date.now() + 90000;
+                        formatsController.remoteProbeDeadline = Date.now() + 45000;
                         formatsController.baseInfo = data;
                         mostrarResultados({
                             ...formatsData,
@@ -959,19 +959,39 @@
                 note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
                 note.setAttribute('role', 'status');
                 note.setAttribute('aria-live', 'polite');
-                note.textContent = 'Verificando dimensiones y pistas de audio en segundo plano. Puedes descargar; la calidad del archivo final se comprobará antes de entregarlo.';
+                note.textContent = 'Estamos comprobando las calidades disponibles. Enseguida aparecerán las opciones verificadas.';
                 formatsList.appendChild(note);
+
+                const placeholders = Math.max(1, Math.min(4, Number(data.metadataVerificationSlots || 2)));
+                for (let index = 0; index < placeholders; index++) {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl';
+                    row.setAttribute('aria-label', 'Verificando calidad disponible');
+                    const left = document.createElement('div');
+                    left.className = 'flex items-center gap-3 min-w-0';
+                    const spinner = document.createElement('span');
+                    spinner.className = 'inline-block h-4 w-4 shrink-0 rounded-full border-2 border-slate-600 border-t-indigo-400 animate-spin';
+                    spinner.setAttribute('aria-hidden', 'true');
+                    const skeleton = document.createElement('span');
+                    skeleton.className = 'block h-3 w-28 rounded-full bg-slate-700/80 animate-pulse';
+                    left.append(spinner, skeleton);
+                    const actionSkeleton = document.createElement('span');
+                    actionSkeleton.className = 'block h-7 w-20 rounded-lg bg-slate-700/70 animate-pulse';
+                    actionSkeleton.setAttribute('aria-hidden', 'true');
+                    row.append(left, actionSkeleton);
+                    formatsList.appendChild(row);
+                }
             } else if (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0 && Number(data.remoteProbe.probed || 0) === 0) {
                 const note = document.createElement('p');
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
-                note.textContent = 'No se pudieron verificar los metadatos remotos. La calidad del archivo final se comprobará antes de entregarlo.';
+                note.textContent = 'El proveedor no permitió verificar las calidades en este intento. Las etiquetas originales se conservan como referencia y la resolución real se comprobará antes de entregar el archivo.';
                 formatsList.appendChild(note);
             }
 
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
-            const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
+            const receivedFormats = data.metadataVerificationPending ? [] : (Array.isArray(data.formats) ? data.formats : []);
             // formatId identifica la pista, pero no define una calidad distinta.
             // Si todos los demás campos coinciden exactamente, conservar solo la
             // primera opción. Las diferencias en cualquier otro atributo se mantienen.
@@ -1055,7 +1075,7 @@
 
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
-            if (!Array.isArray(data.formats) || data.formats.length === 0) {
+            if (!data.metadataVerificationPending && (!Array.isArray(data.formats) || data.formats.length === 0)) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
@@ -1209,7 +1229,6 @@
         }
 
         document.getElementById('downloadAudioButton')?.addEventListener('click', () => {
-            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             const menu = document.getElementById('audioFormatsMenu');
             const button = document.getElementById('downloadAudioButton');
             if (button.dataset.mode === 'direct' && button.dataset.formatId) {
@@ -1223,7 +1242,6 @@
         });
 
         function ejecutarDescargaAudio(formatId) {
-            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             if (!currentUrl || !formatId) return;
             const form = document.createElement('form');
             form.method = 'POST';

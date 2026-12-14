@@ -24,3 +24,17 @@ test('remote FFprobe rejects URL credentials', async () => {
         /host permitido/
     );
 });
+
+test('remote FFprobe forwards the configured read timeout to the child process', () => {
+    const fs = require('node:fs');
+    const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
+    assert.match(source, /readTimeoutUs: options\.readTimeoutUs/);
+    assert.match(source, /options\.readTimeoutUs \|\| 32000000/);
+});
+
+test('remote FFprobe keeps bounded metadata reads and reports upstream timing on failures', () => {
+    const fs = require('node:fs');
+    const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
+    assert.match(source, /stageTimings=/);
+    assert.match(source, /proxyError=/);
+});

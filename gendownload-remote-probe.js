@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
-const DEFAULT_TIMEOUT_MS = 20000;
+const DEFAULT_TIMEOUT_MS = 30000;
 const MAX_REDIRECTS = 4;
 const MAX_PROXY_REQUESTS = 8;
 
@@ -113,7 +113,7 @@ function runFfprobe(inputUrl, options) {
             '-protocol_whitelist', 'http,tcp',
             '-probesize', String(options.probeSizeBytes || 2 * 1024 * 1024),
             '-analyzeduration', String(options.analyzeDurationUs || 2000000),
-            '-rw_timeout', String(options.readTimeoutUs || 55000000),
+            '-rw_timeout', String(options.readTimeoutUs || 32000000),
             '-show_entries',
             'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate,sample_rate,channels',
             '-of', 'json',
@@ -283,7 +283,8 @@ async function probeGenDownloadStream(value, options = {}) {
             timeoutMs,
             ffprobeBinary: options.ffprobeBinary,
             probeSizeBytes: options.probeSizeBytes,
-            analyzeDurationUs: options.analyzeDurationUs
+            analyzeDurationUs: options.analyzeDurationUs,
+            readTimeoutUs: options.readTimeoutUs
         });
     } catch (error) {
         probeError = error.message;
@@ -296,7 +297,13 @@ async function probeGenDownloadStream(value, options = {}) {
     }
 
     if (!result) {
-        throw new Error((probeError || proxyError || 'No se pudieron obtener metadatos del flujo GenDownload.') + ' [proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes + ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') + ', contentRange=' + String(contentRange || 'none') + ', stages=' + stages.join(',') + ']');
+        throw new Error((probeError || 'No se pudieron obtener metadatos del flujo GenDownload.') +
+            (proxyError ? ' [proxyError=' + String(proxyError).slice(0, 180) + ']' : '') +
+            ' [proxyRequests=' + requestCount + ', upstreamBytes=' + upstreamBytes +
+            ', upstreamStatus=' + upstreamStatus + ', range=' + String(rangeHeader || 'none') +
+            ', contentRange=' + String(contentRange || 'none') +
+            ', stages=' + stages.join(',') +
+            ', stageTimings=' + JSON.stringify(stageTimings) + ']');
     }
 
     return {

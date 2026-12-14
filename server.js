@@ -18,6 +18,7 @@ const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./downloa
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
+const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
@@ -3084,11 +3085,11 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                 try {
                     slot = await genDownloadProbeSemaphore.acquire();
                     const result = await probeGenDownloadStream(providerFormat.url, {
-                        timeoutMs: 60000,
-                        readTimeoutUs: 55000000,
-                        probeSizeBytes: 512 * 1024,
-                        analyzeDurationUs: 500000,
-                        maxBytes: 768 * 1024
+                        timeoutMs: 35000,
+                        readTimeoutUs: 32000000,
+                        probeSizeBytes: 256 * 1024,
+                        analyzeDurationUs: 300000,
+                        maxBytes: 512 * 1024
                     });
                     const fpsParts = String(result.video.frameRate || '').split('/');
                     const numerator = Number(fpsParts[0] || 0);
@@ -3965,52 +3966,44 @@ app.post('/api/download-audio', async (req, res) => {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            try {
-                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
-            } catch (primaryError) {
-                const primaryDetail = String(primaryError?.stderr || primaryError?.message || '');
-                const isInstagramEmptyMedia = platform === 'instagram' &&
-                    /instagram sent an empty media response|sent an empty media response/i.test(primaryDetail);
-                if (!isInstagramEmptyMedia) throw primaryError;
-
-                const retryStartedAt = Date.now();
-                console.warn('[instagram audio refresh retry]', JSON.stringify({
-                    platform, reason: 'empty_media_response', attempt: 1
-                }));
-                try {
-                    const refreshedInfo = await getInfo(url, platform, true, controller.signal);
-                    const refreshedFormats = deduplicateAudioFormats(refreshedInfo.audioFormats);
-                    const refreshedSelection = refreshedFormats.find(format =>
-                        audioFormatFingerprint(format) === tokenEntry.fingerprint
-                    );
-                    if (!refreshedSelection) {
-                        throw new Error('La misma pista de audio ya no está disponible tras actualizar los metadatos.');
-                    }
-                    await fs.promises.rm(sourcePath, { force: true });
-                    const retryArgs = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
-                        '--format', refreshedSelection.formatId, '--output', sourcePath,
+            const retryStartedAt = Date.now();
+            const retryResult = await runAudioDownloadWithInstagramRetry({
+                platform,
+                signal: controller.signal,
+                selected,
+                selectedFingerprint: tokenEntry.fingerprint,
+                fingerprint: audioFormatFingerprint,
+                download: async (format, attempt) => {
+                    if (attempt > 0) await fs.promises.rm(sourcePath, { force: true });
+                    const attemptArgs = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+                        '--format', format.formatId, '--output', sourcePath,
                         ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                         ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                         ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-                    await runBinary(retryArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
-                    info = refreshedInfo;
-                    selected = refreshedSelection;
-                    console.info('[instagram audio refresh retry success]', JSON.stringify({
-                        platform, elapsedMs: Date.now() - retryStartedAt
-                    }));
-                } catch (retryError) {
-                    console.warn('[instagram audio refresh retry failed]', JSON.stringify({
-                        platform,
-                        elapsedMs: Date.now() - retryStartedAt,
-                        processExitCode: retryError?.code ?? null,
-                        processSignal: retryError?.signal || null,
-                        message: String(retryError?.stderr || retryError?.message || retryError).slice(0, 500)
-                    }));
-                    if (/la misma pista de audio ya no está disponible/.test(String(retryError?.message || ''))) {
-                        throw primaryError;
-                    }
-                    throw retryError;
-                }
+                    await runBinary(attemptArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+                },
+                refreshInfo: () => getInfo(url, platform, true, controller.signal),
+                onRetry: primaryError => console.warn('[instagram audio refresh retry]', JSON.stringify({
+                    platform, reason: 'empty_media_response', attempt: 1,
+                    processExitCode: Number.isInteger(primaryError?.code) ? primaryError.code : null,
+                    processSignal: primaryError?.signal || null
+                })),
+                onRetryFailure: (retryError, primaryError) => console.warn('[instagram audio refresh retry failed]', JSON.stringify({
+                    platform,
+                    elapsedMs: Date.now() - retryStartedAt,
+                    primaryProcessExitCode: Number.isInteger(primaryError?.code) ? primaryError.code : null,
+                    primaryProcessSignal: primaryError?.signal || null,
+                    retryProcessExitCode: Number.isInteger(retryError?.code) ? retryError.code : null,
+                    retryProcessSignal: retryError?.signal || null,
+                    message: String(retryError?.stderr || retryError?.message || retryError).slice(0, 500)
+                }))
+            });
+            if (retryResult.retried) {
+                info = retryResult.info;
+                selected = retryResult.selected;
+                console.info('[instagram audio refresh retry success]', JSON.stringify({
+                    platform, elapsedMs: Date.now() - retryStartedAt
+                }));
             }
             const sourceStat = await fs.promises.stat(sourcePath);
             if (!sourceStat.size || sourceStat.size > 512 * 1024 * 1024) throw new Error('El proveedor no entregó un archivo de audio válido o superó el límite.');
@@ -4033,7 +4026,14 @@ app.post('/api/download-audio', async (req, res) => {
         const detail = String(error?.stderr || error?.message || error || '');
         const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         const message = publicError.error;
-        console.error('[audio download failed]',JSON.stringify({platform,diagnosticCode:publicError.failureCode,elapsedMs:Date.now()-startedAt,message:detail.slice(0,800)}));
+        console.error('[audio download failed]',JSON.stringify({
+            platform,
+            diagnosticCode: publicError.failureCode,
+            processExitCode: Number.isInteger(error?.code) ? error.code : null,
+            processSignal: error?.signal || null,
+            elapsedMs: Date.now() - startedAt,
+            message: detail.slice(0, 800)
+        }));
         updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
         if(!clientDisconnected && !res.destroyed && !res.headersSent) res.status(502).json({error:message});
         else if(!res.destroyed && !res.writableEnded) res.destroy(error);
