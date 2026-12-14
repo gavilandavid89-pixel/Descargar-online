@@ -4012,7 +4012,7 @@ app.post('/api/download-best', async (req, res) => {
         }
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
-            const cachedExtraction = infoCache.get(url);
+            const cachedExtraction = requestedCacheEntry || infoCacheEntryByData.get(info) || infoCache.get(url);
             const providerFormat = cachedExtraction?.providerFormats?.find(item =>
                 item.formatId === selected.formatId && Number(item.height) === selectedHeight
             );
