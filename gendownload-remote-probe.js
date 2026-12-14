@@ -36,7 +36,7 @@ async function resolvePinnedPublicIpv4(hostname) {
     return record;
 }
 
-function requestPinned(url, headers, signal, stages, timeoutMs) {
+function requestPinned(url, headers, signal, markStage, timeoutMs) {
     return new Promise((resolve, reject) => {
         let settled = false;
         let request;
@@ -52,9 +52,9 @@ function requestPinned(url, headers, signal, stages, timeoutMs) {
                     !isAllowedGenDownloadStreamUrl(parsed.toString())) {
                     throw new Error('La URL del proveedor no superó la política HTTPS.');
                 }
-                stages.push('dns_start');
+                markStage('dns_start');
                 const pinned = await resolvePinnedPublicIpv4(parsed.hostname);
-                stages.push('dns_pinned_ipv4');
+                markStage('dns_pinned_ipv4');
                 request = https.request(parsed, {
                     method: 'GET',
                     headers,
@@ -63,12 +63,12 @@ function requestPinned(url, headers, signal, stages, timeoutMs) {
                         if (options?.all) callback(null, [pinned]);
                         else callback(null, pinned.address, pinned.family);
                     }
-                }, response => finish(resolve, response));
+                }, response => { markStage('upstream_headers'); finish(resolve, response); });
                 const abort = () => request.destroy(new Error('La inspección remota fue cancelada.'));
                 request.on('socket', socket => {
-                    stages.push('socket_assigned');
-                    socket.once('connect', () => stages.push('tcp_connected'));
-                    socket.once('secureConnect', () => stages.push('tls_connected'));
+                    markStage('socket_assigned');
+                    socket.once('connect', () => markStage('tcp_connected'));
+                    socket.once('secureConnect', () => markStage('tls_connected'));
                 });
                 request.setTimeout(timeoutMs, () => request.destroy(new Error('El proveedor tardó demasiado en responder.')));
                 if (signal?.aborted) abort();
@@ -83,10 +83,10 @@ function requestPinned(url, headers, signal, stages, timeoutMs) {
     });
 }
 
-async function openValidatedUpstream(initialUrl, headers, signal, stages, timeoutMs) {
+async function openValidatedUpstream(initialUrl, headers, signal, markStage, timeoutMs) {
     let current = initialUrl;
     for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
-        const response = await requestPinned(current, headers, signal, stages, timeoutMs);
+        const response = await requestPinned(current, headers, signal, markStage, timeoutMs);
         if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
             const location = response.headers.location;
             response.resume();
@@ -200,7 +200,12 @@ async function probeGenDownloadStream(value, options = {}) {
         : DEFAULT_MAX_BYTES;
     const controller = new AbortController();
     const stages = [];
+    const stageTimings = [];
     const startedAt = Date.now();
+    const markStage = stage => {
+        stages.push(stage);
+        stageTimings.push({ stage, elapsedMs: Date.now() - startedAt });
+    };
     let upstreamBytes = 0;
     let upstreamStatus = null;
     let finalHost = null;
@@ -228,7 +233,7 @@ async function probeGenDownloadStream(value, options = {}) {
                 'Accept-Encoding': 'identity'
             };
             if (rangeHeader) headers.Range = rangeHeader;
-            const opened = await openValidatedUpstream(url, headers, controller.signal, stages, timeoutMs);
+            const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, timeoutMs);
             const response = opened.response;
             upstreamStatus = response.statusCode;
             finalHost = opened.finalHost;
@@ -238,7 +243,9 @@ async function probeGenDownloadStream(value, options = {}) {
             for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
                 if (response.headers[name] !== undefined) res.setHeader(name, response.headers[name]);
             }
+            let firstByteSeen = false;
             response.on('data', chunk => {
+                if (!firstByteSeen) { firstByteSeen = true; markStage('upstream_first_byte'); }
                 upstreamBytes += chunk.length;
                 if (upstreamBytes > maxBytes) {
                     proxyError = 'Se alcanzó el límite de bytes de inspección.';
@@ -274,7 +281,9 @@ async function probeGenDownloadStream(value, options = {}) {
         const address = proxy.address();
         result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream', {
             timeoutMs,
-            ffprobeBinary: options.ffprobeBinary
+            ffprobeBinary: options.ffprobeBinary,
+            probeSizeBytes: options.probeSizeBytes,
+            analyzeDurationUs: options.analyzeDurationUs
         });
     } catch (error) {
         probeError = error.message;
@@ -301,7 +310,8 @@ async function probeGenDownloadStream(value, options = {}) {
         rangeSupported: upstreamStatus === 206 && Boolean(contentRange),
         requestCount,
         elapsedMs: Date.now() - startedAt,
-        requestStages: stages
+        requestStages: stages,
+        stageTimings
     };
 }
 

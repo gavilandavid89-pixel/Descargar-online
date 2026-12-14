@@ -3076,7 +3076,9 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                     const result = await probeGenDownloadStream(providerFormat.url, {
                         timeoutMs: 60000,
                         readTimeoutUs: 55000000,
-                        maxBytes: 2 * 1024 * 1024
+                        probeSizeBytes: 512 * 1024,
+                        analyzeDurationUs: 500000,
+                        maxBytes: 768 * 1024
                     });
                     const fpsParts = String(result.video.frameRate || '').split('/');
                     const numerator = Number(fpsParts[0] || 0);
@@ -3118,6 +3120,7 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                         hasAudio: result.audio ? true : (typeof publicFormat?.hasAudio === 'boolean' ? publicFormat.hasAudio : null),
                         probeBytes: result.probeBytes,
                         rangeSupported: result.rangeSupported,
+                        stageTimings: result.stageTimings,
                         elapsedMs: Date.now() - probeStartedAt
                     }));
                 } catch (error) {
@@ -3906,8 +3909,8 @@ app.post('/api/download-audio', async (req, res) => {
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
-        const info = await getInfo(url, platform, false, controller.signal);
-        const selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
+        let info = await getInfo(url, platform, false, controller.signal);
+        let selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
@@ -3924,7 +3927,53 @@ app.post('/api/download-audio', async (req, res) => {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+            try {
+                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+            } catch (primaryError) {
+                const primaryDetail = String(primaryError?.stderr || primaryError?.message || '');
+                const isInstagramEmptyMedia = platform === 'instagram' &&
+                    /instagram sent an empty media response|sent an empty media response/i.test(primaryDetail);
+                if (!isInstagramEmptyMedia) throw primaryError;
+
+                const retryStartedAt = Date.now();
+                console.warn('[instagram audio refresh retry]', JSON.stringify({
+                    platform, reason: 'empty_media_response', attempt: 1
+                }));
+                try {
+                    const refreshedInfo = await getInfo(url, platform, true, controller.signal);
+                    const refreshedFormats = deduplicateAudioFormats(refreshedInfo.audioFormats);
+                    const refreshedSelection = refreshedFormats.find(format =>
+                        audioFormatFingerprint(format) === tokenEntry.fingerprint
+                    );
+                    if (!refreshedSelection) {
+                        throw new Error('La misma pista de audio ya no está disponible tras actualizar los metadatos.');
+                    }
+                    await fs.promises.rm(sourcePath, { force: true });
+                    const retryArgs = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+                        '--format', refreshedSelection.formatId, '--output', sourcePath,
+                        ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+                        ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+                        ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+                    await runBinary(retryArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
+                    info = refreshedInfo;
+                    selected = refreshedSelection;
+                    console.info('[instagram audio refresh retry success]', JSON.stringify({
+                        platform, elapsedMs: Date.now() - retryStartedAt
+                    }));
+                } catch (retryError) {
+                    console.warn('[instagram audio refresh retry failed]', JSON.stringify({
+                        platform,
+                        elapsedMs: Date.now() - retryStartedAt,
+                        processExitCode: retryError?.code ?? null,
+                        processSignal: retryError?.signal || null,
+                        message: String(retryError?.stderr || retryError?.message || retryError).slice(0, 500)
+                    }));
+                    if (/la misma pista de audio ya no está disponible/.test(String(retryError?.message || ''))) {
+                        throw primaryError;
+                    }
+                    throw retryError;
+                }
+            }
             const sourceStat = await fs.promises.stat(sourcePath);
             if (!sourceStat.size || sourceStat.size > 512 * 1024 * 1024) throw new Error('El proveedor no entregó un archivo de audio válido o superó el límite.');
         }

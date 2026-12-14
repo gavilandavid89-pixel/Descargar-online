@@ -97,6 +97,11 @@ function classifyExtractionFailure(platform, detail) {
     if (/no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/.test(text)) {
         return result('NO_VIDEO_IN_POST', 'no_video', 'Esta publicación no contiene un vídeo descargable. Si es una publicación de X, se puede intentar recuperar su imagen.');
     }
+    if (/instagram sent an empty media response|sent an empty media response|empty media response/.test(text)) {
+        return result('MEDIA_RESPONSE_EMPTY', 'unknown', platform === 'instagram'
+            ? 'Instagram devolvió una respuesta multimedia vacía. Puede ser temporal o requerir acceso; vuelve a analizar el enlace e inténtalo de nuevo.'
+            : 'La plataforma devolvió una respuesta multimedia vacía. Vuelve a analizar el enlace e inténtalo de nuevo.');
+    }
     if (/no downloadable media|no downloadable formats|no media found|no media files|no video formats|no suitable formats|requested format is not available|format .* not available|does not pass filter|no hay una pista de v[ií]deo|no se encontr[oó].*(?:pista|archivo|contenido).*descargable/.test(text)) {
         return result('NO_DOWNLOADABLE_MEDIA', 'unavailable', 'No se encontró contenido descargable.');
     }

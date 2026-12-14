@@ -12,6 +12,7 @@ const cases = [
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
     ['PROVIDER_ERROR', 'Provider returned API error'],
     ['NO_DOWNLOADABLE_MEDIA', 'No video formats found'],
+    ['MEDIA_RESPONSE_EMPTY', 'Instagram sent an empty media response'],
     ['MEDIA_PROTECTED', 'DRM protected media Widevine'],
     ['INVALID_PROVIDER_RESPONSE', 'Unexpected token in JSON response'],
     ['DOWNLOAD_INTERRUPTED', 'Download interrupted: Premature close'],
