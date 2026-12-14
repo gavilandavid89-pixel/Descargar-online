@@ -748,9 +748,13 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
 test('GenDownload download telemetry separates provider response, first byte and transfer time', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.ok(server.includes('responseHeadersMs: responseHeadersAt - transferStartedAt'));
-    assert.ok(server.includes('firstByteMs: firstByteAt ? firstByteAt - transferStartedAt : null'));
-    assert.ok(server.includes('bodyTransferMs: firstByteAt ? Date.now() - firstByteAt : null'));
+    assert.ok(server.includes('responseHeadersMs: responseHeadersAt-startedAt'));
+    assert.ok(server.includes('firstByteMs: firstByteAt ? firstByteAt-startedAt : null'));
+    assert.ok(server.includes('bodyTransferMs: firstByteAt ? Date.now()-firstByteAt : null'));
+    assert.ok(server.includes('GENDOWNLOAD_FIRST_BYTE_TIMEOUT'));
+    assert.ok(server.includes('GENDOWNLOAD_BODY_IDLE_TIMEOUT'));
+    assert.ok(server.includes('downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, downloadAbortController.signal)'));
+    assert.ok(e2e.includes('analysisWarmup'));
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
     assert.ok(e2e.includes('qualityUnverified===true'));
