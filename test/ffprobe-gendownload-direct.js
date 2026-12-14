@@ -6,7 +6,7 @@ const MAX_PROBE_MS = 30000;
 
 function runFfprobe(inputUrl) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffprobe', [
+    const child = spawn(process.env.FFPROBE_BINARY || 'ffprobe', [
       '-hide_banner',
       '-loglevel', 'debug',
       '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration,size',
