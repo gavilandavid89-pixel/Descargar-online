@@ -262,7 +262,7 @@ async function main() {
   // Simulate time for the user to choose a quality, then reopen the exact
   // same signed URL with a normal GET (without Range). GenDownload ignored
   // Range during probing, but a fresh full GET may still be reusable.
-  const selectionDelayMs = 15000;
+  const selectionDelayMs = 90000;
   await new Promise(resolve => setTimeout(resolve, selectionDelayMs));
 
   const downloadAbort = new AbortController();
