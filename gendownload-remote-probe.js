@@ -36,6 +36,16 @@ async function resolvePinnedPublicIpv4(hostname) {
     return record;
 }
 
+function normalizeProbeRange(value, maxBytes) {
+    const range = String(value || '');
+    const match = /^bytes=(\\d+)-$/i.exec(range);
+    if (!match) return range || null;
+    const start = Number(match[1]);
+    if (!Number.isSafeInteger(start) || start < 0) return null;
+    const windowBytes = Math.max(64 * 1024, Math.min(2 * 1024 * 1024, Number(maxBytes) || 2 * 1024 * 1024));
+    return 'bytes=' + start + '-' + (start + windowBytes - 1);
+}
+
 function requestPinned(url, headers, signal, markStage, timeoutMs) {
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -245,11 +255,12 @@ async function probeGenDownloadStream(value, options = {}) {
         rangeHeader = req.headers.range || null;
         try {
             const headers = {
-                'User-Agent': 'MediaGrabPro/1.0',
+                'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
                 Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
                 'Accept-Encoding': 'identity'
             };
-            if (rangeHeader) headers.Range = rangeHeader;
+            const forwardedRange = normalizeProbeRange(rangeHeader, maxBytes);
+            if (forwardedRange) headers.Range = forwardedRange;
             const opened = await openValidatedUpstream(url, headers, controller.signal, markStage, upstreamTimeoutMs);
             const response = opened.response;
             upstreamStatus = response.statusCode;
@@ -340,4 +351,4 @@ async function probeGenDownloadStream(value, options = {}) {
     };
 }
 
-module.exports = { probeGenDownloadStream };
+module.exports = { probeGenDownloadStream, normalizeProbeRange };
