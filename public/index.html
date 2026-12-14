@@ -998,7 +998,7 @@
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
                 note.textContent = Number(data.remoteProbe.probed || 0) > 0
-                    ? 'Se mantienen las opciones originales del proveedor. La descarga comprobará la resolución real del archivo final.'
+                    ? 'Se mantienen las etiquetas originales de GenDownload; la resolución real se comprobará al descargar.'
                     : 'Se mantienen las opciones originales del proveedor. La descarga comprobará la resolución real del archivo final.';
                 formatsList.appendChild(note);
             }
