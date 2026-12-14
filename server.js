@@ -3554,8 +3554,10 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
         'Accept-Encoding': 'identity'
     };
     async function openPinnedStream(currentUrl) {
-        const parsed = await assertPublicHttpUrl(currentUrl);
-        if (parsed.protocol !== 'https:' || !isAllowedGenDownloadStreamUrl(parsed.toString())) {
+        let parsed;
+        try { parsed = new URL(currentUrl); } catch { throw new Error('La URL del proveedor no es válida.'); }
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+            !isAllowedGenDownloadStreamUrl(parsed.toString())) {
             throw new Error('La URL o redirección del proveedor no superó la política HTTPS.');
         }
         phase = 'dns';
