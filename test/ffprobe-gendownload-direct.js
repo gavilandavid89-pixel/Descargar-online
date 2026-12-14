@@ -59,6 +59,15 @@ function runFfprobe(inputUrl) {
 }
 
 async function main() {
+  const control = await runFfprobe('https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4');
+  const controlVideo = (control.data.streams || []).find(stream => stream.codec_type === 'video');
+  console.log('FFPROBE_REMOTE_CONTROL ' + JSON.stringify({
+    success: Boolean(controlVideo && controlVideo.width > 0 && controlVideo.height > 0),
+    bytesRead: control.bytesRead,
+    statusCodes: control.httpStatuses,
+    width: controlVideo?.width || null,
+    height: controlVideo?.height || null
+  }));
   const response = await fetch('https://gendownload.com/api/extract', {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
