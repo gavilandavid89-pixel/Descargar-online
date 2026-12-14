@@ -143,3 +143,10 @@ async function main() {
   console.log(md);
   if (report.ytDlp.unavailable) console.warn('Comparación inconclusa: YouTube bloqueó el acceso directo desde el runner.');
   else if (!report.genDownload.matchesRequestedHeight || !report.ytDlp.matchesRequestedHeight || !report.qualityComparable) process.exitCode = 2;
+
+}
+
+main().catch(error => {
+  console.error(error?.stack || error);
+  process.exitCode = 1;
+});
