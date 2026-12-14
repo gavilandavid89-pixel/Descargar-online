@@ -1,0 +1,300 @@
+'use strict';
+
+const http = require('node:http');
+const https = require('node:https');
+const dns = require('node:dns').promises;
+const net = require('node:net');
+const { spawn } = require('node:child_process');
+const { isAllowedGenDownloadStreamUrl } = require('./gendownload-policy');
+
+const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 20000;
+const MAX_REDIRECTS = 4;
+
+function isPublicIpv4(address) {
+    if (net.isIP(address) !== 4) return false;
+    const [a, b, c] = address.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && (b === 0 || b === 168)) return false;
+    if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
+    return true;
+}
+
+async function resolvePinnedPublicIpv4(hostname) {
+    const records = await dns.lookup(hostname, { all: true, verbatim: true });
+    if (!records.length || records.some(record => !isPublicIpv4(record.address))) {
+        throw new Error('El destino del proveedor no resolvió exclusivamente a IPv4 pública.');
+    }
+    const record = records.find(item => item.family === 4);
+    if (!record) throw new Error('El proveedor no dispone de una dirección IPv4 pública compatible.');
+    return record;
+}
+
+function requestPinned(url, headers, signal, stages, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let request;
+        const finish = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            fn(value);
+        };
+        (async () => {
+            try {
+                const parsed = new URL(url);
+                if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+                    !isAllowedGenDownloadStreamUrl(parsed.toString())) {
+                    throw new Error('La URL del proveedor no superó la política HTTPS.');
+                }
+                stages.push('dns_start');
+                const pinned = await resolvePinnedPublicIpv4(parsed.hostname);
+                stages.push('dns_pinned_ipv4');
+                request = https.request(parsed, {
+                    method: 'GET',
+                    headers,
+                    servername: parsed.hostname,
+                    lookup: (_hostname, options, callback) => {
+                        if (options?.all) callback(null, [pinned]);
+                        else callback(null, pinned.address, pinned.family);
+                    }
+                }, response => finish(resolve, response));
+                const abort = () => request.destroy(new Error('La inspección remota fue cancelada.'));
+                request.on('socket', socket => {
+                    stages.push('socket_assigned');
+                    socket.once('connect', () => stages.push('tcp_connected'));
+                    socket.once('secureConnect', () => stages.push('tls_connected'));
+                });
+                request.setTimeout(timeoutMs, () => request.destroy(new Error('El proveedor tardó demasiado en responder.')));
+                if (signal?.aborted) abort();
+                else signal?.addEventListener('abort', abort, { once: true });
+                request.once('close', () => signal?.removeEventListener('abort', abort));
+                request.once('error', error => finish(reject, error));
+                request.end();
+            } catch (error) {
+                finish(reject, error);
+            }
+        })();
+    });
+}
+
+async function openValidatedUpstream(initialUrl, headers, signal, stages, timeoutMs) {
+    let current = initialUrl;
+    for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+        const response = await requestPinned(current, headers, signal, stages, timeoutMs);
+        if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
+            const location = response.headers.location;
+            response.resume();
+            if (!location || redirects === MAX_REDIRECTS) {
+                throw new Error('El proveedor superó el límite de redirecciones.');
+            }
+            current = new URL(location, current).toString();
+            if (!isAllowedGenDownloadStreamUrl(current)) {
+                throw new Error('La redirección del proveedor no pertenece a un dominio permitido.');
+            }
+            continue;
+        }
+        return { response, finalHost: new URL(current).hostname };
+    }
+    throw new Error('No se pudo resolver la cadena de redirecciones del proveedor.');
+}
+
+function runFfprobe(inputUrl, options) {
+    return new Promise((resolve, reject) => {
+        const binary = options.ffprobeBinary || process.env.FFPROBE_BINARY || 'ffprobe';
+        const child = spawn(binary, [
+            '-hide_banner',
+            '-loglevel', 'error',
+            '-protocol_whitelist', 'http,tcp',
+            '-show_entries',
+            'stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,bit_rate,sample_rate,channels',
+            '-of', 'json',
+            inputUrl
+        ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+        let stdout = '';
+        let stderr = '';
+        let settled = false;
+        const timer = setTimeout(() => {
+            child.kill('SIGKILL');
+            finish(new Error('FFprobe superó el tiempo máximo de inspección remota.'));
+        }, options.timeoutMs);
+        timer.unref?.();
+
+        function finish(error, result) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (error) reject(error);
+            else resolve(result);
+        }
+
+        child.stdout.on('data', chunk => {
+            if (stdout.length + chunk.length > 256 * 1024) {
+                child.kill('SIGKILL');
+                finish(new Error('FFprobe devolvió demasiados metadatos.'));
+                return;
+            }
+            stdout += chunk.toString();
+        });
+        child.stderr.on('data', chunk => {
+            if (stderr.length < 32 * 1024) stderr += chunk.toString().slice(0, 32 * 1024 - stderr.length);
+        });
+        child.once('error', finish);
+        child.once('close', (code, signal) => {
+            if (code !== 0) {
+                const safe = stderr.split('\n').filter(line => !/https?:\/\//i.test(line)).slice(-12).join('\n');
+                finish(new Error('FFprobe remoto terminó con código ' + code + ' (' + (signal || 'sin señal') + '). ' + safe));
+                return;
+            }
+            try {
+                const payload = JSON.parse(stdout);
+                const streams = Array.isArray(payload.streams) ? payload.streams : [];
+                const video = streams.find(item => item.codec_type === 'video');
+                const audio = streams.find(item => item.codec_type === 'audio');
+                if (!video || !Number.isInteger(Number(video.width)) || !Number.isInteger(Number(video.height)) ||
+                    Number(video.width) <= 0 || Number(video.height) <= 0) {
+                    throw new Error('FFprobe no detectó dimensiones de vídeo válidas.');
+                }
+                finish(null, {
+                    video: {
+                        codec: String(video.codec_name || ''),
+                        width: Number(video.width),
+                        height: Number(video.height),
+                        frameRate: String(video.avg_frame_rate || video.r_frame_rate || '') || null,
+                        bitrate: Number(video.bit_rate || 0) || null
+                    },
+                    audio: audio ? {
+                        codec: String(audio.codec_name || ''),
+                        sampleRate: Number(audio.sample_rate || 0) || null,
+                        channels: Number(audio.channels || 0) || null,
+                        bitrate: Number(audio.bit_rate || 0) || null
+                    } : null
+                });
+            } catch (error) {
+                finish(error);
+            }
+        });
+    });
+}
+
+async function probeGenDownloadStream(value, options = {}) {
+    const url = String(value || '');
+    if (!isAllowedGenDownloadStreamUrl(url)) {
+        throw new Error('La URL firmada no pertenece a un host permitido de GenDownload.');
+    }
+
+    const timeoutMs = Number.isFinite(Number(options.timeoutMs))
+        ? Math.max(1000, Math.min(60000, Number(options.timeoutMs)))
+        : DEFAULT_TIMEOUT_MS;
+    const maxBytes = Number.isFinite(Number(options.maxBytes))
+        ? Math.max(64 * 1024, Math.min(32 * 1024 * 1024, Number(options.maxBytes)))
+        : DEFAULT_MAX_BYTES;
+    const controller = new AbortController();
+    const stages = [];
+    const startedAt = Date.now();
+    let upstreamBytes = 0;
+    let upstreamStatus = null;
+    let finalHost = null;
+    let rangeHeader = null;
+    let contentRange = null;
+    let acceptRanges = null;
+    let proxyError = null;
+    let requestCount = 0;
+
+    const proxy = http.createServer(async (req, res) => {
+        if (req.method !== 'GET' || req.url !== '/stream' || requestCount >= 1) {
+            res.writeHead(404).end();
+            return;
+        }
+        requestCount++;
+        rangeHeader = req.headers.range || null;
+        try {
+            const headers = {
+                'User-Agent': 'Lavf/62.3.100',
+                Accept: '*/*',
+                'Accept-Encoding': 'identity',
+                'Icy-MetaData': '1'
+            };
+            if (rangeHeader) headers.Range = rangeHeader;
+            const opened = await openValidatedUpstream(url, headers, controller.signal, stages, timeoutMs);
+            const response = opened.response;
+            upstreamStatus = response.statusCode;
+            finalHost = opened.finalHost;
+            contentRange = response.headers['content-range'] || null;
+            acceptRanges = response.headers['accept-ranges'] || null;
+            res.statusCode = response.statusCode || 502;
+            for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+                if (response.headers[name] !== undefined) res.setHeader(name, response.headers[name]);
+            }
+            response.on('data', chunk => {
+                upstreamBytes += chunk.length;
+                if (upstreamBytes > maxBytes) {
+                    proxyError = 'Se alcanzó el límite de bytes de inspección.';
+                    response.destroy(new Error(proxyError));
+                    res.destroy();
+                }
+            });
+            response.once('error', error => {
+                if (!controller.signal.aborted) proxyError = error.message;
+                if (!res.destroyed) res.destroy();
+            });
+            res.once('close', () => {
+                if (!res.writableEnded && !response.destroyed) {
+                    response.destroy();
+                }
+            });
+            response.pipe(res);
+        } catch (error) {
+            proxyError = error.message;
+            if (!res.headersSent) res.writeHead(502);
+            res.end('upstream rejected');
+        }
+    });
+
+    await new Promise((resolve, reject) => {
+        proxy.once('error', reject);
+        proxy.listen(0, '127.0.0.1', resolve);
+    });
+
+    let result;
+    let probeError = null;
+    try {
+        const address = proxy.address();
+        result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream', {
+            timeoutMs,
+            ffprobeBinary: options.ffprobeBinary
+        });
+    } catch (error) {
+        probeError = error.message;
+    } finally {
+        controller.abort();
+        await new Promise(resolve => {
+            proxy.close(resolve);
+            proxy.closeAllConnections?.();
+        });
+    }
+
+    if (!result) {
+        throw new Error(probeError || proxyError || 'No se pudieron obtener metadatos del flujo GenDownload.');
+    }
+
+    return {
+        ...result,
+        probeBytes: upstreamBytes,
+        upstreamStatus,
+        finalHost,
+        rangeHeader,
+        contentRange,
+        acceptRanges,
+        rangeSupported: upstreamStatus === 206 && Boolean(contentRange),
+        requestCount,
+        elapsedMs: Date.now() - startedAt,
+        requestStages: stages
+    };
+}
+
+module.exports = { probeGenDownloadStream };
