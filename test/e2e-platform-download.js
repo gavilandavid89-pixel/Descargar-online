@@ -188,7 +188,7 @@ async function testPlatform(platform,rawUrl,hosts){
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
   const widthKnown=Number(selected.width)>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
-  const heightMatches=widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight;
+  const heightMatches=selectedHeight===0?qualityHeight>0:(widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight);
   const headerMatches=actualHeightHeader===actualHeight;
   const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
@@ -198,7 +198,7 @@ async function testPlatform(platform,rawUrl,hosts){
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
    effectiveQualityHeight:qualityHeight,
-   note:'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
+   note:selectedHeight===0?'La calidad no estaba verificada antes de descargar; FFprobe detectó las dimensiones reales del archivo.':'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
   };
   if(!heightMatches)
    throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
