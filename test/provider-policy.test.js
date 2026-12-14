@@ -722,17 +722,15 @@ test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actu
     assert.match(updater, /import yt_dlp, curl_cffi/);
 });
 
-test('GenDownload FFprobe no bloquea /api/formats y publica estado para actualizar metadatos', () => {
+test('GenDownload publica todas las etiquetas del proveedor sin sondas remotas previas', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.ok(server.includes('void enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId)'));
-    assert.ok(server.includes('metadataVerificationPending'));
-    assert.ok(server.includes('remoteProbe: extractionCache?.remoteProbeStats'));
-    assert.ok(!server.includes('await enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId)'));
-    assert.ok(ui.includes('remoteProbeRefreshStarted'));
-    assert.ok(ui.includes('status.remoteProbe?.completed'));
-    assert.ok(e2e.includes('REMOTE_PROBE_COMPLETED'));
+    assert.ok(server.includes('formats: data.formats.filter(isAdvertisableVideoFormat)'));
+    assert.doesNotMatch(server, /format\.metadataVerified === true/);
+    assert.doesNotMatch(server, /enrichGenDownloadFormatsFromRemoteProbe/);
+    assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
+    assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
+    assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
 });
 
 test('GenDownload download telemetry separates provider response, first byte and transfer time', () => {
@@ -745,17 +743,14 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(e2e.includes('p.download.providerTransfer'));
 });
 
-test('GenDownload quality rows stay hidden behind skeletons until remote metadata finishes', () => {
+test('YouTube muestra skeleton durante la extracción y luego todas las calidades declaradas', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('metadataVerificationPending'));
-    assert.ok(server.includes('timeoutMs: 30000'));
-    assert.ok(server.includes('probeSizeBytes: 256 * 1024'));
-    assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
-    assert.ok(ui.includes('probeHasNewVerifiedFormat'));
-    assert.ok(server.includes('format.metadataVerified === true'));
-    assert.ok(server.includes('metadataVerificationSlots'));
+    assert.ok(server.includes('formats: data.formats.filter(isAdvertisableVideoFormat)'));
+    assert.doesNotMatch(server, /format\.metadataVerified === true/);
+    assert.match(server, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
+    assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('animate-spin'));
     assert.ok(ui.includes('Verificando calidad disponible'));
-    assert.ok(ui.includes('Enseguida aparecerán las opciones verificadas.'));
+    assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });

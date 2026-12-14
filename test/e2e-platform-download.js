@@ -113,28 +113,6 @@ async function testPlatform(platform,rawUrl,hosts){
    throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
   }
   let info=fr.data;
-  if(info.metadataVerificationPending){
-   const probeWaitStarted=Date.now();
-   const diagnosticId=String(info.diagnosticId||p.formats.diagnosticId||'');
-   let remoteStatus=null;
-   for(let attempt=0;attempt<90;attempt++){
-    const statusResponse=await fetch(BASE_URL+'/api/formats/status/'+encodeURIComponent(diagnosticId),{cache:'no-store',signal:AbortSignal.timeout(10000)});
-    const statusData=await statusResponse.json().catch(()=>({}));
-    remoteStatus=statusData.remoteProbe||null;
-    if(remoteStatus?.completed)break;
-    await new Promise(resolve=>setTimeout(resolve,1000));
-   }
-   p.formats.metadataWaitMs=Date.now()-probeWaitStarted;
-   if(!remoteStatus?.completed)throw new Error('FFprobe remoto no terminó dentro de 90 segundos');
-   const refreshed=await post('/api/formats',{url:rawUrl,diagnosticId},15000);
-   p.formats.refreshElapsedMs=refreshed.elapsedMs;
-   if(!refreshed.response.ok)throw new Error('No se pudieron recuperar los metadatos verificados: '+(refreshed.data.error||refreshed.response.status));
-   info=refreshed.data;
-   if(info.metadataVerificationPending)throw new Error('El segundo análisis todavía informa metadatos pendientes');
-   collectProviderDiagnostics(p,info.diagnosticId,platform);
-   console.log('REMOTE_PROBE_COMPLETED '+JSON.stringify({waitMs:p.formats.metadataWaitMs,probed:remoteStatus.probed,failed:remoteStatus.failed}));
-   if(fr.elapsedMs>20000)throw new Error('/api/formats bloqueó demasiado tiempo antes de devolver opciones: '+fr.elapsedMs+' ms');
-  }
   if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
   const audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
   p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
@@ -144,10 +122,9 @@ async function testPlatform(platform,rawUrl,hosts){
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   if(!p.formats.items.length)throw new Error('/api/formats no devolvió formatos de vídeo; pistas de audio independientes: '+audioFormats.length);
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
-   const verified=p.formats.items.filter(format=>format.metadataVerified&&format.metadataSource==='ffprobe-remote'&&format.actualWidth>0&&format.actualHeight>0);
-   if(!p.remoteProbe||p.remoteProbe.probed<1||verified.length<1)throw new Error('/api/formats no publicó metadatos FFprobe remotos verificables para GenDownload');
-   if(verified.some(format=>format.metadataProbeBytes<=0||format.metadataProbeBytes>768*1024))throw new Error('/api/formats publicó un sondeo remoto fuera del nuevo límite de 768 KB');
-   console.log('FORMAT_ANALYSIS_FFPROBE_OK '+JSON.stringify({formats:verified.length,probeBytes:verified.map(format=>format.metadataProbeBytes)}));
+   const declared=p.formats.items.filter(format=>Number(format.height)>0);
+   if(declared.length!==p.formats.items.length||declared.length<2)throw new Error('GenDownload no publicó todas las etiquetas de calidad declaradas por el proveedor');
+   console.log('FORMAT_ANALYSIS_PROVIDER_LABELS_OK '+JSON.stringify({formats:declared.length,heights:declared.map(format=>format.height)}));
   }
   if(p.formats.items.some(format=>format.hasAudio===false&&!format.canCombineAudio))throw new Error('/api/formats anunció una pista explícitamente sin audio y sin combinación confirmada');
   const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];

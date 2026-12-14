@@ -563,60 +563,6 @@
                 if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                 renderYoutubeProviderStatus(status);
 
-                const probeHasNewVerifiedFormat = Number(status.remoteProbe?.probed || 0) >
-                    Number(formatsController.remoteProbeLastProbed || 0);
-                if (formatsController.remoteProbePending && !formatsController.remoteProbeRefreshStarted &&
-                    (probeHasNewVerifiedFormat || status.remoteProbe?.completed)) {
-                    formatsController.remoteProbeRefreshStarted = true;
-                    try {
-                        const refreshedResponse = await fetch('/api/formats', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ url: analyzedUrl, diagnosticId }),
-                            signal: formatsController.signal,
-                            cache: 'no-store'
-                        });
-                        const refreshedData = await refreshedResponse.json();
-                        if (!refreshedResponse.ok || refreshedData.error) {
-                            throw new Error(refreshedData.error || 'No se pudieron actualizar los metadatos verificados.');
-                        }
-                        const baseInfo = formatsController.baseInfo || {};
-                        mostrarResultados({
-                            ...refreshedData,
-                            ...baseInfo,
-                            title: baseInfo.title || refreshedData.title,
-                            thumbnail: baseInfo.thumbnail || refreshedData.thumbnail,
-                            duration: baseInfo.duration || refreshedData.duration,
-                            views: baseInfo.views || refreshedData.views,
-                            likes: baseInfo.likes || refreshedData.likes,
-                            uploader: baseInfo.uploader || refreshedData.uploader,
-                            formats: refreshedData.formats,
-                            metadataVerificationPending: refreshedData.metadataVerificationPending,
-                            metadataVerificationSlots: refreshedData.metadataVerificationSlots,
-                            metadataVerificationFailed: refreshedData.metadataVerificationFailed,
-                            remoteProbe: refreshedData.remoteProbe,
-                            infoOnly: false,
-                            notice: refreshedData.notice
-                        });
-                        formatsController.remoteProbeLastProbed = Number(status.remoteProbe?.probed || 0);
-                        formatsController.remoteProbePending = Boolean(refreshedData.metadataVerificationPending);
-                        formatsController.remoteProbeRefreshStarted = false;
-                        if (!formatsController.remoteProbePending) {
-                            stopYoutubeFormatsStatus();
-                            if (formatsAbortController === formatsController) formatsAbortController = null;
-                        }
-                    } catch {
-                        formatsController.remoteProbeRefreshStarted = false;
-                        const pendingNote = document.querySelector('[data-remote-probe-note]');
-                        if (pendingNote) pendingNote.textContent = 'No se pudieron actualizar los metadatos verificados. Seguimos comprobando la disponibilidad.';
-                    }
-                } else if (formatsController.remoteProbePending && Date.now() > Number(formatsController.remoteProbeDeadline || 0)) {
-                    const note = document.querySelector('[data-remote-probe-note]');
-                    if (note) note.textContent = 'La verificación remota está tardando más de lo previsto. Puedes descargar; la calidad final se comprobará antes de entregarla.';
-                    formatsController.remoteProbePending = false;
-                    stopYoutubeFormatsStatus();
-                    if (formatsAbortController === formatsController) formatsAbortController = null;
-                }
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
@@ -690,7 +636,9 @@
                     throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
-                mostrarResultados(data);
+                mostrarResultados(data.infoOnly && data.platform === 'youtube'
+                    ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
+                    : data);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -745,9 +693,8 @@
                             notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
                         });
                     }).finally(() => {
-                        if (formatsAbortController === formatsController && !formatsController.remoteProbePending) {
-                            formatsAbortController = null;
-                        }
+                        stopYoutubeFormatsStatus();
+                        if (formatsAbortController === formatsController) formatsAbortController = null;
                     });
                 }
             } catch (err) {
