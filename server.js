@@ -3611,7 +3611,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
             throw new Error('El tamaño del vídeo recibido no coincide con la respuesta del proveedor.');
         }
         const disposition = String(response.headers.get('content-disposition') || '');
-        const filenameMatch = /filename\*?= /filename\\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+        const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
         let decodedProviderFilename = null;
         if (filenameMatch) { try { decodedProviderFilename = decodeURIComponent(filenameMatch[1].replace(/"$/, '')); } catch { decodedProviderFilename = filenameMatch[1].replace(/"$/, ''); } }
         return {
