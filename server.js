@@ -3171,7 +3171,6 @@ app.post('/api/formats', async (req, res) => {
     let host = 'invalid';
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
-    if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
     try {
         const cachedAnalysis = infoCache.get(url);
         const reuseCachedAnalysis = cachedAnalysis?.diagnosticId === diagnosticId &&
