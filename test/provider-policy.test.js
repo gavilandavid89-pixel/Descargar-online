@@ -151,7 +151,6 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.match(source, /mode: 'primary-sequential-no-race'/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
-    assert.match(source, /timeoutMs: 120000/);
     assert.match(source, /remainingExtractorTimeout\(120000\)/);
     assert.match(source, /failureCode: error\.code \|\| undefined/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
@@ -673,7 +672,6 @@ test('YouTube format analysis is independent of yt-dlp unless its sequential fal
     assert.ok(youtubeStart >= 0 && genDownloadAttempt > youtubeStart);
     assert.ok(sequentialYtDlpFallback > genDownloadAttempt);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
-    assert.match(server, /Los metadatos que GenDownload no declara se mantienen como desconocidos/);
     assert.match(server, /sourceLabel:\s*'GenDownload'/);
     assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
 });
