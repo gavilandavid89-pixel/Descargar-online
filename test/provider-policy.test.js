@@ -183,7 +183,12 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal\)/);
+    assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
+    assert.match(source, /GENDOWNLOAD_HEADERS_TIMEOUT/);
+    assert.match(source, /GENDOWNLOAD_FIRST_BYTE_TIMEOUT/);
+    assert.match(source, /GENDOWNLOAD_BODY_IDLE_TIMEOUT/);
+    assert.match(source, /downloadYoutubeGenDownloadFallback\(url, selected, outputTemplate, downloadAbortController\.signal\)/);
+    assert.match(source, /yt-dlp no encontró la altura exacta solicitada/);
     assert.match(source, /fetchValidatedPublicUrl\(url, \{[\s\S]*?maxRedirects: 4/);
     assert.match(source, /validateUrl: parsed => parsed\.protocol === 'https:' && isAllowedGenDownloadStreamUrl\(parsed\.toString\(\)\)/);
     assert.match(source, /const maxBytes = 512 \* 1024 \* 1024/);
