@@ -42,6 +42,15 @@ test('remote FFprobe allows slow GenDownload headers but stops waiting immediate
     assert.match(source, /response => \{ clearHeaderTimer\(\); markStage\('upstream_headers'\)/);
 });
 
+test('GenDownload streaming endpoints are probed sequentially without unsupported byte ranges', () => {
+    const fs = require('node:fs');
+    const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
+    assert.match(source, /sourceHost === 'gendownload\.com' \|\| sourceHost === 'dl\.gendownload\.com'/);
+    assert.match(source, /rangeMode === 'forwarded' \? normalizeProbeRange/);
+    assert.match(source, /range_omitted_for_stream_endpoint/);
+    assert.match(source, /res\.setHeader\('accept-ranges', 'none'\)/);
+});
+
 test('remote FFprobe keeps bounded metadata reads and reports upstream timing on failures', () => {
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-remote-probe'), 'utf8');
