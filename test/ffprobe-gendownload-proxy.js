@@ -234,6 +234,11 @@ async function main() {
         if (!res.headersSent) res.writeHead(502);
         res.destroy();
       });
+      res.once('close', () => {
+        if (!res.writableEnded && !response.destroyed) {
+          response.destroy(new Error('FFprobe closed its local stream after probing'));
+        }
+      });
       response.pipe(res);
     } catch (error) {
       serverErrors.push(error.message);
@@ -250,8 +255,19 @@ async function main() {
   const started = Date.now();
   let result;
   let probeError = null;
+  let reuseStatus = null;
+  let reuseHost = null;
   try {
     result = await runFfprobe('http://127.0.0.1:' + address.port + '/stream');
+    const reuse = await openValidatedUpstream(
+      selected.item.url,
+      { 'User-Agent': 'MediaGrabPro/1.0 reuse-check', Accept: '*/*', Range: 'bytes=0-0' },
+      abortController.signal,
+      requestStages
+    );
+    reuseStatus = reuse.response.statusCode;
+    reuseHost = reuse.finalHost;
+    reuse.response.destroy();
   } catch (error) {
     probeError = error.message;
   } finally {
@@ -259,8 +275,11 @@ async function main() {
     await new Promise(resolve => proxy.close(resolve));
   }
   const report = {
-    success: Boolean(result?.video && result.video.width > 0 && result.video.height > 0),
+    success: Boolean(result?.video && result.video.width > 0 && result.video.height > 0 && reuseStatus >= 200 && reuseStatus < 300),
     probeError,
+    sameSignedUrlReusableAfterProbe: reuseStatus >= 200 && reuseStatus < 300,
+    reuseHttpStatus: reuseStatus,
+    reuseFinalHost: reuseHost,
     elapsedMs: Date.now() - started,
     upstreamBytesRead: totalBytes,
     upstreamRequests: requestCount,
@@ -269,7 +288,8 @@ async function main() {
     redirectFinalHosts: [...new Set(finalHosts)],
     video: result?.video || null,
     audio: result?.audio || null,
-    durationSeconds: result?.durationSeconds || null,
+    durationSecondsObservedButUntrusted: result?.durationSeconds || null,
+    durationTrust: 'not-used; FFprobe only inspected a partial stream prefix',
     budgetBytes: MAX_TOTAL_BYTES,
     serverErrors,
     requestStages
