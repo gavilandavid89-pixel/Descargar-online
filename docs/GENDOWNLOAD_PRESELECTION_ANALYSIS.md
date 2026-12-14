@@ -13,7 +13,7 @@ Current limits are intentionally generous:
 - 45 seconds for the first upstream HTTP response headers.
 - The header timer is cleared as soon as the response callback receives headers. Fast responses continue immediately; they do not wait for the 45-second ceiling.
 - 60 seconds for an individual FFprobe operation, including reading enough stream data to identify metadata.
-- 90 seconds for the complete format-analysis batch, including waiting for the shared FFprobe semaphore and processing multiple batches.
+- 120 seconds by default for the complete format-analysis batch (configurable up to 180 seconds), including waiting for the shared FFprobe semaphore and processing multiple batches.
 - Up to four concurrent remote probes, with the process-wide semaphore still enforcing the global cap.
 
 The timeout is a ceiling, not a delay: each request proceeds as soon as DNS/TLS/HTTP/FFprobe work completes. Do not add sleeps or wait out the timeout after a successful response.
