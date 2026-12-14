@@ -2897,7 +2897,7 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         tokenMap?.set(internalId, publicToken);
     }
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + INFO_CACHE_TTL
+        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
