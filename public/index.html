@@ -985,7 +985,9 @@
                 spinner.className = 'inline-block h-4 w-4 shrink-0 rounded-full border-2 border-slate-600 border-t-indigo-400 animate-spin';
                 spinner.setAttribute('aria-hidden', 'true');
                 const message = document.createElement('span');
-                message.textContent = 'Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.';
+                message.textContent = data.infoOnly
+                    ? 'Estamos preparando los formatos de descarga…'
+                    : 'Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.';
                 note.append(spinner, message);
                 formatsList.appendChild(note);
             } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
