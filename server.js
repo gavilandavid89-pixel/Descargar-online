@@ -197,7 +197,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             job.updatedAt = Date.now();
         }
     }).then(probed => {
-        if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
+        if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         applyGenDownloadProbeSnapshot(analysisCacheEntry, probed);
         job.completed = job.total;
         job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
