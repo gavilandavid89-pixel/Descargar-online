@@ -609,13 +609,6 @@ function runBinary(args, options = {}) {
             if (settled) return;
             settled = true;
             cleanup();
-            if (fn === reject && options.operation) {
-                console.warn('[media probe failed]', JSON.stringify({
-                    operation: options.operation,
-                    elapsedMs: Date.now() - probeStartedAt,
-                    message: String(value?.message || value).slice(0, 400)
-                }));
-            }
             fn(value);
         };
         const abortChild = () => {
@@ -3223,6 +3216,13 @@ async function probeMedia(filePath, options = {}) {
             if (settled) return;
             settled = true;
             cleanup();
+            if (fn === reject && options.operation) {
+                console.warn('[media probe failed]', JSON.stringify({
+                    operation: options.operation,
+                    elapsedMs: Date.now() - probeStartedAt,
+                    message: String(value?.message || value).slice(0, 400)
+                }));
+            }
             fn(value);
         };
         const terminate = () => {
