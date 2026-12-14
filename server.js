@@ -248,7 +248,12 @@ function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
     job.revision++;
     job.updatedAt = Date.now();
     clearTimeout(job.timer);
-    job.controller.abort(new Error('El análisis remoto se canceló porque comenzó la descarga.'));
+    const abortMessage = reason === 'budget_exceeded'
+        ? 'El análisis remoto alcanzó el límite de 120 segundos.'
+        : (reason === 'expired' ? 'El análisis remoto expiró.'
+            : (reason === 'superseded' ? 'El análisis fue sustituido por una nueva solicitud.'
+                : 'El análisis remoto se canceló porque comenzó la descarga.'));
+    job.controller.abort(new Error(abortMessage));
     console.info('[gendownload background analysis cancelled]', JSON.stringify({
         diagnosticId: job.diagnosticId, platform: 'youtube', reason, completed: job.completed, total: job.total,
         elapsedMs: job.updatedAt - job.createdAt
