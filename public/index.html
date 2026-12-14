@@ -987,8 +987,8 @@
                 note.dataset.remoteProbeNote = 'true';
                 note.className = 'text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 mb-2';
                 note.textContent = Number(data.remoteProbe.probed || 0) > 0
-                    ? 'Algunas resoluciones no pudieron verificarse. Se conservan los formatos originales y la resolución del archivo final también se comprobará.'
-                    : 'No se pudo verificar la resolución de algunos formatos. Se conservan las opciones originales del proveedor y la descarga comprobará el archivo final.';
+                    ? 'Se mantienen las opciones originales del proveedor. La descarga comprobará la resolución real del archivo final.'
+                    : 'Se mantienen las opciones originales del proveedor. La descarga comprobará la resolución real del archivo final.';
                 formatsList.appendChild(note);
             }
 
@@ -1051,8 +1051,8 @@
                     : '';
                 if (rateLabel) details.push(rateLabel);
                 if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
-                if (f.qualityUnverified === true) details.push('Resolución por verificar');
-                if (f.metadataVerificationPending === true) details.push('Verificación pendiente');
+                // La incertidumbre técnica se comunica con el indicador general, no como una etiqueta negativa en cada opción.
+                
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
                 if (f.sourceLabel) details.push(String(f.sourceLabel));
