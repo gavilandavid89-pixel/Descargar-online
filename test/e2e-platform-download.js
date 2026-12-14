@@ -89,7 +89,7 @@ function writeReport(){
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado'),
    '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteProbeFailures||[]),
-   '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':'ya había terminado'):'no solicitada'),
+   '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
    '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
    '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME'),
@@ -181,7 +181,7 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.selected=fmt(selected);
   if(info.analysisId){
    const cancelResult=await post('/api/formats/analysis/'+encodeURIComponent(info.analysisId)+'/cancel',{url:rawUrl},10000);
-   p.analysisCancellation={httpStatus:cancelResult.response.status,cancelled:cancelResult.data.cancelled===true};
+   p.analysisCancellation={httpStatus:cancelResult.response.status,cancelled:cancelResult.data.cancelled===true,status:cancelResult.data.status||null};
    if(!cancelResult.response.ok)throw new Error('No se pudo cancelar el análisis FFprobe antes de la descarga');
   }
   const ds=Date.now();
