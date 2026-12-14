@@ -3063,7 +3063,8 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
         let cursor = 0;
         const candidates = cacheEntry.providerFormats
             .filter(item => isAllowedGenDownloadStreamUrl(item.url))
-            .slice(0, 12);
+            .sort((a, b) => Number(b.height || 0) - Number(a.height || 0))
+            .slice(0, 2);
 
         const worker = async () => {
             while (cursor < candidates.length) {
@@ -3073,7 +3074,7 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                 try {
                     slot = await genDownloadProbeSemaphore.acquire();
                     const result = await probeGenDownloadStream(providerFormat.url, {
-                        timeoutMs: 20000,
+                        timeoutMs: 30000,
                         maxBytes: 2 * 1024 * 1024
                     });
                     const fpsParts = String(result.video.frameRate || '').split('/');
