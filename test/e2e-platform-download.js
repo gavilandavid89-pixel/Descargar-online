@@ -112,7 +112,30 @@ async function testPlatform(platform,rawUrl,hosts){
    }
    throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
   }
-  const info=fr.data;if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
+  let info=fr.data;
+  if(info.metadataVerificationPending){
+   const probeWaitStarted=Date.now();
+   const diagnosticId=String(info.diagnosticId||p.formats.diagnosticId||'');
+   let remoteStatus=null;
+   for(let attempt=0;attempt<90;attempt++){
+    const statusResponse=await fetch(BASE_URL+'/api/formats/status/'+encodeURIComponent(diagnosticId),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    const statusData=await statusResponse.json().catch(()=>({}));
+    remoteStatus=statusData.remoteProbe||null;
+    if(remoteStatus?.completed)break;
+    await new Promise(resolve=>setTimeout(resolve,1000));
+   }
+   p.formats.metadataWaitMs=Date.now()-probeWaitStarted;
+   if(!remoteStatus?.completed)throw new Error('FFprobe remoto no terminó dentro de 90 segundos');
+   const refreshed=await post('/api/formats',{url:rawUrl,diagnosticId},15000);
+   p.formats.refreshElapsedMs=refreshed.elapsedMs;
+   if(!refreshed.response.ok)throw new Error('No se pudieron recuperar los metadatos verificados: '+(refreshed.data.error||refreshed.response.status));
+   info=refreshed.data;
+   if(info.metadataVerificationPending)throw new Error('El segundo análisis todavía informa metadatos pendientes');
+   collectProviderDiagnostics(p,info.diagnosticId,platform);
+   console.log('REMOTE_PROBE_COMPLETED '+JSON.stringify({waitMs:p.formats.metadataWaitMs,probed:remoteStatus.probed,failed:remoteStatus.failed}));
+   if(fr.elapsedMs>20000)throw new Error('/api/formats bloqueó demasiado tiempo antes de devolver opciones: '+fr.elapsedMs+' ms');
+  }
+  if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
   const audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
   p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
