@@ -35,6 +35,7 @@ RUN curl -fL --retry 3 https://raw.githubusercontent.com/ggml-org/whisper.cpp/ma
  && grep -Eqi 'country|ask not' /tmp/whisper-smoke.txt
 
 FROM node:20-slim
+ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
@@ -51,12 +52,15 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
       ! LD_LIBRARY_PATH=/usr/local/whisper-avx2/lib:/usr/local/whisper-avx2/lib64 ldd /usr/local/whisper-avx2/bin/whisper-cli | grep -q 'not found'; \
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
-RUN curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+RUN case "${TARGETARCH:-amd64}" in amd64) YTDLP_ASSET=yt-dlp_linux ;; arm64) YTDLP_ASSET=yt-dlp_linux_aarch64 ;; *) echo "Arquitectura no compatible con el runtime yt-dlp con curl_cffi: ${TARGETARCH}" >&2; exit 1 ;; esac \
+ && curl -fL --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o /usr/local/bin/yt-dlp \
  && chmod 755 /usr/local/bin/yt-dlp \
  && YTDLP_VERSION="$(/usr/local/bin/yt-dlp --version)" \
+ && /usr/local/bin/yt-dlp --list-impersonate-targets | grep -qi chrome \
  && python3 -m venv /opt/yt-dlp-venv \
- && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default]==${YTDLP_VERSION}" \
+ && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]==${YTDLP_VERSION}" \
  && test "$(/opt/yt-dlp-venv/bin/python -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$YTDLP_VERSION" \
+ && /opt/yt-dlp-venv/bin/python -c 'import curl_cffi; print("curl_cffi", curl_cffi.__version__)' \
  && /usr/local/bin/yt-dlp --version
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.
 RUN python3 -m venv /opt/tiktok-transcript-venv \
