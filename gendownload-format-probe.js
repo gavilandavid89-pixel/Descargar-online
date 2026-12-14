@@ -5,7 +5,7 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 
 const DEFAULT_CONCURRENCY = 4;
 // Preselection must tolerate slow signed-CDN headers across sequential batches.
-const DEFAULT_BUDGET_MS = 90000;
+const DEFAULT_BUDGET_MS = 120000;
 // Shared by every request in this Node process, not one semaphore per URL analysis.
 const remoteProbeSemaphore = createSemaphore(4);
 
@@ -48,7 +48,7 @@ async function acquireRemoteProbeSlot(signal, timeoutMs) {
 async function probeGenDownloadFormats(formats, options = {}) {
     const input = Array.isArray(formats) ? formats : [];
     const concurrency = Math.max(1, Math.min(4, Number(options.concurrency) || DEFAULT_CONCURRENCY));
-    const budgetMs = Math.max(1000, Math.min(90000, Number(options.budgetMs) || DEFAULT_BUDGET_MS));
+    const budgetMs = Math.max(1000, Math.min(180000, Number(options.budgetMs) || DEFAULT_BUDGET_MS));
     const probe = options.probe || probeGenDownloadStream;
     const unique = [...new Map(input.filter(item => item && item.url).map(item => [item.url, item.url])).values()];
     const results = new Map();
