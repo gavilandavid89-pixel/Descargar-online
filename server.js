@@ -150,7 +150,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     if (infoCache.get(url) === cacheEntry) infoCache.set(url, analysisCacheEntry);
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
-        createdAt: now, updatedAt: now, completed: 0,
+        createdAt: now, updatedAt: now, completed: 0, revision: 0,
         total: new Set(analysisCacheEntry.providerFormats.map(format => format.url)).size,
         publicTokens: new Map(), timer: null
     };
@@ -194,6 +194,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
                 }));
             }
             job.completed = progress.completed;
+            job.revision++;
             job.updatedAt = Date.now();
         }
     }).then(probed => {
@@ -202,6 +203,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         job.completed = new Set(probed.filter(format => format.metadataVerified || format.probeFailure !== 'probe_not_run').map(format => format.url)).size;
         job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
             ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
+        job.revision++;
         job.updatedAt = Date.now();
         console.info('[gendownload remote probe summary]', JSON.stringify({
             diagnosticId, probed: probed.filter(format => format.metadataVerified).length,
@@ -222,6 +224,7 @@ function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
     if (!job || job.status !== 'running') return false;
     job.status = 'cancelled';
     job.cancelReason = reason;
+    job.revision++;
     job.updatedAt = Date.now();
     clearTimeout(job.timer);
     job.controller.abort(new Error('El análisis remoto se canceló porque comenzó la descarga.'));
@@ -248,7 +251,7 @@ function getGenDownloadAnalysisPayload(job) {
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
-        total: job.total, verified, formats,
+        total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt, formats,
         metadataVerificationPending: job.status === 'running',
         metadataVerificationFailed: ['partial', 'failed', 'cancelled'].includes(job.status),
         elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
