@@ -141,19 +141,19 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
     assert.match(source, /await runBinary\(attemptArgs, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
-test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor perdedor', () => {
+test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda como respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{ timeoutMs: options\.timeoutMs \}\)/g) || []).length, 1);
-    assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?raceProviders\(\[/);
-    assert.match(source, /name: 'gendownload'[\s\S]*?name: 'yt-dlp'/);
+    assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
+    assert.doesNotMatch(source, /raceProviders\s*\(/);
+    assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'/);
+    assert.match(source, /mode: 'primary-sequential-no-race'/);
     assert.match(source, /normalizeFormats\(parsed, platform\)/);
-    assert.match(source, /raceProviders\(\[[\s\S]*?\], signal, \{[\s\S]*?timeoutMs: 120000,[\s\S]*?onTick:/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /timeoutMs: 120000/);
     assert.match(source, /remainingExtractorTimeout\(120000\)/);
-    assert.match(source, /firstExtractError\.code === 'PROVIDER_RACE_TIMEOUT'/);
     assert.match(source, /failureCode: error\.code \|\| undefined/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
@@ -166,7 +166,7 @@ test('GenDownload se ejecuta en carrera solo para YouTube y cancela al proveedor
         'el análisis no debe consumir enlaces firmados mediante HEAD o Range');
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range sobre enlaces firmados durante el análisis/);
     assert.match(source, /deferCache: true/);
-    assert.match(source, /GenDownload es suficiente para publicar sus opciones/);
+    assert.match(source, /primary-sequential-no-race/);
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
@@ -694,19 +694,17 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
 
-test('GenDownload-first YouTube analysis never waits for yt-dlp metadata enrichment', () => {
+test('YouTube format analysis is independent of yt-dlp unless its sequential fallback is reached', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const race = fs.readFileSync(path.join(__dirname, '..', 'provider-race.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const youtubeStart = server.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')");
-    const youtubeEnd = server.indexOf("\n        } else {", youtubeStart);
-    const youtubeRace = server.slice(youtubeStart, youtubeEnd);
-    assert.ok(youtubeStart >= 0 && youtubeEnd > youtubeStart);
-    assert.match(youtubeRace, /raceProviders\(/);
-    assert.doesNotMatch(youtubeRace, /retainOnWinner|retainProviders|retainTimeoutMs|mergeAlternativeVideoFormats|retainedResults/);
+    const genDownloadAttempt = server.indexOf("tryGenDownloadProvider('proveedor principal de YouTube'", youtubeStart);
+    const sequentialYtDlpFallback = server.indexOf('await runYtDlp(extractArgs', youtubeStart);
+    assert.ok(youtubeStart >= 0 && genDownloadAttempt > youtubeStart);
+    assert.ok(sequentialYtDlpFallback > genDownloadAttempt);
+    assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.match(server, /Los metadatos que GenDownload no declara se mantienen como desconocidos/);
     assert.match(server, /sourceLabel:\s*'GenDownload'/);
-    assert.match(race, /controller\.abort\(new Error\('La carrera de proveedores ha finalizado\.'\)\)/);
     assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
 });
 
