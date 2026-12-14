@@ -1073,7 +1073,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             }
             for (const format of probed) {
                 const probeEvent = {
-                    diagnosticId,
+                    diagnosticId: options.diagnosticId || null,
                     platform,
                     formatId: format.formatId,
                     quality: format.label || null,
@@ -1097,7 +1097,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const verifiedProbeCount = probed.filter(format => format.metadataVerified).length;
             const failedProbeCount = probed.length - verifiedProbeCount;
             console.info('[gendownload remote probe summary]', JSON.stringify({
-                diagnosticId,
+                diagnosticId: options.diagnosticId || null,
                 platform,
                 probed: verifiedProbeCount,
                 failed: failedProbeCount,
@@ -1105,7 +1105,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 formats: probed.length
             }));
             console.info('[gendownload remote metadata]', JSON.stringify({
-                diagnosticId,
+                diagnosticId: options.diagnosticId || null,
                 platform,
                 formatCount: probed.length,
                 verifiedCount: verifiedProbeCount,
