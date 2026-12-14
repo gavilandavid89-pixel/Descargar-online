@@ -133,9 +133,20 @@ function runFfprobe(inputUrl, options) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
+            options.signal?.removeEventListener('abort', abortFromSignal);
             if (error) reject(error);
             else resolve(result);
         }
+
+        const abortFromSignal = () => {
+            child.kill('SIGKILL');
+            const error = new Error('La inspección FFprobe fue cancelada.');
+            error.name = 'AbortError';
+            error.code = 'ABORT_ERR';
+            finish(error);
+        };
+        if (options.signal?.aborted) abortFromSignal();
+        else options.signal?.addEventListener('abort', abortFromSignal, { once: true });
 
         child.stdout.on('data', chunk => {
             if (stdout.length + chunk.length > 256 * 1024) {
@@ -202,6 +213,9 @@ async function probeGenDownloadStream(value, options = {}) {
         ? Math.max(1000, Math.min(timeoutMs, Number(options.upstreamTimeoutMs)))
         : Math.max(1000, timeoutMs - 3000);
     const controller = new AbortController();
+    const abortFromCaller = () => controller.abort(options.signal?.reason);
+    if (options.signal?.aborted) controller.abort(options.signal.reason);
+    else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
     const stages = [];
     const stageTimings = [];
     const startedAt = Date.now();
@@ -287,7 +301,8 @@ async function probeGenDownloadStream(value, options = {}) {
             ffprobeBinary: options.ffprobeBinary,
             probeSizeBytes: options.probeSizeBytes,
             analyzeDurationUs: options.analyzeDurationUs,
-            readTimeoutUs: options.readTimeoutUs
+            readTimeoutUs: options.readTimeoutUs,
+            signal: controller.signal
         });
     } catch (error) {
         probeError = error.message;
@@ -297,6 +312,7 @@ async function probeGenDownloadStream(value, options = {}) {
             proxy.close(resolve);
             proxy.closeAllConnections?.();
         });
+        options.signal?.removeEventListener('abort', abortFromCaller);
     }
 
     if (!result) {
