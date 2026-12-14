@@ -13,6 +13,7 @@ const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provid
 const { raceProviders } = require('./provider-race');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
+const { probeGenDownloadStream } = require('./gendownload-remote-probe');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { createResourceAdmissionController } = require('./resource-admission');
@@ -62,6 +63,8 @@ const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentY
     ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
     : 1;
 const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
+// Remote metadata probes are network-light but spawn FFprobe; cap them globally.
+const genDownloadProbeSemaphore = createSemaphore(2);
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
 // obtuvieron un cupo conservan su slot y continúan hasta finalizar normalmente.
@@ -3043,6 +3046,109 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
     res.json({ diagnosticId: id, ...status });
 });
 
+async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId) {
+    if (!cacheEntry || cacheEntry.providerName !== 'gendownload' ||
+        !Array.isArray(cacheEntry.providerFormats) || !cacheEntry.providerFormats.length) {
+        return { probed: 0, failed: 0, skipped: true };
+    }
+    if (cacheEntry.remoteProbeCompletedAt && Date.now() - cacheEntry.remoteProbeCompletedAt < INFO_CACHE_TTL) {
+        return cacheEntry.remoteProbeStats || { probed: 0, failed: 0, cached: true };
+    }
+    if (cacheEntry.remoteProbePromise) return cacheEntry.remoteProbePromise;
+
+    cacheEntry.remoteProbePromise = (async () => {
+        const startedAt = Date.now();
+        let probed = 0;
+        let failed = 0;
+        let cursor = 0;
+        const candidates = cacheEntry.providerFormats
+            .filter(item => isAllowedGenDownloadStreamUrl(item.url))
+            .slice(0, 12);
+
+        const worker = async () => {
+            while (cursor < candidates.length) {
+                const providerFormat = candidates[cursor++];
+                let slot;
+                const probeStartedAt = Date.now();
+                try {
+                    slot = await genDownloadProbeSemaphore.acquire();
+                    const result = await probeGenDownloadStream(providerFormat.url, {
+                        timeoutMs: 12000,
+                        maxBytes: 2 * 1024 * 1024
+                    });
+                    const fpsParts = String(result.video.frameRate || '').split('/');
+                    const numerator = Number(fpsParts[0] || 0);
+                    const denominator = Number(fpsParts[1] || 1);
+                    const fps = denominator > 0 && numerator > 0 ? numerator / denominator : 0;
+                    const metadata = {
+                        actualWidth: result.video.width,
+                        actualHeight: result.video.height,
+                        videoCodec: result.video.codec || null,
+                        frameRate: result.video.frameRate || null,
+                        ...(fps > 0 ? { fps } : {}),
+                        metadataVerified: true,
+                        metadataSource: 'ffprobe-remote',
+                        metadataProbeBytes: result.probeBytes
+                    };
+                    if (result.video.bitrate > 0) {
+                        metadata.videoBitrateKbps = result.video.bitrate / 1000;
+                    }
+                    if (result.audio) {
+                        metadata.hasAudio = true;
+                        metadata.audioCodec = result.audio.codec || null;
+                        if (result.audio.bitrate > 0) metadata.audioBitrateKbps = result.audio.bitrate / 1000;
+                    } else if (typeof providerFormat.hasAudio !== 'boolean') {
+                        // A partial remote probe can confirm audio when found, but absence
+                        // alone is not enough to classify a stream as genuinely silent.
+                        metadata.hasAudio = null;
+                    }
+
+                    Object.assign(providerFormat, metadata);
+                    const publicFormat = cacheEntry.data?.formats?.find(item => item.formatId === providerFormat.formatId);
+                    if (publicFormat) Object.assign(publicFormat, metadata);
+                    probed++;
+                    console.info('[gendownload remote probe success]', JSON.stringify({
+                        diagnosticId,
+                        formatId: providerFormat.formatId,
+                        quality: providerFormat.label || null,
+                        actualWidth: result.video.width,
+                        actualHeight: result.video.height,
+                        videoCodec: result.video.codec || null,
+                        audioCodec: result.audio?.codec || null,
+                        hasAudio: result.audio ? true : (typeof providerFormat.hasAudio === 'boolean' ? providerFormat.hasAudio : null),
+                        probeBytes: result.probeBytes,
+                        rangeSupported: result.rangeSupported,
+                        elapsedMs: Date.now() - probeStartedAt
+                    }));
+                } catch (error) {
+                    failed++;
+                    console.warn('[gendownload remote probe failed]', JSON.stringify({
+                        diagnosticId,
+                        formatId: providerFormat.formatId,
+                        message: String(error?.message || error).replace(/https?:\/\/\S+/gi, '[url]').slice(0, 400),
+                        elapsedMs: Date.now() - probeStartedAt
+                    }));
+                } finally {
+                    slot?.release();
+                }
+            }
+        };
+
+        await Promise.all(Array.from({ length: Math.min(2, candidates.length) }, worker));
+        const stats = { probed, failed, elapsedMs: Date.now() - startedAt };
+        cacheEntry.remoteProbeCompletedAt = Date.now();
+        cacheEntry.remoteProbeStats = stats;
+        console.info('[gendownload remote probe summary]', JSON.stringify({ diagnosticId, platform: cacheEntry.data?.platform, ...stats }));
+        return stats;
+    })();
+
+    try {
+        return await cacheEntry.remoteProbePromise;
+    } finally {
+        cacheEntry.remoteProbePromise = null;
+    }
+}
+
 app.post('/api/formats', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
@@ -3057,6 +3163,10 @@ app.post('/api/formats', async (req, res) => {
     if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
     try {
         const data = await getInfo(url, platform, true, undefined, diagnosticId);
+        const extractionCache = infoCache.get(url);
+        if (extractionCache?.providerName === 'gendownload') {
+            await enrichGenDownloadFormatsFromRemoteProbe(extractionCache, diagnosticId);
+        }
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
