@@ -703,9 +703,15 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('format.width = metadata.width'));
     assert.ok(server.includes('format.height = metadata.height'));
     assert.ok(server.includes('providerFormats.splice(0, providerFormats.length, ...probed)'));
+    assert.ok(server.includes("console.info('[gendownload remote probe success]'"));
+    assert.ok(server.includes("console.info('[gendownload remote probe summary]'"));
+    assert.ok(server.includes('concurrency: 4'));
+    assert.ok(server.includes('budgetMs: 30000'));
     assert.ok(probe.includes('qualityUnverified: true'));
     assert.ok(probe.includes('metadataVerified: true'));
+    assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
+    assert.ok(ui.includes("f.qualityUnverified === true ? '' : globalThis.getVideoResolutionLabel(f)"));
     assert.ok(ui.includes('metadataVerificationPending: true, metadataVerificationSlots: 2'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
 });
