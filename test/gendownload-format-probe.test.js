@@ -8,6 +8,8 @@ test('the default preselection analysis budget allows slow GenDownload CDN respo
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
     assert.match(source, /const DEFAULT_BUDGET_MS = 120000/);
+    const server = fs.readFileSync(require.resolve('../server'), 'utf8');
+    assert.match(server, /budgetMs: 120000/);
     assert.match(source, /timeoutMs: Math\.min\(60000, remainingMs\)/);
     assert.match(source, /upstreamTimeoutMs: Math\.min\(57000/);
 });
@@ -52,6 +54,38 @@ test('failed remote probes never expose provider-declared dimensions as verified
     assert.equal(formats[0].providerReportedHeight, 2160);
     assert.equal(formats[0].metadataVerified, false);
     assert.equal(formats[0].qualityUnverified, true);
+});
+
+
+test('the first FFprobe failure aborts the remaining batch and preserves provider formats immediately', async () => {
+    const formats = [0, 1, 2].map(index => ({
+        formatId: 'gendownload-' + index,
+        url: 'https://dl.gendownload.com/api/stream?t=failfast&i=' + index,
+        width: 1920,
+        height: 1080
+    }));
+    let started = 0;
+    const startedAt = Date.now();
+    const result = await probeGenDownloadFormats(formats, {
+        concurrency: 2,
+        budgetMs: 120000,
+        probe: async (_url, options) => {
+            started++;
+            if (started === 1) throw new Error('upstream inspection failed');
+            await new Promise((resolve, reject) => {
+                if (options.signal.aborted) return reject(options.signal.reason);
+                options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+            });
+            return { video: { width: 1280, height: 720 } };
+        }
+    });
+
+    assert.equal(started, 2);
+    assert.ok(Date.now() - startedAt < 1500);
+    assert.equal(result.length, 3);
+    assert.ok(result.every(format => format.metadataVerified === false));
+    assert.ok(result.every(format => format.qualityUnverified === true));
+    assert.ok(result.every(format => format.providerReportedHeight === 1080));
 });
 
 test('remote format probing deduplicates URLs and respects bounded concurrency', async () => {
