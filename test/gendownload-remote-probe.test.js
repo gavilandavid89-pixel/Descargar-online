@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { probeGenDownloadStream } = require('../gendownload-remote-probe');
+const { probeGenDownloadStream, normalizeProbeRange } = require('../gendownload-remote-probe');
 
 test('remote FFprobe rejects insecure URLs before opening a socket', async () => {
     await assert.rejects(
@@ -38,4 +38,11 @@ test('remote FFprobe keeps bounded metadata reads and reports upstream timing on
     assert.match(source, /stageSummary = stageTimings\.map/);
     assert.match(source, /upstreamError=/);
     assert.match(source, /upstreamTimeoutMs/);
+});
+
+test('remote FFprobe converts open-ended reads into bounded byte ranges', () => {
+    assert.equal(normalizeProbeRange('bytes=0-', 8 * 1024 * 1024), 'bytes=0-2097151');
+    assert.equal(normalizeProbeRange('bytes=1048576-', 1024 * 1024), 'bytes=1048576-2097151');
+    assert.equal(normalizeProbeRange('bytes=0-65535', 8 * 1024 * 1024), 'bytes=0-65535');
+    assert.equal(normalizeProbeRange(null, 8 * 1024 * 1024), null);
 });
