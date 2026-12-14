@@ -191,6 +191,16 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
                 console.warn('[gendownload remote probe failed]', JSON.stringify({
                     ...probeLog, reason: progress.result?.reason || 'probe_failed',
                     errorCode: progress.result?.errorCode || null,
+                    phase: progress.result?.phase || 'unknown',
+                    stages: progress.result?.stages || [],
+                    stageTimings: progress.result?.stageTimings || [],
+                    upstreamBytes: progress.result?.upstreamBytes || 0,
+                    upstreamStatus: progress.result?.upstreamStatus || null,
+                    finalHost: progress.result?.finalHost || null,
+                    requestCount: progress.result?.requestCount || 0,
+                    proxyErrorCode: progress.result?.proxyErrorCode || null,
+                    probeErrorCode: progress.result?.probeErrorCode || null,
+                    proxyError: progress.result?.proxyError || null,
                     error: progress.result?.errorMessage || null
                 }));
             }
