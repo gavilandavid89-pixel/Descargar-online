@@ -510,7 +510,7 @@
             const id = genDownloadAnalysisId;
             stopGenDownloadAnalysisPolling();
             if (id) fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: currentUrl }), keepalive: true
             }).catch(() => {});
         }
 
