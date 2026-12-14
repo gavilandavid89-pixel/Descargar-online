@@ -8,7 +8,7 @@ function runFfprobe(inputUrl) {
   return new Promise((resolve, reject) => {
     const child = spawn('ffprobe', [
       '-hide_banner',
-      '-loglevel', 'trace',
+      '-loglevel', 'debug',
       '-show_entries', 'stream=codec_type,codec_name,width,height,r_frame_rate:format=duration,size',
       '-of', 'json',
       inputUrl
@@ -36,7 +36,7 @@ function runFfprobe(inputUrl) {
       stderr = (stderr + chunk.toString()).slice(-2_000_000);
     });
     child.on('error', error => finish(error));
-    child.on('close', code => {
+    child.on('close', (code, signal) => {
       if (code !== 0) {
         const safeTail = stderr.split('\n')
           .filter(line => !/https?:\/\//i.test(line))
