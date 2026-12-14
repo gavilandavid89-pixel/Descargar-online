@@ -176,7 +176,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             });
             applyGenDownloadProbeSnapshot(analysisCacheEntry, partial);
             const probeLog = {
-                diagnosticId, formatId: cacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
+                diagnosticId, platform: 'youtube', formatId: cacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
                 elapsedMs: Number(progress.result?.elapsedMs || 0),
                 queueWaitMs: Number(progress.result?.queueWaitMs || 0)
             };
@@ -217,7 +217,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         job.revision++;
         job.updatedAt = Date.now();
         console.info('[gendownload remote probe summary]', JSON.stringify({
-            diagnosticId, probed: probed.filter(format => format.metadataVerified).length,
+            diagnosticId, platform: 'youtube', probed: probed.filter(format => format.metadataVerified).length,
             failed: probed.filter(format => !format.metadataVerified).length,
             elapsedMs: job.updatedAt - job.createdAt, formats: probed.length
         }));
@@ -240,7 +240,7 @@ function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
     clearTimeout(job.timer);
     job.controller.abort(new Error('El análisis remoto se canceló porque comenzó la descarga.'));
     console.info('[gendownload background analysis cancelled]', JSON.stringify({
-        diagnosticId: job.diagnosticId, reason, completed: job.completed, total: job.total,
+        diagnosticId: job.diagnosticId, platform: 'youtube', reason, completed: job.completed, total: job.total,
         elapsedMs: job.updatedAt - job.createdAt
     }));
     return true;
