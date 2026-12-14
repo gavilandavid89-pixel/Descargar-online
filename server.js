@@ -3097,11 +3097,9 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                         metadata.hasAudio = true;
                         metadata.audioCodec = result.audio.codec || null;
                         if (result.audio.bitrate > 0) metadata.audioBitrateKbps = result.audio.bitrate / 1000;
-                    } else if (typeof providerFormat.hasAudio !== 'boolean') {
-                        // A partial remote probe can confirm audio when found, but absence
-                        // alone is not enough to classify a stream as genuinely silent.
-                        metadata.hasAudio = null;
                     }
+                    // If the partial probe did not find an audio stream, preserve the
+                    // provider's existing audio claim (or unknown state); do not infer silence.
 
                     Object.assign(providerFormat, metadata);
                     const publicFormat = cacheEntry.data?.formats?.find(item => item.formatId === providerFormat.formatId);
@@ -3115,7 +3113,7 @@ async function enrichGenDownloadFormatsFromRemoteProbe(cacheEntry, diagnosticId)
                         actualHeight: result.video.height,
                         videoCodec: result.video.codec || null,
                         audioCodec: result.audio?.codec || null,
-                        hasAudio: result.audio ? true : (typeof providerFormat.hasAudio === 'boolean' ? providerFormat.hasAudio : null),
+                        hasAudio: result.audio ? true : (typeof publicFormat?.hasAudio === 'boolean' ? publicFormat.hasAudio : null),
                         probeBytes: result.probeBytes,
                         rangeSupported: result.rangeSupported,
                         elapsedMs: Date.now() - probeStartedAt
