@@ -128,7 +128,17 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     elapsedMs: Date.now() - queueStartedAt,
                     queueWaitMs: Date.now() - queueStartedAt,
                     errorCode: String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80),
-                    errorMessage: safeProbeError(error)
+                    errorMessage: safeProbeError(error),
+                    phase: String(error?.phase || 'unknown').slice(0, 40),
+                    stageTimings: Array.isArray(error?.stageTimings) ? error.stageTimings : [],
+                    stages: Array.isArray(error?.stages) ? error.stages : [],
+                    upstreamBytes: Number(error?.upstreamBytes || 0),
+                    upstreamStatus: Number(error?.upstreamStatus || 0) || null,
+                    finalHost: String(error?.finalHost || '').slice(0, 255) || null,
+                    requestCount: Number(error?.requestCount || 0),
+                    proxyErrorCode: String(error?.proxyErrorCode || '').slice(0, 80) || null,
+                    probeErrorCode: String(error?.probeErrorCode || '').slice(0, 80) || null,
+                    proxyError: safeProbeError(error?.proxyError || '')
                 });
                 if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: results.get(url) });
                 // A failed inspection must not make the visitor wait for the
