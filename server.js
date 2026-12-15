@@ -3070,7 +3070,7 @@ app.post('/api/formats', async (req, res) => {
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(format => isAdvertisableVideoFormat(format, platform))
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, platform === 'tiktok')),
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, platform === 'tiktok', diagnosticId)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
         };
