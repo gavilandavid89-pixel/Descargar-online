@@ -79,3 +79,11 @@ test('does not combine partial verified dimensions with contradictory provider l
     assert.equal(getVideoResolutionLabel({ height: 1080, quality: '1080x1920' }, 'youtube'), '1080p');
     assert.equal(getVideoResolutionAxis({ height: 1080, quality: '1080x1920' }, 'youtube'), 'H');
 });
+
+
+test('normalizes provider tiers that include FPS suffixes without losing the original label', () => {
+    const { getVideoResolutionLabel, getVideoResolutionScore } = require('../public/video-resolution');
+    assert.equal(getVideoResolutionLabel({ quality: '1080p60' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: '720p30fps' }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionScore({ quality: '1080p60' }, 'youtube'), 1080 ** 2);
+});
