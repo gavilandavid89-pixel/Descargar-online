@@ -208,6 +208,7 @@ async function testPlatform(platform,rawUrl,hosts){
    };
    const nullValueCount=countNulls(rawSnapshot);
    if(!rawSnapshot.formats.some(item=>countNulls(item.fields)>0))throw new Error('El snapshot no conservó los campos null de los formatos reales de yt-dlp');
+   if(!Object.values(rawSnapshot.metadata).some(value=>value===null))throw new Error('El snapshot no conservó los campos null de nivel superior de yt-dlp');
    const snapshotText=JSON.stringify(rawSnapshot);
    if(snapshotText.includes('[MAX_DEPTH]')||snapshotText.includes('[TRUNCATED]')||snapshotText.includes('__truncatedKeys'))throw new Error('El snapshot contiene marcadores de truncamiento');
    const indices=info.formats.map(format=>format.providerIndex);
