@@ -300,8 +300,8 @@ async function testPlatform(platform,rawUrl,hosts){
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,filenameMatches,verificationMode,
    effectiveQualityHeight:qualityHeight,
-   note:verificationMode==='dimensions-only'
-    ?'El proveedor no declaró dimensiones ni categoría; FFprobe confirmó las dimensiones reales, pero no se atribuye una calidad esperada.'
+   note:verificationMode.startsWith('dimensions-only')
+    ?'FFprobe confirmó las dimensiones reales; la categoría del proveedor no tenía un eje W/H verificable y la calidad normalizada se deriva de la orientación.'
     :'FFprobe comparó el archivo final con las dimensiones físicas o la categoría que declaró el proveedor.'
   };
   if(!heightMatches||!widthMatches)
