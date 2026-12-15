@@ -982,6 +982,13 @@ test('TikTok presenta primero el formato de mayor prioridad entregado por yt-dlp
     const ordered = sortVideoFormatsByQuality(formats, 'tiktok');
     assert.deepEqual(ordered.map(format => format.providerIndex), [7, 4, 1]);
     assert.deepEqual(ordered.map(format => format.formatId), ['provider-best', 'provider-mid', 'provider-low']);
+    const incomplete = [
+        { formatId: 'first', providerIndex: 7 },
+        { formatId: 'second', providerIndex: null },
+        { formatId: 'third' }
+    ];
+    assert.deepEqual(sortVideoFormatsByQuality(incomplete, 'tiktok').map(format => format.formatId),
+        ['first', 'second', 'third'], 'si falta algún índice, no se inventa prioridad ni se aplica otro criterio');
 });
 
 test('el endpoint público conserva providerIndex únicamente para TikTok', () => {
