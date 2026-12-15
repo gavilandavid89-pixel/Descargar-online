@@ -34,3 +34,13 @@ test('explicit fields take precedence and invalid dimensions are ignored', () =>
         width: 0, height: 0
     });
 });
+
+
+test('does not combine a partial explicit dimension with a conflicting label', () => {
+    assert.deepEqual(getGenDownloadReportedDimensions({ width: 1080, label: '1920x1080' }), {
+        width: 1080, height: 0
+    });
+    assert.deepEqual(getGenDownloadReportedDimensions({ height: 1080, label: '1080x1920' }), {
+        width: 0, height: 1080
+    });
+});
