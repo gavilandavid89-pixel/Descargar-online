@@ -17,7 +17,7 @@ function matchesYoutubeFallbackFormat(selected, candidate) {
     const width = Number(candidate?.width || 0);
     const height = Number(candidate?.height || 0);
     if (!Number.isInteger(width) || width < 1 || width > 7680 ||
-        !Number.isInteger(height) || height < 1 || height > 7680) return false;
+        !Number.isInteger(height) || height < 1 || height > 7680 || width * height > 7680 * 4320) return false;
 
     if (expected.width > 0 && expected.height > 0) {
         return width === expected.width && height === expected.height;
