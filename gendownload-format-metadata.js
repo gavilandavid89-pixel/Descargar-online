@@ -18,7 +18,13 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
     const label = String(format.label || format.quality || format.resolution || format.format_note || format.format || '');
     const dimensionLabel = [format.label, format.quality, format.resolution, format.format_note, format.format]
         .map(value => String(value || ''))
-        .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || '';
+        .find(value => {
+            const dimensions = /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.exec(value);
+            if (!dimensions) return false;
+            const width = positiveDimension(dimensions[1], 7680);
+            const height = positiveDimension(dimensions[2], isYoutube ? 7680 : 4320);
+            return width > 0 && height > 0 && (!isYoutube || width * height <= 7680 * 4320);
+        }) || '';
     const match = dimensionLabel.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = firstDimension(format, ['width', 'resolutionWidth', 'videoWidth'], 7680);
     const explicitHeight = firstDimension(format, ['height', 'resolutionHeight', 'videoHeight'], isYoutube ? 7680 : 4320);
