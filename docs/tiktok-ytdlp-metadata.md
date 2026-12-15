@@ -75,7 +75,21 @@ Across the eight raw format objects, the observed field union had 25 keys:
 
 `format_id`, `url`, `ext`, `acodec`, `vcodec`, `protocol`, `audio_ext`, `video_ext`, `vbr`, `abr`, `tbr`, `resolution`, `aspect_ratio`, `filesize_approx`, `http_headers`, `format`, `format_note`, `preference`, `__needs_testing`, `dynamic_range`, `cookies`, `quality`, `filesize`, `width`, `height`.
 
-The sample explicitly contained nulls at top level (`playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm`, and flattened format properties) and inside format objects (`abr`, `tbr`, `aspect_ratio`, `filesize_approx`, `vbr`, `resolution`, and `format_note`, depending on the entry). Nested `_version` metadata also contained null Git-head values. These nulls are retained as JSON nulls; they are not converted to zero, empty strings, or omitted by the snapshot builder, including nulls in sensitive URL/header/cookie fields.
+The sample explicitly contained nulls at top level (`playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm`, and flattened format properties) and inside format objects (`abr`, `tbr`, `aspect_ratio`, `filesize_approx`, `vbr`, `resolution`, and `format_note`, depending on the entry). Nested `_version` metadata also contained null Git-head values.
+The raw format order and identifiers in that sample were:
+
+| `providerIndex` | `format_id` | Type / dimensions | Interpretation |
+|---:|---|---|---|
+| 0 | `audio` | Audio-only, MP3 | Kept in the separate audio-format path. |
+| 1 | `download` | H.264, no dimensions | Watermarked download entry; `__needs_testing: true`; not advertised as a selectable resolution. |
+| 2 | `h264_540p_813062-0` | 576×1024 | Video variant. |
+| 3 | `h264_540p_813062-1` | 576×1024 | Distinct provider variant; not collapsed into index 2. |
+| 4 | `bytevc1_540p_669974-0` | 576×1024 | H.265/ByteVC1 variant. |
+| 5 | `bytevc1_540p_669974-1` | 576×1024 | Distinct provider variant; not collapsed into index 4. |
+| 6 | `bytevc1_720p_816394-0` | 720×1280 | H.265/ByteVC1 variant. |
+| 7 | `bytevc1_720p_816394-1` | 720×1280 | Highest provider index in this response. |
+
+The provider's `requested_downloads` metadata identified index 7 (`bytevc1_720p_816394-1`) as the requested default download. MediaGrab's new E2E selects the same highest-ranked entry through the UI order and checks that the backend resolves and downloads that exact provider index. These nulls are retained as JSON nulls; they are not converted to zero, empty strings, or omitted by the snapshot builder, including nulls in sensitive URL/header/cookie fields.
 
 The live E2E accepts `TEST_TIKTOK_LANDSCAPE_URL` in addition to `TEST_TIKTOK_URL`, and the manual provider workflow exposes a separate landscape URL input. The same provider-index assertions run for either orientation. A live landscape run is only claimed when that optional URL is actually supplied to the workflow.
 
