@@ -780,7 +780,12 @@ function escapeHtml(value) {
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[ch]);
 }
-function contentDisposition(name, height, extension = 'mp4') {    const safeExtension = /^[a-z0-9]{2,8}$/i.test(String(extension || '')) ? String(extension).toLowerCase() : 'mp4';    const filename = safeFilename(String(name || 'video') + '_' + height + 'p.' + safeExtension);
+function contentDisposition(name, height, extension = 'mp4') {
+    const safeExtension = /^[a-z0-9]{2,8}$/i.test(String(extension || '')) ? String(extension).toLowerCase() : 'mp4';
+    const qualitySuffix = '_' + String(height) + 'p.' + safeExtension;
+    // Reserve room for the quality and extension before truncating long titles.
+    const safeTitle = safeFilename(String(name || 'video')).slice(0, Math.max(1, 120 - qualitySuffix.length)).trim();
+    const filename = (safeTitle || 'video') + qualitySuffix;
     const ascii = filename.normalize('NFKD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^\x20-\x7E]/g, '_')
