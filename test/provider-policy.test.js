@@ -490,6 +490,7 @@ test('la etiqueta prioriza altura H y usa anchura W solo como respaldo', () => {
     assert.equal(getVideoResolutionLabel({ providerReportedHeight: 720 }), '720p');
     assert.equal(getVideoResolutionAxis({ providerReportedHeight: 720, providerReportedWidth: 1280 }), '');
     assert.equal(getVideoResolutionLabel({ quality: '1920x1080' }), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1920, quality: '1920x1080' }), '');
     assert.equal(getVideoResolutionLabel({ quality: '720p' }), '720p');
     assert.equal(getVideoResolutionLabel({}), '');
 });
