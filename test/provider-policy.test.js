@@ -872,3 +872,20 @@ test('GenDownload separates a p-tier from physical dimensions throughout the dow
     const metadata = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-metadata.js'), 'utf8');
     assert.match(metadata, /A provider's "1080p" is a quality tier, not a physical height/);
 });
+
+
+test('GenDownload keeps provider metadata visible beside the normalized resolution', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const genStart = server.indexOf('async function getGenDownloadInfo(');
+    const genEnd = server.indexOf('async function getCobaltDirectInfo(', genStart);
+    const genBlock = server.slice(genStart, genEnd);
+    assert.match(genBlock, /const vcodec = String\(format\?\.vcodec \|\| format\?\.videoCodec/);
+    assert.match(genBlock, /const acodec = String\(format\?\.acodec \|\| format\?\.audioCodec/);
+    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = ui.slice(start, end);
+    for (const field of ['originalQualityLabel', 'codecName', 'audioCodecName', 'fps', 'bitrateKbps', 'filesize', 'extLabel']) {
+        assert.ok(renderer.includes(field), field + ' must remain visible when supplied');
+    }
+});
