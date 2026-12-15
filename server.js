@@ -906,9 +906,16 @@ function normalizeFormats(output, platform = '') {
             ...f,
             label: [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ')
         }, platform);
-        const height = Number(f.height || inferredHeight || 0);
+        const maxHeight = platform === 'youtube' ? 7680 : 4320;
+        const rawHeight = Number(f.height || 0);
+        const height = rawHeight > 0
+            ? (Number.isInteger(rawHeight) && rawHeight <= maxHeight ? rawHeight : 0)
+            : inferredHeight;
         const vcodec = String(f.vcodec || '');
-        const width = Number(f.width || getFormatWidth(f) || 0);
+        const rawWidth = Number(f.width || 0);
+        const width = rawWidth > 0
+            ? (Number.isInteger(rawWidth) && rawWidth <= 7680 ? rawWidth : 0)
+            : getFormatWidth(f);
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
