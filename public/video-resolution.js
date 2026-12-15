@@ -105,8 +105,8 @@ function getVideoResolutionScore(format = {}, platform = '') {
 function sortVideoFormatsByQuality(formats, platform = '') {
     const ordered = Array.isArray(formats) ? formats.slice() : [];
     if (String(platform).toLowerCase() === 'tiktok') {
-        const providerOrdered = ordered.some(format => Number.isInteger(Number(format?.providerIndex)));
-        if (providerOrdered) return ordered.sort((a, b) => Number(b.providerIndex) - Number(a.providerIndex));
+        const providerOrdered = ordered.length > 0 && ordered.every(format => Number.isInteger(format?.providerIndex));
+        if (providerOrdered) return ordered.sort((a, b) => b.providerIndex - a.providerIndex);
         return ordered;
     }
     const resolutionScore = format => getVideoResolutionScore(format, platform);
