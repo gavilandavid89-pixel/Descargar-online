@@ -1,32 +1,42 @@
 'use strict';
 
+function positiveDimension(value) {
+    const dimension = Number(value);
+    return Number.isInteger(dimension) && dimension > 0 && dimension <= 16384 ? dimension : 0;
+}
+
+function getVideoResolutionAxis(format = {}) {
+    const height = positiveDimension(format.height) || positiveDimension(format.providerReportedHeight);
+    if (height > 0) return '';
+    const width = positiveDimension(format.width) || positiveDimension(format.providerReportedWidth);
+    return width > 0 ? 'W' : '';
+}
+
 function getVideoResolutionLabel(format = {}) {
-    const width = Number(format.width || 0);
-    const height = Number(format.height || 0);
+    const height = positiveDimension(format.height) || positiveDimension(format.providerReportedHeight);
+    const width = positiveDimension(format.width) || positiveDimension(format.providerReportedWidth);
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
 
-    // Cuando hay ambas dimensiones, la categoría se calcula con el lado corto.
-    // Así 1080x1920 y 1920x1080 se muestran ambos como 1080p.
-    if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) {
-        return Math.min(width, height) + 'p';
-    }
+    // YouTube y el resto de las etiquetas priorizan siempre la altura (H).
+    if (height > 0) return height + 'p';
 
-    // Algunos proveedores solo entregan una etiqueta, no dimensiones fiables.
-    // Conservamos exactamente lo que informan en lugar de inventar una categoría.
+    // Solo si falta H usamos la anchura (W), identificándola explícitamente.
+    if (width > 0) return width + 'p';
+
+    // En una cadena "ancho x alto", el segundo valor representa la altura.
+    const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+    if (dimensions) return Number(dimensions[2]) + 'p';
+
+    // Si el proveedor ya entrega una categoría, se conserva sin reinterpretarla.
     const tier = quality.match(/\b\d{3,4}p\b/i);
     if (tier) return tier[0];
-    const dimensions = quality.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-    if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) + 'p';
-    if (quality) return quality;
-
-    // Una sola dimensión no permite determinar la categoría de calidad.
-    // No mostramos medidas sueltas en la barra: esperamos una etiqueta de calidad.
-    return '';
+    return quality;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getVideoResolutionLabel };
+    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis };
 }
 if (typeof globalThis !== 'undefined') {
     globalThis.getVideoResolutionLabel = getVideoResolutionLabel;
+    globalThis.getVideoResolutionAxis = getVideoResolutionAxis;
 }
