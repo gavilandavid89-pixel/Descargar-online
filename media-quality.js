@@ -7,9 +7,9 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const actualW = Number(actualWidth || 0);
     if (!Number.isInteger(expected) || expected < 1 || expected > 4320) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > 4320 || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
-    // La calidad se valida por altura (H), no por el lado menor. Esto mantiene
-    // la misma convención que usa la etiqueta visible y evita reglas distintas.
-    const qualityHeight = actualH;
+    // Mantiene la validación existente por lado corto; en YouTube equivale
+    // a H para horizontal y W para vertical. La dimensión completa se valida aparte.
+    const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
     const dimensionsMatch = expectedW > 0 ? (expectedW === actualW && expected === actualH) : (expected === qualityHeight);
     if (!dimensionsMatch) {
         const actualLabel = actualW ? actualW + 'x' + actualH + ' (' + qualityHeight + 'p)' : actualH + 'p';
@@ -30,7 +30,7 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth) {
         expectedHeight: null,
         actualHeight: height,
         actualWidth: width,
-        qualityHeight: height,
+        qualityHeight: Math.min(width, height),
         verified: true,
         verificationMode: 'detected-after-download'
     };
