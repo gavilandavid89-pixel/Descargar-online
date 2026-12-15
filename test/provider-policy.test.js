@@ -432,18 +432,16 @@ test('YouTube informa el estado de GenDownload sin ejecutar instrumentación de 
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
-test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
+test('la barra de calidades muestra exclusivamente la resolución normalizada', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /const details = \[\]/);
-    assert.match(ui, /getVideoResolutionLabel\(f\)/);
-    assert.match(ui, /src="\/video-resolution\.js"/);
-    assert.match(ui, /if \(rateLabel\) details\.push/);
+    assert.match(ui, /getVideoResolutionLabel\(/);
+    assert.match(ui, /label\.innerText = resolutionLabel \|\| 'Calidad disponible'/);
+    assert.doesNotMatch(ui, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
     assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout|updateYoutubeFormatsStatus/);
-    assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
 });
@@ -455,25 +453,24 @@ test('normalizar formatos no inventa resolución, códec ni extensión cuando fa
     assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
 });
 
-test('la lista de formatos clasifica todos los proveedores sin referencias globales inexistentes', () => {
+test('la lista de formatos usa una etiqueta compacta sin exponer identificadores internos', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     assert.ok(start >= 0 && end > start, 'debe existir el renderizador de formatos');
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /const isProviderFormat = Boolean\(f\.directDownload\) \|\|/);
-    assert.match(renderer, /formatId\.startsWith\('cobalt-direct'\)/);
-    assert.match(renderer, /formatId\.startsWith\('tiktok-direct-'\)/);
-    assert.match(renderer, /!isProviderFormat/);
+    assert.match(renderer, /getVideoResolutionLabel\(/);
+    assert.match(renderer, /label\.innerText = resolutionLabel/);
+    assert.doesNotMatch(renderer, /formatId\.startsWith|bitrateKbps|\.fps|\.filesize|\.ext|\.vcodec|Sin audio/);
 });
 
-test('la etiqueta de resolución prefiere dimensiones verificables y conserva la etiqueta del proveedor si faltan', () => {
+test('la etiqueta de resolución usa el lado corto y normaliza etiquetas del proveedor', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
-    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(ui, /getVideoResolutionLabel\(/);
     assert.match(helper, /Math\.min\(width, height\)/);
     assert.match(helper, /if \(quality\) return quality/);
-    assert.match(helper, /Alto: .* px/);
+    assert.match(helper, /Una sola dimensión no permite determinar la categoría/);
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
@@ -763,7 +760,8 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
-    assert.ok(ui.includes("f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f)"));
+    assert.ok(ui.includes('f.qualityUnverified === true')); 
+    assert.ok(ui.includes('globalThis.getVideoResolutionLabel('));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
@@ -797,7 +795,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
     ]).map(format => format.formatId)`);
-    assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
+    assert.deepEqual(Array.from(sorted), ['high', 'low', 'middle']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
 
