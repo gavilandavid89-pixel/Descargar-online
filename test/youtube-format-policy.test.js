@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat } = require('../youtube-format-policy');
+const { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat, selectYoutubeFallbackFormat } = require('../youtube-format-policy');
 
 test('fallback preserves exact full dimensions when both axes are known', () => {
     const selected = { width: 1080, height: 1920 };
@@ -42,4 +42,31 @@ test('portrait 8K dimensions are supported within the existing pixel budget', ()
     assert.equal(matchesYoutubeFallbackFormat(selected, { width: 4320, height: 7680 }), true);
     assert.equal(matchesYoutubeFallbackFormat({ quality: '4320p' }, { width: 4320, height: 7680 }), true);
     assert.equal(matchesYoutubeFallbackFormat({ quality: '4320p' }, { width: 7680, height: 7680 }), false);
+});
+
+
+test('fallback preserves selected audio state and chooses the strongest exact variant', () => {
+    const candidates = [
+        { width: 1920, height: 1080, hasAudio: true, videoBitrateKbps: 2500, fps: 30, formatId: 'a' },
+        { width: 1920, height: 1080, hasAudio: true, videoBitrateKbps: 5000, fps: 60, formatId: 'b' },
+        { width: 1920, height: 1080, hasAudio: false, videoBitrateKbps: 8000, fps: 60, canCombineAudio: true, formatId: 'c' }
+    ];
+    assert.equal(selectYoutubeFallbackFormat({ height: 1080, width: 1920, hasAudio: true }, candidates).formatId, 'b');
+    const silent = selectYoutubeFallbackFormat({
+        height: 1080, width: 1920, hasAudio: false, canCombineAudio: false
+    }, candidates);
+    assert.equal(silent.formatId, 'c');
+    assert.equal(silent.canCombineAudio, false);
+});
+
+test('fallback combines audio only when the selected GenDownload track allowed it', () => {
+    const candidates = [{
+        width: 1920, height: 1080, hasAudio: false, canCombineAudio: true, formatId: 'video-only'
+    }];
+    assert.equal(selectYoutubeFallbackFormat({
+        width: 1920, height: 1080, hasAudio: false, canCombineAudio: true
+    }, candidates).canCombineAudio, true);
+    assert.equal(selectYoutubeFallbackFormat({
+        width: 1920, height: 1080, hasAudio: false, canCombineAudio: false
+    }, candidates).canCombineAudio, false);
 });
