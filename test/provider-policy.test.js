@@ -858,3 +858,17 @@ test('la etiqueta de resolución no elimina los metadatos informados por el prov
     assert.match(renderer, /f\.hasAudio === false/);
     assert.match(renderer, /fallbackAxisLabel/);
 });
+
+
+test('GenDownload separates a p-tier from physical dimensions throughout the download pipeline', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const genStart = server.indexOf('async function getGenDownloadInfo(');
+    const genEnd = server.indexOf('async function getCobaltDirectInfo(', genStart);
+    const genBlock = server.slice(genStart, genEnd);
+    assert.match(genBlock, /getGenDownloadReportedDimensions\(format\)/);
+    assert.doesNotMatch(genBlock, /const height = getFormatHeight\(format\)/);
+    assert.match(genBlock, /qualityUnverified: !\(height > 0 && width > 0\)/);
+    assert.match(server, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, \{[\s\S]*?width: selected\.providerReportedWidth,[\s\S]*?height: selected\.providerReportedHeight,[\s\S]*?quality: selected\.quality/);
+    const metadata = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-metadata.js'), 'utf8');
+    assert.match(metadata, /A provider's "1080p" is a quality tier, not a physical height/);
+});
