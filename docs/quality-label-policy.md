@@ -29,7 +29,7 @@ Si solo se conoce una dimensión, no se puede deducir la orientación de forma f
 | Solo W = 720 | **720p** | **W** |
 | Solo H = 720 | **720p** | **H** |
 
-La insignia comunica qué dimensión fue usada porque no se recibió la otra. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor (por ejemplo, 1080p o 1080p60); no se inventan píxeles. Cuando la categoría normalizada difiere de la etiqueta original, esta última sigue apareciendo como dato secundario.
+La insignia comunica qué dimensión física fue usada porque no se recibió la otra. Una etiqueta como `1080p` o `1080p60`, por sí sola, es una categoría de calidad y no una altura física: se conserva como `1080p` normalizado, sin insignia W/H. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor; no se inventan píxeles. Cuando la categoría normalizada difiere de la etiqueta original, esta última sigue apareciendo como dato secundario.
 
 Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reportadas por el proveedor. Las dimensiones extraídas de una cadena como `1920×1080` se interpretan en orden ancho × alto.
 
