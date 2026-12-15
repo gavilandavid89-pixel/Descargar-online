@@ -10,7 +10,7 @@ function isSensitiveDiagnosticField(key) {
     return SENSITIVE_FIELD.test(normalized);
 }
 
-function sanitizeYtDlpDiagnosticValue(value, key = '', depth = 0) {
+function sanitizeYtDlpDiagnosticValue(value, key = '') {
     if (isSensitiveDiagnosticField(key)) return '[REDACTED]';
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
     if (typeof value === 'string') {
@@ -18,12 +18,12 @@ function sanitizeYtDlpDiagnosticValue(value, key = '', depth = 0) {
         return value;
     }
     if (Array.isArray(value)) {
-        return value.map(item => sanitizeYtDlpDiagnosticValue(item, '', depth + 1));
+        return value.map(item => sanitizeYtDlpDiagnosticValue(item, ''));
     }
     if (typeof value === 'object') {
         const entries = Object.entries(value), result = {};
         for (const [childKey, childValue] of entries) {
-            result[childKey] = sanitizeYtDlpDiagnosticValue(childValue, childKey, depth + 1);
+            result[childKey] = sanitizeYtDlpDiagnosticValue(childValue, childKey);
         }
         return result;
     }
