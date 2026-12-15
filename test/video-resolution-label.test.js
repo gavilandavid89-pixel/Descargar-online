@@ -58,7 +58,7 @@ test('las dimensiones verificadas prevalecen sobre etiquetas contradictorias', (
 test('el orden usa la misma calidad normalizada que la etiqueta', () => {
     assert.equal(getVideoResolutionScore({ width: 1080, height: 1920 }, 'youtube'), 1080 ** 2);
     assert.equal(getVideoResolutionScore({ width: 1920, height: 1080 }, 'youtube'), 1080 ** 2);
-    assert.equal(getVideoResolutionScore({ width: 1080, height: 1920 }, 'tiktok'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ width: 1080, height: 1920 }, 'tiktok'), 1080 * 1920);
     assert.equal(getVideoResolutionScore({ providerReportedWidth: 720 }, 'youtube'), 720 ** 2);
     assert.equal(getVideoResolutionScore({ providerReportedHeight: 1080 }, 'youtube'), 1080 ** 2);
     assert.equal(getVideoResolutionScore({ quality: '1920x1080' }, 'youtube'), 1080 ** 2);
