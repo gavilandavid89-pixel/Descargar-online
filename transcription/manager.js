@@ -47,7 +47,7 @@ function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivi
    reject(error);
   });
   child.once('close',(code,signal)=>{
-   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();inputStream?.destroy();
+   if(settled)return;settled=true;clearTimeout(timer);clearTimeout(inputFailureKillTimer);stopMonitor();inputStream?.destroy();
    onActivity('process_finished',{process:path.basename(binary),exitCode:code,signal:signal||null});
    if(inputError)return reject(inputError);
    code===0?resolve({stderr,stdout}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));
