@@ -1,6 +1,6 @@
 'use strict';
 
-function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth = 0, actualWidth = 0) {
+function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth = 0, actualWidth = 0, platform = '') {
     const expected = Number(selectedHeight);
     const actualH = Number(actualHeight);
     const expectedW = Number(selectedWidth || 0);
@@ -8,8 +8,13 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     if (!Number.isInteger(expected) || expected < 1 || expected > 4320) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > 4320 || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
     // yt-dlp supplies both dimensions; providers exposing only a tier label (e.g. 1080p) are validated against the short edge, so portrait 1080x1920 remains 1080p.
-    const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
-    const dimensionsMatch = expectedW > 0 ? (expectedW === actualW && expected === actualH) : (expected === qualityHeight);
+    const isYoutube = String(platform).toLowerCase() === 'youtube';
+    const qualityHeight = isYoutube && expectedW === 0
+        ? actualH
+        : (actualW ? Math.min(actualW, actualH) : actualH);
+    const dimensionsMatch = expectedW > 0
+        ? (expectedW === actualW && expected === actualH)
+        : (isYoutube ? expected === actualH : expected === qualityHeight);
     if (!dimensionsMatch) {
         const actualLabel = actualW ? actualW + 'x' + actualH + ' (' + qualityHeight + 'p)' : actualH + 'p';
         const error = new Error('El proveedor declaró ' + expected + 'p, pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
@@ -34,8 +39,9 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         throw new TypeError('Las dimensiones declaradas por el proveedor no son válidas.');
     }
 
-    const qualityHeight = Math.min(width, height);
+    const actualShortEdge = Math.min(width, height);
     const youtubeTier = String(reported.platform || '').toLowerCase() === 'youtube';
+    let qualityHeight = actualShortEdge;
     const tierPattern = youtubeTier ? /\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i : /\b(\d{3,4})p\b/i;
     const tierMatch = tierPattern.exec(String(reported.quality || ''));
     const expectedTier = tierMatch ? Number(tierMatch[1]) : 0;
@@ -49,10 +55,12 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         expectedLabel = expectedWidth + 'x' + expectedHeight;
     } else if (expectedWidth > 0) {
         matches = width === expectedWidth;
+        qualityHeight = width;
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'W=' + expectedWidth;
     } else if (expectedHeight > 0) {
         matches = height === expectedHeight;
+        qualityHeight = height;
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'H=' + expectedHeight;
     } else if (expectedTier > 0) {
