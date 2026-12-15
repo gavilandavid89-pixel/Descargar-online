@@ -51,7 +51,7 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
 
 function hasYoutubeFormatEvidence(format = {}, dimensions = {}) {
     if (Number(dimensions.width || 0) > 0 || Number(dimensions.height || 0) > 0 ||
-        format.hasVideo === true || format.video === true) return true;
+        format.hasVideo === true || format.video === true || format.vcodec || format.videoCodec || format.video_codec) return true;
     const providerText = [format.label, format.quality, format.resolution, format.format_note, format.format]
         .map(value => String(value || '')).join(' ');
     return /\b\d{3,4}p(?:\d{1,3}(?:fps)?)?\b|\b4k\b|\b2k\b|\d{3,5}\s*[x×]\s*\d{3,5}/i.test(providerText);
