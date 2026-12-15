@@ -18,20 +18,65 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
-function assertDetectedVideoDimensions(actualHeight, actualWidth) {
+function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {}) {
     const height = Number(actualHeight);
     const width = Number(actualWidth);
     if (!Number.isInteger(width) || width < 1 || width > 7680 ||
         !Number.isInteger(height) || height < 1 || height > 4320) {
         throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo descargado.');
     }
+
+    const reported = expected && typeof expected === 'object' ? expected : {};
+    const expectedWidth = Number(reported.width || 0);
+    const expectedHeight = Number(reported.height || 0);
+    if ((expectedWidth && (!Number.isInteger(expectedWidth) || expectedWidth < 1 || expectedWidth > 7680)) ||
+        (expectedHeight && (!Number.isInteger(expectedHeight) || expectedHeight < 1 || expectedHeight > 4320))) {
+        throw new TypeError('Las dimensiones declaradas por el proveedor no son válidas.');
+    }
+
+    const qualityHeight = Math.min(width, height);
+    const tierMatch = /\b(\d{3,4})p\b/i.exec(String(reported.quality || ''));
+    const expectedTier = tierMatch ? Number(tierMatch[1]) : 0;
+    let matches = true;
+    let verificationMode = 'detected-after-download';
+    let expectedLabel = '';
+
+    if (expectedWidth > 0 && expectedHeight > 0) {
+        matches = width === expectedWidth && height === expectedHeight;
+        verificationMode = 'provider-reported-dimensions';
+        expectedLabel = expectedWidth + 'x' + expectedHeight;
+    } else if (expectedWidth > 0) {
+        matches = width === expectedWidth;
+        verificationMode = 'provider-reported-dimension';
+        expectedLabel = 'W=' + expectedWidth;
+    } else if (expectedHeight > 0) {
+        matches = height === expectedHeight;
+        verificationMode = 'provider-reported-dimension';
+        expectedLabel = 'H=' + expectedHeight;
+    } else if (expectedTier > 0) {
+        matches = qualityHeight === expectedTier;
+        verificationMode = 'provider-quality-tier';
+        expectedLabel = expectedTier + 'p';
+    }
+
+    if (!matches) {
+        const actualLabel = width + 'x' + height + ' (' + qualityHeight + 'p)';
+        const error = new Error('GenDownload declaró ' + expectedLabel + ', pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
+        error.code = 'PROVIDER_QUALITY_MISMATCH';
+        error.expectedHeight = expectedHeight || expectedTier || null;
+        error.expectedWidth = expectedWidth || null;
+        error.actualHeight = qualityHeight;
+        error.actualWidth = width;
+        throw error;
+    }
+
     return {
-        expectedHeight: null,
+        expectedHeight: expectedHeight || expectedTier || null,
         actualHeight: height,
         actualWidth: width,
-        qualityHeight: Math.min(width, height),
+        qualityHeight,
         verified: true,
-        verificationMode: 'detected-after-download'
+        verificationMode
     };
 }
 
