@@ -46,3 +46,16 @@ test('combining separate audio is allowed only when the extractor confirms it', 
     assert.equal(selectExactVideoFormat(formats, 1600, 'video1600+audio').formatId, 'video1600+audio');
     assert.equal(selectExactVideoFormat(formats, 1600, 'silent1600').formatId, 'silent1600');
 });
+
+
+test('YouTube portrait 8K is advertisable and selectable within the pixel budget', () => {
+    const portrait8k = { formatId: 'yt-portrait-8k', width: 4320, height: 7680 };
+    assert.equal(isAdvertisableVideoFormat(portrait8k, 'youtube'), true);
+    assert.equal(selectExactVideoFormat([portrait8k], 7680, 'yt-portrait-8k', 'youtube').formatId, 'yt-portrait-8k');
+    assert.equal(isAdvertisableVideoFormat(portrait8k, 'tiktok'), false);
+});
+
+test('YouTube 8K physical height without width is not accepted without pixel-budget evidence', () => {
+    assert.equal(isAdvertisableVideoFormat({ formatId: 'yt-unknown-width-8k', height: 7680 }, 'youtube'), false);
+    assert.equal(isAdvertisableVideoFormat({ formatId: 'yt-over-budget', width: 7680, height: 7680 }, 'youtube'), false);
+});
