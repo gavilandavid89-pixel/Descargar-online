@@ -203,7 +203,17 @@ async function testPlatform(platform,rawUrl,hosts){
    if(indices.some(index=>!Number.isInteger(index)))throw new Error('TikTok perdió providerIndex antes de llegar a /api/formats');
    if(new Set(indices).size!==indices.length)throw new Error('TikTok contiene providerIndex duplicados');
    if(indices.some((index,i)=>i>0&&index<=indices[i-1]))throw new Error('La API alteró el orden original de yt-dlp');
-   const uiOrder=sortVideoFormatsByQuality(info.formats,'tiktok').map(format=>format.providerIndex);
+   const fingerprint=value=>{
+    if(Array.isArray(value))return '['+value.map(fingerprint).join(',')+']';
+    if(value&&typeof value==='object')return '{'+Object.keys(value).filter(key=>key!=='formatId').sort().map(key=>JSON.stringify(key)+':'+fingerprint(value[key])).join(',')+'}';
+    return JSON.stringify(value);
+   };
+   const seen=new Set();
+   const uiDeduplicated=info.formats.filter(format=>{
+    const key=fingerprint(format);if(seen.has(key))return false;seen.add(key);return true;
+   });
+   if(uiDeduplicated.length!==info.formats.length)throw new Error('La deduplicación de UI eliminó variantes que yt-dlp distingue por providerIndex');
+   const uiOrder=sortVideoFormatsByQuality(uiDeduplicated,'tiktok').map(format=>format.providerIndex);
    const expectedUiOrder=[...indices].sort((a,b)=>b-a);
    if(JSON.stringify(uiOrder)!==JSON.stringify(expectedUiOrder))throw new Error('La interfaz no respeta el orden descendente de prioridad de yt-dlp');
    const rawVideo=rawSnapshot.formats.filter(item=>item.fields&&item.fields.format_id&&String(item.fields.vcodec||'')!=='none');
@@ -237,6 +247,7 @@ async function testPlatform(platform,rawUrl,hosts){
    ?sortVideoFormatsByQuality(info.formats,'tiktok').find(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true))
    :[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
+  if(platform==='tiktok'&&selected.providerIndex!==p.tiktokPriorityAudit.selectedHighestPriorityIndex)throw new Error('La descarga E2E no seleccionó la primera variante priorizada por yt-dlp');
   p.formats.selected=fmt(selected);
   if(info.analysisId){
    const analysisStarted=Date.now();let analysisState=null;
