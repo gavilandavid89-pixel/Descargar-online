@@ -32,7 +32,7 @@ test('TikTok format ordering follows yt-dlp provider priority without mutating i
 
 test('TikTok preserves provider order even when bitrate fields disagree', async () => {
     const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
-    const start = html.indexOf('function sortVideoFormatsByQuality(formats, platform = '') {');
+    const start = html.indexOf("function sortVideoFormatsByQuality(formats, platform = '') {");
     const end = html.indexOf('function setTranscriptionMode(mode) {', start);
     assert.ok(start >= 0 && end > start);
     const source = html.slice(start, end);
