@@ -916,5 +916,5 @@ test('YouTube format normalization and download endpoint allow portrait 8K only 
     assert.match(source, /function validHeight\(value, platform = ''\)[\s\S]*?platform === 'youtube' \? 7680 : 4320/);
     assert.match(source, /width \* height <= 7680 \* 4320/);
     assert.match(source, /getYoutubeFallbackCriteria\(selected\)/);
-    assert.match(source, /matchesYoutubeFallbackFormat\(selected, format\)/);
+    assert.match(source, /selectYoutubeFallbackFormat\(selected, normalizeFormats\(output, 'youtube'\)\)/);
 });
