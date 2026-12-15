@@ -66,12 +66,10 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         expectedLabel = expectedWidth + 'x' + expectedHeight;
     } else if (expectedWidth > 0) {
         matches = width === expectedWidth;
-        qualityHeight = width;
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'W=' + expectedWidth;
     } else if (expectedHeight > 0) {
         matches = height === expectedHeight;
-        qualityHeight = height;
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'H=' + expectedHeight;
     } else if (expectedTier > 0) {
