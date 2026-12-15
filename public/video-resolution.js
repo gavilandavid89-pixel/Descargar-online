@@ -10,7 +10,6 @@ function getQualityTier(value) {
     const match = label.match(/\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i);
     if (match) return Number(match[1]);
     if (/\b4k\b/i.test(label)) return 2160;
-    if (/\b2k\b/i.test(label)) return 1440;
     return 0;
 }
 
