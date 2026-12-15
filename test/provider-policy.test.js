@@ -732,8 +732,11 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('concurrency: 4'));
     assert.ok(server.includes('GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000'));
     assert.ok(server.includes("app.post('/api/formats/analysis/:diagnosticId/cancel'"));
-    assert.ok(probe.includes('batchController.abort(error)'));
-    assert.ok(probe.includes('if (batchFailed || batchController.signal.aborted) return;'));
+    assert.ok(probe.includes('if (batchController.signal.aborted) return;'));
+    assert.ok(probe.includes('const failures = (hostHeaderTimeouts.get(hostname) || 0) + 1'));
+    assert.ok(probe.includes('if (failures >= 2) unresponsiveHosts.add(hostname)'));
+    assert.ok(probe.includes("reason: 'host_unresponsive'"));
+    assert.doesNotMatch(probe, /batchController\.abort\(error\)/);
     assert.ok(probe.includes('qualityUnverified: true'));
     assert.ok(probe.includes('metadataVerified: true'));
     assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
