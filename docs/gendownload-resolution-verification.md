@@ -27,7 +27,7 @@ Los logs de la misma ejecución confirman que GenDownload fue el proveedor que o
 
 ## Análisis previo y límites
 
-La inspección de YouTube se ejecuta en segundo plano y puede enriquecer las opciones con dimensiones verificadas antes de la selección, sin descargar el archivo completo ni transcodificarlo. Debe mantener el límite global de concurrencia y el presupuesto total configurado, cancelar las tareas pendientes cuando el usuario ya eligió una pista y no retrasar la respuesta inicial. Si el análisis no consigue verificar una opción, se conserva la información original y se valida la selección al descargarla.
+La inspección de YouTube se ejecuta en segundo plano y puede enriquecer las opciones con dimensiones verificadas antes de la selección, sin descargar el archivo completo ni transcodificarlo. Mantiene un máximo global de **4 sondas FFprobe concurrentes** y un presupuesto total máximo de **120 segundos**; termina antes en cuanto obtiene las respuestas necesarias. Cancela las tareas pendientes cuando el usuario ya eligió una pista y no retrasa la respuesta inicial. Si el análisis no consigue verificar una opción, se conserva la información original y se valida la selección al descargarla.
 
 La descarga final vuelve a pasar por FFprobe. La selección debe conservar el formato elegido y no sustituirlo silenciosamente por una calidad inferior. El respaldo secuencial de yt-dlp solo se permite si puede demostrar la misma dimensión/categoría y el mismo estado de audio.
 
