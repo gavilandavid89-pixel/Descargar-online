@@ -781,7 +781,7 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
-    assert.ok(ui.includes('f.qualityUnverified === true')); 
+    assert.ok(ui.includes('globalThis.getVideoResolutionLabel(f, data.platform)')); 
     assert.ok(ui.includes('globalThis.getVideoResolutionLabel('));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
@@ -816,7 +816,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
     ]).map(format => format.formatId)`);
-    assert.deepEqual(Array.from(sorted), ['middle', 'high', 'low']);
+    assert.deepEqual(Array.from(sorted), ['high', 'low', 'middle']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
 
@@ -850,9 +850,9 @@ test('GenDownload identifica con W dorada la calidad calculada solo con anchura'
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     assert.ok(start >= 0 && end > start);
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /getVideoResolutionAxis\(f\)/);
-    assert.match(renderer, /resolutionAxis === 'W'/);
-    assert.match(renderer, /fallbackAxisLabel\.textContent = 'W'/);
+    assert.match(renderer, /getVideoResolutionAxis\(f, data\.platform\)/);
+    assert.match(renderer, /resolutionAxis === 'W' \|\| resolutionAxis === 'H'/);
+    assert.match(renderer, /fallbackAxisLabel\.textContent = resolutionAxis/);
     assert.match(renderer, /border-amber-300\/80/);
     assert.match(renderer, /if \(fallbackAxisLabel\) labelGroup\.appendChild\(fallbackAxisLabel\)/);
 });
