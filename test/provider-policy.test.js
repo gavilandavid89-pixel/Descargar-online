@@ -428,7 +428,7 @@ test('YouTube informa el estado de GenDownload sin ejecutar instrumentación de 
     assert.doesNotMatch(server, /YTDLP_INSTRUMENTED_BINARY|YTDLP_NETWORK_DIAGNOSTICS|activeNetworkRequests/);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
-    assert.match(ui, /Estado actualizado recientemente/);
+    assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
@@ -441,7 +441,7 @@ test('la interfaz omite atributos técnicos que el proveedor no informó', () =>
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
-    assert.match(ui, /Estado actualizado recientemente/);
+    assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout|updateYoutubeFormatsStatus/);
     assert.match(ui, /if \(extLabel\) details\.push/);
     assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
@@ -709,6 +709,9 @@ test('YouTube format analysis is independent of yt-dlp unless its sequential fal
     assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
     assert.doesNotMatch(ui, /GenDownload ya están disponibles|etiqueta original de GenDownload|name === 'gendownload' \? 'GenDownload'/);
     assert.match(ui, /quality-loading-track/);
+    assert.match(ui, /inset:0; overflow:hidden/);
+    assert.match(ui, /quality-row-label, \.quality-row-action/);
+    assert.doesNotMatch(ui, /pb-6/);
     assert.match(ui, /qualitySlashSweep/);
     assert.match(ui, /qualitySlashSecond/);
     assert.match(ui, /for \(const \[key, value\] of Object\.entries\(data\)\)/);
@@ -809,6 +812,10 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('quality-loading-track'));
+    assert.ok(ui.includes('inset:0; overflow:hidden'));
+    assert.ok(ui.includes('quality-row-label, .quality-row-action'));
+    assert.ok(ui.includes('fa-circle-notch fa-spin text-2xl text-amber-200'));
+    assert.ok(!ui.includes('Estado actualizado recientemente'));
     assert.doesNotMatch(ui, /dataset\.remoteProbeNote/);
     assert.ok(ui.includes('metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true'));
     assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
