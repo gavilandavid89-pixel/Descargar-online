@@ -14,6 +14,7 @@ const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provid
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
+const { getGenDownloadReportedDimensions } = require('./gendownload-format-metadata');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -1210,18 +1211,17 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 });
                 return null;
             }
-            const height = getFormatHeight(format);
-            const width = getFormatWidth(format);
+            const { height, width } = getGenDownloadReportedDimensions(format);
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label || format?.quality || format?.resolution || (height + 'p')).slice(0, 80);
+            const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || '').slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
                 formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
-                qualityUnverified: !height,
+                qualityUnverified: !(height > 0 && width > 0),
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
                 rawFormatKeys: Object.keys(format || {}),
