@@ -10,11 +10,8 @@ const root = path.join(__dirname, '..');
 
 test('TikTok format ordering follows yt-dlp provider priority without mutating input', async () => {
     const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
-    const start = html.indexOf("function sortVideoFormatsByQuality(formats, platform = '') {");
-    const end = html.indexOf('function setTranscriptionMode(mode) {', start);
-    assert.notEqual(start, -1, 'The TikTok quality sorter must exist');
-    assert.ok(end > start, 'The sorter must be independently testable');
-    const source = html.slice(start, end);
+    assert.match(html, /function sortVideoFormatsByQuality\(formats, platform = ''\) \{\s*return globalThis\.sortVideoFormatsByQuality\(formats, platform\);/);
+    const { sortVideoFormatsByQuality } = require('../public/video-resolution');
     const input = [
         { formatId: '720-low', width: 720, height: 1280, videoBitrateKbps: 900, providerIndex: 0 },
         { formatId: '1080-low', width: 1080, height: 1920, videoBitrateKbps: 1400, providerIndex: 1 },
@@ -22,9 +19,8 @@ test('TikTok format ordering follows yt-dlp provider priority without mutating i
         { formatId: '720-high', width: 720, height: 1280, videoBitrateKbps: 2200, providerIndex: 2 }
     ];
     const before = JSON.stringify(input);
-    const context = { input, result: null, getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore, sortVideoFormatsByQuality: require('../public/video-resolution').sortVideoFormatsByQuality };
-    vm.runInNewContext(source + "\nresult = sortVideoFormatsByQuality(input, 'tiktok');", context);
-    assert.deepEqual(Array.from(context.result, item => item.formatId), [
+    const result = sortVideoFormatsByQuality(input, 'tiktok');
+    assert.deepEqual(Array.from(result, item => item.formatId), [
         '1080-high', '720-high', '1080-low', '720-low'
     ]);
     assert.equal(JSON.stringify(input), before, 'Sorting must not mutate the source array');
@@ -32,10 +28,8 @@ test('TikTok format ordering follows yt-dlp provider priority without mutating i
 
 test('TikTok preserves provider order even when bitrate fields disagree', async () => {
     const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
-    const start = html.indexOf("function sortVideoFormatsByQuality(formats, platform = '') {");
-    const end = html.indexOf('function setTranscriptionMode(mode) {', start);
-    assert.ok(start >= 0 && end > start);
-    const source = html.slice(start, end);
+    assert.match(html, /function sortVideoFormatsByQuality\(formats, platform = ''\) \{\s*return globalThis\.sortVideoFormatsByQuality\(formats, platform\);/);
+    const { sortVideoFormatsByQuality } = require('../public/video-resolution');
     const input = [
         { formatId: '720-low', width: 720, height: 1280, rateBps: 900000, providerIndex: 0 },
         { formatId: '1080-low', width: 1080, height: 1920, rateBps: 1400000, providerIndex: 1 },
