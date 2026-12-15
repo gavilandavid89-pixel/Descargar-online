@@ -25,7 +25,7 @@ test('TikTok format ordering follows yt-dlp provider priority without mutating i
     const context = { input, result: null, getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore, sortVideoFormatsByQuality: require('../public/video-resolution').sortVideoFormatsByQuality };
     vm.runInNewContext(source + "\nresult = sortVideoFormatsByQuality(input, 'tiktok');", context);
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
-        '1080-high', '1080-low', '720-high', '720-low'
+        '1080-high', '720-high', '1080-low', '720-low'
     ]);
     assert.equal(JSON.stringify(input), before, 'Sorting must not mutate the source array');
 });
@@ -50,7 +50,6 @@ test('TikTok preserves provider order even when bitrate fields disagree', async 
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
         '1080-high', '720-high', '1080-low', '720-low'
     ]);
-    assert.equal(JSON.stringify(input), JSON.stringify(input));
 });
 
 test('creator analyzer places download progress below creator name and above quality options', async () => {
