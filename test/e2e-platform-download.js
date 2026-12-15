@@ -282,6 +282,7 @@ async function testPlatform(platform,rawUrl,hosts){
    widthMatches=!widthKnown||actualWidth===Number(selected.width);
    heightMatches=widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight;
   }
+  const headerWidthMatches=actualWidthHeader===actualWidth;
   const headerMatches=actualHeightHeader===actualHeight;
   const filenameQuality=platform==='youtube'?qualityHeight:actualHeight;
   const contentDisposition=String(response.headers.get('content-disposition')||'');
@@ -298,7 +299,7 @@ async function testPlatform(platform,rawUrl,hosts){
    providerReportedWidth:reportedWidth||null,providerReportedHeight:reportedHeight||null,
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
-   heightMatches,widthMatches,headerMatches,filenameMatches,verificationMode,
+   heightMatches,widthMatches,headerWidthMatches,headerMatches,filenameMatches,verificationMode,
    effectiveQualityHeight:qualityHeight,
    note:verificationMode.startsWith('dimensions-only')
     ?'FFprobe confirmó las dimensiones reales; la categoría del proveedor no tenía un eje W/H verificable y la calidad normalizada se deriva de la orientación.'
@@ -307,6 +308,8 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!heightMatches||!widthMatches)
    throw new Error('La pista descargada no coincide con las dimensiones o calidad declaradas por el proveedor ('+reportedWidth+'×'+reportedHeight+' / '+String(selected.quality||'sin etiqueta')+'); FFprobe detectó '+actualWidth+'×'+actualHeight+'.');
   if(!filenameMatches)throw new Error('El nombre de archivo no refleja la calidad normalizada esperada ('+filenameQuality+'p)');
+  if(!headerWidthMatches)
+   throw new Error('La cabecera X-Actual-Width ('+actualWidthHeader+' px) no coincide con FFprobe ('+actualWidth+' px)');
   if(!headerMatches)
    throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
   if(!widthMatches)
