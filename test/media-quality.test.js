@@ -65,3 +65,11 @@ test('YouTube mismatch errors report the normalized vertical quality, not physic
             /declaró 1080p/.test(error.message) && /720p/.test(error.message)
     );
 });
+
+
+test('YouTube download validation accepts 8K vertical and horizontal dimensions', () => {
+    const { assertDeliveredVideoHeight } = require('../media-quality');
+    assert.equal(assertDeliveredVideoHeight(7680, 7680, 4320, 4320, 'youtube').qualityHeight, 4320);
+    assert.equal(assertDeliveredVideoHeight(4320, 4320, 7680, 7680, 'youtube').qualityHeight, 4320);
+    assert.throws(() => assertDeliveredVideoHeight(7680, 7680, 7680, 7680, 'youtube'), TypeError);
+});
