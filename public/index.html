@@ -978,6 +978,24 @@
                 );
                 label.innerText = resolutionLabel || 'Calidad disponible';
 
+                // GenDownload a veces informa solo uno de los lados (normalmente
+                // el mayor). Conservamos la etiqueta normalizada y mostramos ese
+                // dato adicional aparte, claramente diferenciado con borde dorado.
+                const reportedWidth = Number(f.providerReportedWidth) || 0;
+                const reportedHeight = Number(f.providerReportedHeight) || 0;
+                const hasOnlyOneReportedDimension =
+                    (reportedWidth > 0) !== (reportedHeight > 0);
+                const reportedDimension = hasOnlyOneReportedDimension
+                    ? Math.max(reportedWidth, reportedHeight)
+                    : 0;
+                let reportedDimensionLabel = null;
+                if (reportedDimension > 0) {
+                    reportedDimensionLabel = document.createElement('span');
+                    reportedDimensionLabel.className = 'quality-row-reported-dimension ml-2 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
+                    reportedDimensionLabel.textContent = reportedDimension + 'p';
+                    reportedDimensionLabel.title = 'Dimensión adicional informada por la fuente';
+                }
+
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
                 actionBtn.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
@@ -989,7 +1007,11 @@
                         : ejecutarDescargaDirecta(f.height, f.formatId);
                 };
 
-                btn.appendChild(label);
+                const labelGroup = document.createElement('span');
+                labelGroup.className = 'quality-row-label-group inline-flex min-w-0 items-center';
+                labelGroup.appendChild(label);
+                if (reportedDimensionLabel) labelGroup.appendChild(reportedDimensionLabel);
+                btn.appendChild(labelGroup);
                 btn.appendChild(actionBtn);
                 if (data.metadataVerificationPending) {
                     const loadingTrack = document.createElement('span');
