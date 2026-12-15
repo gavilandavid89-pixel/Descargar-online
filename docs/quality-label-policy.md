@@ -1,6 +1,6 @@
 # Política de etiquetas de calidad de vídeo
 
-Esta política separa la interpretación de calidad, el orden, la verificación final y el respaldo de YouTube de las reglas existentes de las demás plataformas. No transforma el archivo, no transcodifica y no cambia silenciosamente la pista seleccionada.
+Esta política separa la interpretación de calidad, el orden, la verificación final y el respaldo de YouTube de las reglas existentes de las demás plataformas. No transforma el archivo ni transcodifica; tampoco sustituye silenciosamente la calidad seleccionada. El respaldo puede cambiar el origen del stream solo si demuestra la misma dimensión/categoría y el mismo estado de audio.
 
 ## YouTube: eje de calidad según orientación
 
