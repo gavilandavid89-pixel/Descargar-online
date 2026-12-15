@@ -977,6 +977,10 @@
                 }
 
                 const details = [];
+                const originalQualityLabel = String(f.quality || f.resolution || f.formatNote || '').trim();
+                if (originalQualityLabel && originalQualityLabel !== resolutionLabel) {
+                    details.push('Original: ' + originalQualityLabel);
+                }
                 const formatId = String(f.formatId || '');
                 const isProviderFormat = Boolean(f.directDownload) ||
                     formatId.startsWith('gendownload-') || formatId.startsWith('cobalt-direct') ||
