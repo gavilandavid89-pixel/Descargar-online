@@ -4192,10 +4192,24 @@ app.post('/api/download-best', async (req, res) => {
                         formatId: selected.formatId, reason: providerError.code,
                         phase: providerError.phase || null
                     }));
-                    const refreshed = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                        timeoutMs: 60000, deferCache: true, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
+                    const refreshedExternal = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
+                        timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
                     });
-                    const refreshedEntry = refreshed?.cacheEntry;
+                    const refreshedData = refreshedExternal?.data;
+                    if (!refreshedData || !Array.isArray(refreshedExternal?.providerFormats)) {
+                        throw new Error('GenDownload no devolvió formatos válidos al renovar el enlace firmado.');
+                    }
+                    if (Array.isArray(refreshedData.formats)) {
+                        refreshedData.formats = refreshedData.formats.map(format => ({ ...format, sourceLabel: 'GenDownload' }));
+                    }
+                    const refreshedEntry = {
+                        time: Date.now(),
+                        data: refreshedData,
+                        providerFormats: refreshedExternal.providerFormats,
+                        providerAudioFormats: refreshedExternal.providerAudioFormats || [],
+                        providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
+                        providerName: 'gendownload'
+                    };
                     const refreshedCandidate = refreshedEntry?.providerFormats?.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
