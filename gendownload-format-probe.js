@@ -13,7 +13,7 @@ function validDimensions(video) {
     const width = Number(video?.width);
     const height = Number(video?.height);
     return Number.isInteger(width) && width > 0 && width <= 7680 &&
-        Number.isInteger(height) && height > 0 && height <= 4320;
+        Number.isInteger(height) && height > 0 && height <= 7680;
 }
 
 function safeProbeError(error) {
