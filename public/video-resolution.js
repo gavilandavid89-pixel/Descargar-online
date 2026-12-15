@@ -10,8 +10,19 @@ function getQualityTier(value) {
     return match ? Number(match[1]) : 0;
 }
 
-function getVideoDimensions(format = {}) {
+function getVideoDimensions(format = {}, platform = '') {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
+    if (String(platform).toLowerCase() !== 'youtube') {
+        // Mantiene la lectura original de W/H para las demás plataformas.
+        const width = Number(format.width || 0);
+        const height = Number(format.height || 0);
+        return {
+            width: Number.isFinite(width) && width > 0 ? width : 0,
+            height: Number.isFinite(height) && height > 0 ? height : 0,
+            quality
+        };
+    }
+
     const dimensionText = [format.quality, format.resolution, format.formatNote]
         .map(value => String(value || ''))
         .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || quality;
@@ -30,11 +41,8 @@ function getVideoDimensions(format = {}) {
 }
 
 function getYoutubeResolutionAxis(format = {}) {
-    const { width, height } = getVideoDimensions(format);
-    if (width > 0 && height > 0) {
-        if (width < height) return 'W';
-        return 'H';
-    }
+    const { width, height } = getVideoDimensions(format, 'youtube');
+    if (width > 0 && height > 0) return width < height ? 'W' : 'H';
     if (width > 0) return 'W';
     if (height > 0) return 'H';
     return '';
@@ -42,13 +50,13 @@ function getYoutubeResolutionAxis(format = {}) {
 
 function getVideoResolutionAxis(format = {}, platform = '') {
     if (String(platform).toLowerCase() !== 'youtube') return '';
-    const { width, height } = getVideoDimensions(format);
+    const { width, height } = getVideoDimensions(format, platform);
     if (width > 0 && height > 0) return '';
     return width > 0 || height > 0 ? (width > 0 ? 'W' : 'H') : '';
 }
 
 function getVideoResolutionScore(format = {}, platform = '') {
-    const { width, height, quality } = getVideoDimensions(format);
+    const { width, height, quality } = getVideoDimensions(format, platform);
     if (String(platform).toLowerCase() === 'youtube') {
         let resolution = 0;
         if (width > 0 && height > 0) {
@@ -78,7 +86,7 @@ function getVideoResolutionScore(format = {}, platform = '') {
 }
 
 function getVideoResolutionLabel(format = {}, platform = '') {
-    const { width, height, quality } = getVideoDimensions(format);
+    const { width, height, quality } = getVideoDimensions(format, platform);
     if (String(platform).toLowerCase() === 'youtube') {
         const axis = getYoutubeResolutionAxis(format);
         if (axis === 'W' && width > 0) return width + 'p';
