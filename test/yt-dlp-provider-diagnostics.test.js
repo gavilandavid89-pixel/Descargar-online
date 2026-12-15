@@ -83,3 +83,12 @@ test('snapshot retains safe URL-related metadata while redacting actual URLs and
     assert.equal(snapshot.formats[0].fields.url, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
 });
+
+test('snapshot preserves a null or non-array formats field instead of silently replacing it', () => {
+    const nullFormats = buildYtDlpProviderSnapshot({ id: 'null-formats', formats: null });
+    assert.equal(nullFormats.metadata.formats, null);
+    assert.equal(nullFormats.formatCount, 0);
+    const unexpectedFormats = buildYtDlpProviderSnapshot({ formats: { reason: null } });
+    assert.deepEqual(unexpectedFormats.metadata.formats, { reason: null });
+    assert.equal(unexpectedFormats.formatCount, 0);
+});
