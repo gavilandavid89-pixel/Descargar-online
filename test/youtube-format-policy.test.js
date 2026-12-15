@@ -16,6 +16,7 @@ test('W-only fallback accepts only a portrait candidate with the same W', () => 
     assert.equal(matchesYoutubeFallbackFormat(selected, { width: 1080, height: 1920 }), true);
     assert.equal(matchesYoutubeFallbackFormat(selected, { width: 1080, height: 720 }), false);
     assert.equal(matchesYoutubeFallbackFormat(selected, { width: 1920, height: 1080 }), false);
+    assert.equal(matchesYoutubeFallbackFormat(selected, { width: 1080, height: 1080 }), false);
 });
 
 test('H-only fallback accepts only a landscape or square candidate with the same H', () => {
