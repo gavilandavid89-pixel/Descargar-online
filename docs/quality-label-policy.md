@@ -37,11 +37,11 @@ Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reporta
 
 Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. No reciben las insignias W/H nuevas.
 
-El orden de las opciones mantiene la clasificación existente por lado corto y los criterios secundarios actuales; no se aplica una política de YouTube a otros proveedores.
+El orden de las opciones de otras plataformas conserva el criterio previo por área de píxeles y sus desempates actuales. YouTube ordena por el mismo eje que utiliza en su etiqueta. No se aplica una política de YouTube a otros proveedores.
 
 ## Verificación y descarga
 
-La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye formatos y no selecciona silenciosamente una calidad inferior. La descarga continúa usando el identificador de la pista elegida y FFprobe verifica las dimensiones reales. Cuando el proveedor declaró ambas dimensiones, la validación comprueba ambas exactamente. La validación de categorías sin ancho declarado conserva la comprobación por lado corto, de modo que 1080 × 1920 corresponde a 1080p.
+La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye formatos y no selecciona silenciosamente una calidad inferior. La descarga continúa usando el identificador de la pista elegida y FFprobe verifica las dimensiones reales. Si GenDownload declaró ambas dimensiones, se comprueban ambas exactamente; si declaró solo W o H, se comprueba ese eje físico; si solo declaró una categoría como 1080p, se compara con el lado corto del archivo (por ejemplo, 1080 × 1920 corresponde a 1080p). Si no declaró dimensiones ni categoría, solo se confirma que el archivo tenga dimensiones válidas y no se afirma que coincida con una calidad esperada.
 
 ## Extensión futura
 
