@@ -795,7 +795,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'low', quality: '720p' },
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
-    ], 'youtube').map(format => format.formatId);
+    ], 'generic').map(format => format.formatId);
     assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
@@ -879,8 +879,8 @@ test('GenDownload keeps provider metadata visible beside the normalized resoluti
     const genStart = server.indexOf('async function getGenDownloadInfo(');
     const genEnd = server.indexOf('async function getCobaltDirectInfo(', genStart);
     const genBlock = server.slice(genStart, genEnd);
-    assert.match(genBlock, /const vcodec = String\(format\?\.vcodec \|\| format\?\.videoCodec/);
-    assert.match(genBlock, /const acodec = platform === 'youtube' \? String\(format\?\.acodec \|\| format\?\.audioCodec/);
+    assert.match(genBlock, /const vcodec = platform === 'youtube' \? String\(format\?\.vcodec \|\| format\?\.videoCodec \|\| format\?\.video_codec/);
+    assert.match(genBlock, /const acodec = platform === 'youtube' \? String\(format\?\.acodec \|\| format\?\.audioCodec \|\| format\?\.audio_codec/);
     assert.match(genBlock, /const providerResolution = platform === 'youtube'/);
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
