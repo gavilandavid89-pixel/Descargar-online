@@ -286,7 +286,7 @@ async function testPlatform(platform,rawUrl,hosts){
   const filenameQuality=platform==='youtube'?qualityHeight:actualHeight;
   const contentDisposition=String(response.headers.get('content-disposition')||'');
   p.download.contentDisposition=contentDisposition;
-  const filenameStar=/filename\\*=UTF-8''([^;]+)/i.exec(contentDisposition);
+  const filenameStar=/filename\*=UTF-8''([^;]+)/i.exec(contentDisposition);
   const filenamePlain=/filename="?([^";]+)"?/i.exec(contentDisposition);
   const filenameCandidates=[];
   if(filenameStar){try{filenameCandidates.push(decodeURIComponent(filenameStar[1]));}catch{filenameCandidates.push(filenameStar[1]);}}
