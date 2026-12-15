@@ -71,3 +71,11 @@ test('el helper respeta los límites de dimensiones que acepta FFprobe', () => {
     assert.equal(getVideoResolutionAxis({ width: 8000, height: 1080 }, 'youtube'), 'H');
     assert.equal(getVideoResolutionScore({ width: 8000, height: 1080 }, 'youtube'), 1080 ** 2);
 });
+
+
+test('does not combine partial verified dimensions with contradictory provider labels', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1080, quality: '1920x1080' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, quality: '1920x1080' }, 'youtube'), 'W');
+    assert.equal(getVideoResolutionLabel({ height: 1080, quality: '1080x1920' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ height: 1080, quality: '1080x1920' }, 'youtube'), 'H');
+});
