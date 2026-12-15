@@ -1262,6 +1262,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
                 providerResolution,
+                providerQuality,
+                providerFormatNote,
                 vcodec,
                 acodec: acodec || null,
                 estimatedBitrateKbps: 0,
