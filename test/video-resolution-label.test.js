@@ -112,3 +112,10 @@ test('YouTube labels portrait 8K by W while preserving horizontal 8K by H', () =
 test('invalid oversized YouTube dimension strings do not receive a resolution sort score', () => {
     assert.equal(getVideoResolutionScore({ quality: '7680x7680' }, 'youtube'), 0);
 });
+
+
+test('YouTube 4K and 2K category labels normalize to their p tiers', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '4K' }, 'youtube'), '2160p');
+    assert.equal(getVideoResolutionLabel({ quality: '2K' }, 'youtube'), '1440p');
+    assert.equal(getVideoResolutionScore({ quality: '4K' }, 'youtube'), 2160 ** 2);
+});
