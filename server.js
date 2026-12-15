@@ -1011,9 +1011,9 @@ function getFormatHeight(format, platform = '') {
     const dimensions = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
     if (dimensions && Number(dimensions[2]) <= maxHeight) return Number(dimensions[2]);
     const match = /(\d{3,4})\s*p\b/i.exec(label);
-    if (match && Number(match[1]) <= maxHeight) return Number(match[1]);
-    if (/\b4k\b/i.test(label)) return 2160;
-    if (/\b2k\b/i.test(label)) return 1440;
+    if (platform !== 'youtube' && match && Number(match[1]) <= maxHeight) return Number(match[1]);
+    if (platform !== 'youtube' && /\b4k\b/i.test(label)) return 2160;
+    if (platform !== 'youtube' && /\b2k\b/i.test(label)) return 1440;
     return 0;
 }
 
