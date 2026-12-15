@@ -10,7 +10,6 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     if (!Number.isInteger(expected) || expected < 1 || expected > maxHeight) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > maxHeight || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
     // YouTube checks the reported physical H when W is absent; with both dimensions it checks both exactly. Other platforms retain the previous short-edge fallback.
-    const isYoutube = String(platform).toLowerCase() === 'youtube';
     const qualityHeight = isYoutube && expectedW === 0
         ? actualH
         : (actualW ? Math.min(actualW, actualH) : actualH);
@@ -46,7 +45,6 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo descargado.');
     }
 
-    const reported = expected && typeof expected === 'object' ? expected : {};
     const expectedWidth = Number(reported.width || 0);
     const expectedHeight = Number(reported.height || 0);
     if ((expectedWidth && (!Number.isInteger(expectedWidth) || expectedWidth < 1 || expectedWidth > 7680)) ||
