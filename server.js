@@ -277,7 +277,7 @@ function pruneGenDownloadAnalysisJobs() {
 }
 
 function getGenDownloadAnalysisPayload(job) {
-    const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
+    const formats = (job.cacheEntry.data.formats || []).filter(format => isAdvertisableVideoFormat(format, job.cacheEntry.data.platform))
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry));
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
@@ -3038,7 +3038,7 @@ app.post('/api/formats', async (req, res) => {
             extractionProvider: undefined,
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
-            formats: data.formats.filter(isAdvertisableVideoFormat)
+            formats: data.formats.filter(format => isAdvertisableVideoFormat(format, platform))
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
@@ -4151,7 +4151,7 @@ app.post('/api/download-best', async (req, res) => {
         let selected = unverifiedGenDownloadSelection && /^gendownload-\d+$/.test(requestedFormatId)
             ? info.formats.find(format => String(format.formatId) === requestedFormatId)
             : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-        if (!selected || !isAdvertisableVideoFormat(selected)) {
+        if (!selected || !isAdvertisableVideoFormat(selected, platform)) {
             throw new Error('La pista seleccionada ya no está disponible. Vuelve a analizar el enlace.');
         }
 
