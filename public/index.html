@@ -978,7 +978,7 @@
 
                 const details = [];
                 const originalQualityLabel = String(f.quality || f.resolution || f.formatNote || '').trim();
-                if (originalQualityLabel && originalQualityLabel !== resolutionLabel) {
+                if (data.platform === 'youtube' && originalQualityLabel && originalQualityLabel !== resolutionLabel) {
                     details.push('Original: ' + originalQualityLabel);
                 }
                 const formatId = String(f.formatId || '');
@@ -990,7 +990,7 @@
                 const ext = String(f.ext || '').trim();
                 const extLabel = ext && ext.toLowerCase() !== 'unknown' ? ext.toUpperCase() : '';
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
-                const audioCodecName = String(f.acodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+                const audioCodecName = data.platform === 'youtube' ? String(f.acodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase() : '';
                 if (codecName && codecName !== 'UNKNOWN' && codecName !== 'NONE') details.push(codecName);
                 if (audioCodecName && audioCodecName !== 'UNKNOWN' && audioCodecName !== 'NONE') details.push(audioCodecName);
                 if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
