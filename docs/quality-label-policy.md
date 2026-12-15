@@ -12,9 +12,11 @@ YouTube presenta resoluciones equivalentes para vídeo horizontal y vertical. Me
 | Horizontal | 1280 × 720 | H = 720 | **720p** |
 | Vertical | 1080 × 1920 | W = 1080 | **1080p** |
 | Vertical | 720 × 1280 | W = 720 | **720p** |
+| Horizontal 8K | 7680 × 4320 | H = 4320 | **4320p** |
+| Vertical 8K | 4320 × 7680 | W = 4320 | **4320p** |
 | Cuadrado | 1080 × 1080 | H o W = 1080 | **1080p** |
 
-En horizontal se toma la altura (H); en vertical se toma la anchura (W). En vídeo cuadrado ambas dimensiones coinciden, por lo que cualquiera representa la misma categoría.
+En horizontal se toma la altura (H); en vertical se toma la anchura (W). En vídeo cuadrado ambas dimensiones coinciden, por lo que cualquiera representa la misma categoría. El límite admite 8K en ambas orientaciones (7680 × 4320 y 4320 × 7680), manteniendo el mismo presupuesto máximo de píxeles; no admite dimensiones que excedan ese presupuesto.
 
 La implementación identifica la orientación cuando conoce ambas dimensiones. Para una imagen no cuadrada, W < H significa vertical y H < W significa horizontal. En cuadrado se usa H por convención, sin insignia alternativa.
 
