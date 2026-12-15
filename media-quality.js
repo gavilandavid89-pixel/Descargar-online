@@ -73,19 +73,9 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'H=' + expectedHeight;
     } else if (expectedTier > 0) {
-        if (isYoutube) {
-            // GenDownload may call a portrait stream "1920p" using physical H,
-            // while MediaGrab's YouTube label policy uses W for portrait video.
-            // Without provider dimensions there is no reliable axis to compare;
-            // keep the exact selected format ID and derive the delivered tier from FFprobe.
-            matches = true;
-            verificationMode = 'detected-dimensions-provider-tier-unverified';
-            expectedLabel = expectedTier + 'p (eje del proveedor no verificado)';
-        } else {
-            matches = qualityHeight === expectedTier;
-            verificationMode = 'provider-quality-tier';
-            expectedLabel = expectedTier + 'p';
-        }
+        matches = qualityHeight === expectedTier;
+        verificationMode = 'provider-quality-tier';
+        expectedLabel = expectedTier + 'p';
     }
 
     if (!matches) {
@@ -105,8 +95,7 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         actualWidth: width,
         qualityHeight,
         verified: true,
-        verificationMode,
-        providerQualityTier: expectedTier || null
+        verificationMode
     };
 }
 
