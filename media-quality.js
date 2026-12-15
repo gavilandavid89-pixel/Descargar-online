@@ -9,11 +9,11 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const maxHeight = isYoutube ? 7680 : 4320;
     if (!Number.isInteger(expected) || expected < 1 || expected > maxHeight || (expectedW && (!Number.isInteger(expectedW) || expectedW < 1 || expectedW > 7680 || (isYoutube && expectedW * expected > 7680 * 4320)))) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > maxHeight || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680 || actualW * actualH > 7680 * 4320))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
-    // YouTube checks the reported physical H when W is absent; with both dimensions it checks both exactly. Other platforms retain the previous short-edge fallback.
+    // YouTube requires the reported physical H-only axis to be confirmed as horizontal/square; with both dimensions it checks both exactly. Other platforms retain the previous short-edge fallback.
     const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
     const dimensionsMatch = expectedW > 0
         ? (expectedW === actualW && expected === actualH)
-        : (isYoutube ? (expected === actualH && (actualW === 0 || actualH <= actualW)) : expected === qualityHeight);
+        : (isYoutube ? (expected === actualH && actualW > 0 && actualH <= actualW) : expected === qualityHeight);
     if (!dimensionsMatch) {
         const expectedQualityHeight = isYoutube && expectedW > 0 ? Math.min(expectedW, expected) : expected;
         const actualQualityHeight = isYoutube && expectedW === 0
