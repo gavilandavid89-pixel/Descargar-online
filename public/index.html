@@ -830,10 +830,10 @@
                 const width = Number(format.width || format.providerReportedWidth || 0);
                 const raw = String(format.quality || format.resolution || format.formatNote || '');
                 const dimensions = raw.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
-                // H explícita o el segundo valor de "ancho x alto" tienen prioridad.
+                // Conserva el orden previo por lado corto para todas las plataformas.
+                if (width > 0 && height > 0) return Math.min(width, height) ** 2;
+                if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) ** 2;
                 if (height > 0) return height ** 2;
-                if (dimensions) return Number(dimensions[2]) ** 2;
-                // W solo se usa cuando no existe H en ningún dato disponible.
                 if (width > 0) return width ** 2;
                 const tier = raw.match(/\b(\d{3,4})p\b/i);
                 return tier ? Number(tier[1]) ** 2 : 0;
@@ -971,17 +971,17 @@
                 // Incluso si el análisis técnico sigue pendiente, normalizamos la etiqueta
                 // del proveedor (p. ej. "1920×1080" -> "1080p") sin añadir códec, FPS,
                 // bitrate, tamaño, contenedor ni estado de audio.
-                const resolutionLabel = globalThis.getVideoResolutionLabel(f);
+                const resolutionLabel = globalThis.getVideoResolutionLabel(f, data.platform);
                 label.innerText = resolutionLabel || 'Calidad disponible';
 
-                // H es la referencia. Si falta y solo existe W, se marca W en dorado.
-                const resolutionAxis = globalThis.getVideoResolutionAxis(f);
+                // Solo YouTube marca en dorado la dimensión alternativa usada por falta de la otra.
+                const resolutionAxis = globalThis.getVideoResolutionAxis(f, data.platform);
                 let fallbackAxisLabel = null;
-                if (resolutionAxis === 'W') {
+                if (resolutionAxis === 'W' || resolutionAxis === 'H') {
                     fallbackAxisLabel = document.createElement('span');
                     fallbackAxisLabel.className = 'quality-row-fallback-axis ml-1 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
-                    fallbackAxisLabel.textContent = 'W';
-                    fallbackAxisLabel.title = 'Calidad basada en anchura: no se informó la altura (H)';
+                    fallbackAxisLabel.textContent = resolutionAxis;
+                    fallbackAxisLabel.title = resolutionAxis === 'W' ? 'YouTube: se usó W porque no se recibió H' : 'YouTube: se usó H porque no se recibió W';
                 }
 
                 const actionBtn = document.createElement('button');
