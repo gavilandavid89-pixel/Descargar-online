@@ -8,7 +8,7 @@ function classifyExtractionFailure(platform, detail) {
         return result('QUALITY_NOT_AVAILABLE', 'unknown', 'La calidad seleccionada ya no está disponible. Analiza el enlace otra vez o elige otra resolución.');
     }
 
-    if (/provider_quality_mismatch|el proveedor declar[oó] \d+p, pero el archivo recibido mide \d+p|altura real.*no coincide.*seleccionad/.test(text)) {
+    if (/provider_quality_mismatch|el proveedor declar[oó] \d+p, pero el archivo recibido mide \d+p|(?:el proveedor|gendownload) declar[oó] .{1,80}, pero ffprobe detect[oó] \d+x\d+ \(\d+p\)|altura real.*no coincide.*seleccionad/.test(text)) {
         return result('PROVIDER_QUALITY_MISMATCH', 'unknown', 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.');
     }
 
