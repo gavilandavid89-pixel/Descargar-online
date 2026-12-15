@@ -17,18 +17,13 @@ const MARKDOWN_PATH = path.join(OUTPUT_DIR, 'report.md');
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
 function loadQualitySorter() {
-    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const start = html.indexOf('function sortVideoFormatsByQuality(formats) {');
-    const end = html.indexOf('function setTranscriptionMode(mode) {', start);
-    if (start < 0 || end <= start) throw new Error('No se encontró el orden de calidades de la interfaz.');
-    const context = { input: [], result: null };
-    vm.runInNewContext(html.slice(start, end) + '\nresult = sortVideoFormatsByQuality(input);', context);
-    return formats => {
-        context.input = formats;
-        context.result = null;
-        vm.runInNewContext('result = sortVideoFormatsByQuality(input);', context);
-        return Array.from(context.result || []);
-    };
+    // La interfaz comparte el mismo módulo de ordenamiento que usa el frontend.
+    // Pasamos explícitamente TikTok para ejercitar su prioridad nativa providerIndex.
+    const { sortVideoFormatsByQuality } = require('../public/video-resolution.js');
+    if (typeof sortVideoFormatsByQuality !== 'function') {
+        throw new Error('No se encontró sortVideoFormatsByQuality en public/video-resolution.js.');
+    }
+    return formats => sortVideoFormatsByQuality(formats, 'tiktok');
 }
 const sortQuality = loadQualitySorter();
 
