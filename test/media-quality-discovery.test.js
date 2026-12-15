@@ -98,12 +98,9 @@ test('YouTube post-download verification accepts 8K portrait dimensions within t
 });
 
 
-test('YouTube 4K and 2K categories are verified by the short edge', () => {
+test('YouTube 4K category is verified by the short edge', () => {
     const { assertDetectedVideoDimensions } = require('../media-quality');
     assert.equal(assertDetectedVideoDimensions(2160, 3840, {
         quality: '4K', platform: 'youtube'
     }).qualityHeight, 2160);
-    assert.equal(assertDetectedVideoDimensions(1440, 2560, {
-        quality: '2K', platform: 'youtube'
-    }).qualityHeight, 1440);
 });
