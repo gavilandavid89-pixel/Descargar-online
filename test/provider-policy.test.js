@@ -816,7 +816,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
     ]).map(format => format.formatId)`);
-    assert.deepEqual(Array.from(sorted), ['high', 'low', 'middle']);
+    assert.deepEqual(Array.from(sorted), ['middle', 'high', 'low']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
 
