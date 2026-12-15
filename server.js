@@ -1233,7 +1233,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';
             const label = String(providerLabel || (platform === 'youtube' ? '' : (height + 'p'))).slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
-            const providerResolution = platform === 'youtube' ? String(format?.resolution || '').slice(0, 80) : '';\n            const providerQuality = platform === 'youtube' ? String(format?.quality || '').slice(0, 80) : '';\n            const providerFormatNote = platform === 'youtube' ? String(format?.format_note || '').slice(0, 120) : '';
+            const providerResolution = platform === 'youtube' ? String(format?.resolution || '').slice(0, 80) : '';
+            const providerQuality = platform === 'youtube' ? String(format?.quality || '').slice(0, 80) : '';
+            const providerFormatNote = platform === 'youtube' ? String(format?.format_note || '').slice(0, 120) : '';
             const vcodec = platform === 'youtube' ? String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80) : '';
             const acodec = platform === 'youtube' ? String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80) : '';
             const bitrateKbps = getFormatBitrateKbps(format);
