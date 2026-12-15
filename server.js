@@ -1215,7 +1215,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
-            const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';\n            const label = String(providerLabel || (platform === 'youtube' ? '' : (height + 'p'))).slice(0, 80);
+            const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';
+            const label = String(providerLabel || (platform === 'youtube' ? '' : (height + 'p'))).slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const vcodec = platform === 'youtube' ? String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80) : '';
             const acodec = platform === 'youtube' ? String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80) : '';
@@ -1233,7 +1234,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             return {
                 quality: label,
                 height: height || 0,
-                qualityUnverified: !(height > 0 && width > 0),
+                qualityUnverified: platform === 'youtube' ? !(height > 0 && width > 0) : !height,
                 width,
                 fps,
                 ext,
