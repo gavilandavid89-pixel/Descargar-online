@@ -22,6 +22,7 @@ const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { buildYtDlpProviderSnapshot } = require('./yt-dlp-provider-diagnostics');
+const { buildGenDownloadProviderSnapshot } = require('./gendownload-provider-diagnostics');
 const { parseTikTokUrlKey, getTikTokVariantDimensions, getTikTokCodecPriority, sortTikTokFallbackFormats } = require('./tiktok-format-policy');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -1349,6 +1350,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
 
         // GenDownload's declared bitrate and filesize are retained as reported metadata,
         // but we do not derive a bitrate estimate from an unverified filesize.
+        console.info('[gendownload provider snapshot]', JSON.stringify({ platform, ...buildGenDownloadProviderSnapshot(payload) }));
         console.info('[gendownload raw response inventory]', JSON.stringify({
             platform,
             topLevelKeys: Object.keys(payload),
