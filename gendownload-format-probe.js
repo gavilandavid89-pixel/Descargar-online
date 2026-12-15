@@ -56,10 +56,11 @@ async function probeGenDownloadFormats(formats, options = {}) {
     const batchSignal = options.signal
         ? AbortSignal.any([options.signal, batchController.signal])
         : batchController.signal;
-    let batchFailed = false;
-    // A no-headers timeout is a host-level failure, not seven independent
-    // format failures. Stop scheduling more signed URLs for that same host.
+    // One slow format must not cancel other in-flight probes: signed URLs can
+    // have different CDN response times. Only repeated header timeouts indicate
+    // a host-wide outage; then skip queued URLs for that host.
     const unresponsiveHosts = new Set();
+    const hostHeaderTimeouts = new Map();
     let cursor = 0;
     const startedAt = Date.now();
 
@@ -69,11 +70,13 @@ async function probeGenDownloadFormats(formats, options = {}) {
             if (index >= unique.length) return;
             const url = unique[index];
             if (options.signal?.aborted) throw options.signal.reason || new Error('La inspección fue cancelada.');
-            if (batchFailed || batchController.signal.aborted) return;
+            if (batchController.signal.aborted) return;
             let hostname = '';
             try { hostname = new URL(url).hostname.toLowerCase(); } catch {}
             if (hostname && unresponsiveHosts.has(hostname)) {
-                results.set(url, { ok: false, reason: 'host_unresponsive' });
+                const skipped = { ok: false, reason: 'host_unresponsive' };
+                results.set(url, skipped);
+                if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: skipped });
                 continue;
             }
 
@@ -82,13 +85,17 @@ async function probeGenDownloadFormats(formats, options = {}) {
             try {
                 const admissionBudgetMs = budgetMs - (Date.now() - startedAt);
                 if (admissionBudgetMs < 1000) {
-                    results.set(url, { ok: false, reason: 'budget_exhausted' });
+                    const skipped = { ok: false, reason: 'budget_exhausted' };
+                    results.set(url, skipped);
+                    if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: skipped });
                     continue;
                 }
                 slot = await acquireRemoteProbeSlot(batchSignal, admissionBudgetMs);
                 const queueWaitMs = Date.now() - queueStartedAt;
                 if (!slot) {
-                    results.set(url, { ok: false, reason: 'budget_exhausted', queueWaitMs });
+                    const skipped = { ok: false, reason: 'budget_exhausted', queueWaitMs };
+                    results.set(url, skipped);
+                    if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: skipped });
                     continue;
                 }
                 const remainingMs = budgetMs - (Date.now() - startedAt);
@@ -121,7 +128,11 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     results.set(url, { ok: false, reason: 'batch_aborted' });
                     return;
                 }
-                if (error?.code === 'UPSTREAM_HEADERS_TIMEOUT' && hostname) unresponsiveHosts.add(hostname);
+                if (error?.code === 'UPSTREAM_HEADERS_TIMEOUT' && hostname) {
+                    const failures = (hostHeaderTimeouts.get(hostname) || 0) + 1;
+                    hostHeaderTimeouts.set(hostname, failures);
+                    if (failures >= 2) unresponsiveHosts.add(hostname);
+                }
                 results.set(url, {
                     ok: false,
                     reason: 'probe_failed',
@@ -141,10 +152,6 @@ async function probeGenDownloadFormats(formats, options = {}) {
                     proxyError: safeProbeError(error?.proxyError || '')
                 });
                 if (typeof options.onProgress === 'function') options.onProgress({ completed: results.size, total: unique.length, url, result: results.get(url) });
-                // A failed inspection must not make the visitor wait for the
-                // remaining signed URLs: preserve GenDownload's original list.
-                batchFailed = true;
-                batchController.abort(error);
             } finally {
                 slot?.release();
             }
