@@ -7,7 +7,7 @@ function positiveDimension(value) {
 
 function getVideoDimensions(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
-    const match = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
+    const match = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     return {
         width: positiveDimension(format.width) || positiveDimension(format.providerReportedWidth) || (match ? positiveDimension(match[1]) : 0),
         height: positiveDimension(format.height) || positiveDimension(format.providerReportedHeight) || (match ? positiveDimension(match[2]) : 0),
@@ -42,16 +42,16 @@ function getVideoResolutionLabel(format = {}, platform = '') {
         const axis = getYoutubeResolutionAxis(format);
         if (axis === 'W' && width > 0) return width + 'p';
         if (axis === 'H' && height > 0) return height + 'p';
-        const tier = quality.match(/\\b\\d{3,4}p\\b/i);
+        const tier = quality.match(/\b\d{3,4}p\b/i);
         return tier ? tier[0] : quality;
     }
 
     // Política preexistente para las demás plataformas: lado corto cuando
     // conocemos ambas dimensiones; las etiquetas explícitas se conservan.
     if (width > 0 && height > 0) return Math.min(width, height) + 'p';
-    const tier = quality.match(/\\b\\d{3,4}p\\b/i);
+    const tier = quality.match(/\b\d{3,4}p\b/i);
     if (tier) return tier[0];
-    const dimensions = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
+    const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) + 'p';
     if (quality) return quality;
     if (height > 0) return 'Alto: ' + height + ' px';
