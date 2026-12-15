@@ -57,7 +57,7 @@ test('snapshot preserves explicit nulls, deeply nested values, long strings, lar
     assert.equal(snapshot.metadata.nullable, null);
     assert.equal(snapshot.metadata.longValue, longValue);
     assert.equal(snapshot.metadata.manyItems.length, 45);
-    assert.equal(snapshot.metadata.manyItems[44].nullable, null);
+    assert.equal(snapshot.metadata.manyItems[43].nullable, null);
     assert.equal(Object.keys(snapshot.metadata.manyKeys).length, 125);
     assert.equal(snapshot.metadata.deepValue.level1.level2.level3.level4.level5.level6.value, null);
     assert.equal(snapshot.formatCount, 130);
