@@ -113,12 +113,14 @@ test('la selección de calidad usa una política centralizada y nunca degrada la
 test('la descarga valida con FFprobe la calidad anunciada o las dimensiones descubiertas antes de enviar el archivo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const validation = source.indexOf('const qualityVerification = selected.qualityUnverified === true');
+    const widthHeader = source.indexOf("res.setHeader('X-Actual-Width', String(finalProbe.width))");
     const headers = source.indexOf("res.setHeader('X-Actual-Height', String(finalProbe.height))");
     const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
     assert.ok(validation >= 0, 'la calidad o las dimensiones se verifican con FFprobe');
     assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
     assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, platform === 'youtube' \? \{/);
-    assert.ok(headers > validation, 'las cabeceras se publican después de validar');
+    assert.ok(widthHeader > validation, 'el ancho real se publica después de validar');
+    assert.ok(headers > validation, 'el alto real se publica después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
     assert.match(source, /require\('\.\/media-quality'\)/);
     assert.match(source, /if \(!finalProbe\?\.video\) throw new Error/);
