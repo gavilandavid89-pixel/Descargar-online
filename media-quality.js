@@ -12,9 +12,13 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
     const dimensionsMatch = expectedW > 0 ? (expectedW === actualW && expected === actualH) : (expected === qualityHeight);
     if (!dimensionsMatch) {
+        const expectedQualityHeight = expectedW > 0 ? Math.min(expectedW, expected) : expected;
+        const expectedLabel = expectedW > 0
+            ? expectedQualityHeight + 'p (' + expectedW + 'x' + expected + ')'
+            : expected + 'p';
         const actualLabel = actualW ? actualW + 'x' + actualH + ' (' + qualityHeight + 'p)' : actualH + 'p';
-        const error = new Error('El proveedor declaró ' + expected + 'p, pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
-        error.code = 'PROVIDER_QUALITY_MISMATCH'; error.expectedHeight = expected; error.actualHeight = qualityHeight; error.actualWidth = actualW || null; throw error;
+        const error = new Error('El proveedor declaró ' + expectedLabel + ', pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
+        error.code = 'PROVIDER_QUALITY_MISMATCH'; error.expectedHeight = expectedQualityHeight; error.actualHeight = qualityHeight; error.actualWidth = actualW || null; throw error;
     }
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
