@@ -246,22 +246,42 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const selectedHeight=Number(selected.height);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
-  const widthKnown=Number(selected.width)>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
-  const heightMatches=selectedHeight===0?qualityHeight>0:(widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight);
+  const unverified=selected.qualityUnverified===true||selectedHeight===0;
+  const reportedWidth=Number(unverified?selected.providerReportedWidth||0:selected.width||0);
+  const reportedHeight=Number(unverified?selected.providerReportedHeight||0:selectedHeight||0);
+  const tierMatch=unverified?String(selected.quality||'').match(/\\b(\\d{3,4})p\\b/i):null;
+  let heightMatches=true,widthMatches=true,verificationMode='exact-selected-dimensions';
+  if(unverified){
+   verificationMode='dimensions-only';
+   if(reportedWidth>0&&reportedHeight>0){
+    widthMatches=actualWidth===reportedWidth;heightMatches=actualHeight===reportedHeight;
+    verificationMode='provider-reported-dimensions';
+   }else if(reportedWidth>0){
+    widthMatches=actualWidth===reportedWidth;verificationMode='provider-reported-width';
+   }else if(reportedHeight>0){
+    heightMatches=actualHeight===reportedHeight;verificationMode='provider-reported-height';
+   }else if(tierMatch){
+    heightMatches=qualityHeight===Number(tierMatch[1]);verificationMode='provider-quality-tier';
+   }else heightMatches=qualityHeight>0;
+  }else{
+   widthMatches=reportedWidth===0||actualWidth===reportedWidth;
+   heightMatches=actualHeight===selectedHeight;
+  }
   const headerMatches=actualHeightHeader===actualHeight;
-  const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
-   providerReportedWidth:Number(selected.width||0),providerReportedHeight:selectedHeight,
+   providerReportedWidth:reportedWidth||null,providerReportedHeight:reportedHeight||null,
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
-   heightMatches,widthMatches,headerMatches,
+   heightMatches,widthMatches,headerMatches,verificationMode,
    effectiveQualityHeight:qualityHeight,
-   note:selectedHeight===0?'La calidad no estaba verificada antes de descargar; FFprobe detectó las dimensiones reales del archivo.':'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
+   note:verificationMode==='dimensions-only'
+    ?'El proveedor no declaró dimensiones ni categoría; FFprobe confirmó las dimensiones reales, pero no se atribuye una calidad esperada.'
+    :'FFprobe comparó el archivo final con las dimensiones físicas o la categoría que declaró el proveedor.'
   };
-  if(!heightMatches)
-   throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
+  if(!heightMatches||!widthMatches)
+   throw new Error('La pista descargada no coincide con las dimensiones o calidad declaradas por el proveedor ('+reportedWidth+'×'+reportedHeight+' / '+String(selected.quality||'sin etiqueta')+'); FFprobe detectó '+actualWidth+'×'+actualHeight+'.');
   if(!headerMatches)
    throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
   if(!widthMatches)
