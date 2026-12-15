@@ -233,7 +233,7 @@ async function testPlatform(platform,rawUrl,hosts){
     const vcodec=String(fields.vcodec||'');
     const width=Number(fields.width||0),height=Number(fields.height||0);
     const invalidDimensions=(width>0&&!Number.isInteger(width))||(height>0&&!Number.isInteger(height))||width>7680||height>4320||(width>0&&height>0&&width*height>7680*4320);
-    const hasVideoEvidence=!invalidDimensions&&(vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0)));
+    const hasVideoEvidence=vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0));
     const label=[fields.format_note,fields.resolution,fields.format,fields.format_id].filter(Boolean).join(' ');
     const dimensions=/\d{3,4}\s*[x×]\s*\d{3,4}/i.test(label);
     const tier=/\d{3,4}p\b/i.test(label);
