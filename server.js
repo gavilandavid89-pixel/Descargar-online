@@ -4471,7 +4471,8 @@ app.post('/api/download-best', async (req, res) => {
             : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0), platform);
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
-            actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
+            actualHeight: qualityVerification.actualHeight, normalizedQualityHeight: qualityVerification.qualityHeight || null,
+            providerQualityTier: qualityVerification.providerQualityTier || null, verified: qualityVerification.verified,
             verificationMode: qualityVerification.verificationMode || 'exact-selected-tier',
             provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
         }));
