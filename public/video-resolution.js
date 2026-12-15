@@ -1,16 +1,16 @@
 'use strict';
 
-function positiveDimension(value) {
+function positiveDimension(value, maximum) {
     const dimension = Number(value);
-    return Number.isInteger(dimension) && dimension > 0 && dimension <= 16384 ? dimension : 0;
+    return Number.isInteger(dimension) && dimension > 0 && dimension <= maximum ? dimension : 0;
 }
 
 function getVideoDimensions(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
     const match = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     return {
-        width: positiveDimension(format.width) || positiveDimension(format.providerReportedWidth) || (match ? positiveDimension(match[1]) : 0),
-        height: positiveDimension(format.height) || positiveDimension(format.providerReportedHeight) || (match ? positiveDimension(match[2]) : 0),
+        width: positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680) || (match ? positiveDimension(match[1], 7680) : 0),
+        height: positiveDimension(format.height, 4320) || positiveDimension(format.providerReportedHeight, 4320) || (match ? positiveDimension(match[2], 4320) : 0),
         quality
     };
 }
@@ -33,6 +33,31 @@ function getVideoResolutionAxis(format = {}, platform = '') {
     const { width, height } = getVideoDimensions(format);
     if (width > 0 && height > 0) return '';
     return width > 0 || height > 0 ? (width > 0 ? 'W' : 'H') : '';
+}
+
+function getVideoResolutionScore(format = {}, platform = '') {
+    const { width, height, quality } = getVideoDimensions(format);
+    let resolution = 0;
+
+    if (String(platform).toLowerCase() === 'youtube' && width > 0 && height > 0) {
+        const axis = getYoutubeResolutionAxis(format);
+        resolution = axis === 'W' ? width : height;
+    } else if (width > 0 && height > 0) {
+        // Las demás plataformas mantienen su regla anterior de lado corto.
+        resolution = Math.min(width, height);
+    } else if (height > 0) {
+        resolution = height;
+    } else if (width > 0) {
+        resolution = width;
+    } else {
+        const dimensions = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
+        const tier = quality.match(/\\b(\\d{3,4})p\\b/i);
+        resolution = dimensions
+            ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
+            : (tier ? Number(tier[1]) : 0);
+    }
+
+    return resolution > 0 ? resolution ** 2 : 0;
 }
 
 function getVideoResolutionLabel(format = {}, platform = '') {
@@ -60,9 +85,10 @@ function getVideoResolutionLabel(format = {}, platform = '') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis };
+    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore };
 }
 if (typeof globalThis !== 'undefined') {
     globalThis.getVideoResolutionLabel = getVideoResolutionLabel;
     globalThis.getVideoResolutionAxis = getVideoResolutionAxis;
+    globalThis.getVideoResolutionScore = getVideoResolutionScore;
 }
