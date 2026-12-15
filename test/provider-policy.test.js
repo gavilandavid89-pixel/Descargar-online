@@ -790,7 +790,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'middle', width: 720, height: 1280 }
     ]).map(format => format.formatId)`);
     assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
-    assert.match(ui, /if \\(!isImage\\) \\{/);
+    assert.ok(ui.includes('if (!isImage) {'));
 });
 
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
