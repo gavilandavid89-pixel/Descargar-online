@@ -57,7 +57,7 @@ test('failed remote probes never expose provider-declared dimensions as verified
 });
 
 
-test('a single FFprobe failure does not cancel other formats in the same batch', async () => {
+test('a single upstream header timeout does not cancel other formats in the same batch', async () => {
     const formats = [0, 1, 2].map(index => ({
         formatId: 'gendownload-' + index,
         url: 'https://dl.gendownload.com/api/stream?t=continue&i=' + index,
@@ -70,7 +70,12 @@ test('a single FFprobe failure does not cancel other formats in the same batch',
         budgetMs: 120000,
         probe: async () => {
             calls++;
-            if (calls === 1) throw new Error('one format stream was slow');
+            if (calls === 1) {
+                const error = new Error('one format stream did not return headers in time');
+                error.code = 'UPSTREAM_HEADERS_TIMEOUT';
+                error.phase = 'upstream_headers';
+                throw error;
+            }
             return { video: { width: 1280, height: 720 } };
         }
     });
