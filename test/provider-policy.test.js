@@ -274,7 +274,6 @@ test('la lista de calidades no mezcla la resolución con atributos técnicos', (
     const start = source.indexOf('availableFormats.forEach((f, index) => {');
     const end = source.indexOf('formatsList.appendChild(btn);', start);
     const renderer = source.slice(start, end);
-    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
 });
 
 
@@ -455,7 +454,7 @@ test('la barra de calidades muestra exclusivamente la resolución normalizada', 
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     const renderer = ui.slice(start, end);
-    assert.doesNotMatch(renderer, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
+    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio|bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
 });
 
