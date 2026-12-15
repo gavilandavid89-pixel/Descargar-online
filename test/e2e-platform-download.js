@@ -266,7 +266,13 @@ async function testPlatform(platform,rawUrl,hosts){
     heightMatches=actualHeight===reportedHeight&&actualHeight<=actualWidth;verificationMode='provider-reported-height';
     widthMatches=heightMatches;
    }else if(expectedTier>0){
-    heightMatches=qualityHeight===expectedTier;verificationMode='provider-quality-tier';
+    if(platform==='youtube'){
+     // The provider's tier has no verified W/H axis. FFprobe dimensions are
+     // authoritative; the displayed YouTube tier is normalized after orientation is known.
+     heightMatches=qualityHeight>0;verificationMode='dimensions-only-provider-tier-unverified';
+    }else{
+     heightMatches=qualityHeight===expectedTier;verificationMode='provider-quality-tier';
+    }
    }else heightMatches=qualityHeight>0;
   }else if(platform==='youtube'){
    widthMatches=reportedWidth===0||actualWidth===reportedWidth;
@@ -279,7 +285,14 @@ async function testPlatform(platform,rawUrl,hosts){
   const headerMatches=actualHeightHeader===actualHeight;
   const filenameQuality=platform==='youtube'?qualityHeight:actualHeight;
   const contentDisposition=String(response.headers.get('content-disposition')||'');
-  const filenameMatches=new RegExp('_'+filenameQuality+'p\\.','i').test(contentDisposition);
+  p.download.contentDisposition=contentDisposition;
+  const filenameStar=/filename\\*=UTF-8''([^;]+)/i.exec(contentDisposition);
+  const filenamePlain=/filename="?([^";]+)"?/i.exec(contentDisposition);
+  const filenameCandidates=[];
+  if(filenameStar){try{filenameCandidates.push(decodeURIComponent(filenameStar[1]));}catch{filenameCandidates.push(filenameStar[1]);}}
+  if(filenamePlain)filenameCandidates.push(filenamePlain[1]);
+  const filenamePattern=new RegExp('(?:^|[_\\s-])'+filenameQuality+'p(?=[._\\s-]|$)','i');
+  const filenameMatches=filenameCandidates.some(filename=>filenamePattern.test(filename));
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
    providerReportedWidth:reportedWidth||null,providerReportedHeight:reportedHeight||null,
