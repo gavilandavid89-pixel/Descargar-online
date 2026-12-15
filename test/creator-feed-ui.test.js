@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 
 test('TikTok format ordering puts highest resolution and bitrate first without mutating input', async () => {
     const html = await fs.readFile(path.join(root, 'public', 'index.html'), 'utf8');
-    const start = html.indexOf('function sortVideoFormatsByQuality(formats, platform = '') {');
+    const start = html.indexOf("function sortVideoFormatsByQuality(formats, platform = '') {");
     const end = html.indexOf('function setTranscriptionMode(mode) {', start);
     assert.notEqual(start, -1, 'The TikTok quality sorter must exist');
     assert.ok(end > start, 'The sorter must be independently testable');
