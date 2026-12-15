@@ -556,7 +556,10 @@ test('los menús de audio y transcripción solo muestran atributos técnicos exi
     assert.match(ui, /format\.sampleRateHz/);
     assert.match(ui, /format\.bitDepth/);
     assert.match(ui, /format\.channels/);
-    assert.doesNotMatch(ui, /format\.quality/);
+    const audioLabelStart = ui.indexOf('function audioTechnicalLabel(');
+    const audioLabelEnd = ui.indexOf('function deduplicateAudioChoices(', audioLabelStart);
+    assert.ok(audioLabelStart >= 0 && audioLabelEnd > audioLabelStart);
+    assert.doesNotMatch(ui.slice(audioLabelStart, audioLabelEnd), /format\.quality/);
     assert.doesNotMatch(ui, /calidad alta|calidad media|calidad baja/i);
     assert.match(ui, /sourceTab\.hidden = !available/);
     assert.match(server, /sampleRateHz:/);
@@ -753,7 +756,7 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
     assert.ok(ui.includes("f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f)"));
-    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data)'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
 });
@@ -775,6 +778,21 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(e2e.includes('VIDEO_ONLY_FORMATS_SUPPORTED'));
 });
 
+test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('function sortVideoFormatsByQuality(');
+    const end = ui.indexOf('function setTranscriptionMode(', start);
+    assert.ok(start >= 0 && end > start);
+    const helper = ui.slice(start, end);
+    const sorted = vm.runInNewContext(helper + `; sortVideoFormatsByQuality([
+        { formatId: 'low', quality: '720p' },
+        { formatId: 'high', quality: '1080p' },
+        { formatId: 'middle', width: 720, height: 1280 }
+    ]).map(format => format.formatId)`);
+    assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
+    assert.match(ui, /if \\(!isImage\\) \\{/);
+});
+
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
@@ -783,9 +801,10 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth || null'));
     assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight || null'));
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
-    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data)'));
+    assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
-    assert.ok(ui.includes('animate-spin'));
+    assert.ok(ui.includes('fa-circle-notch fa-spin shrink-0 text-base text-amber-200'));
+    assert.ok(ui.includes('metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true'));
     assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
     assert.ok(ui.includes('Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
