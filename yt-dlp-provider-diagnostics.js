@@ -11,8 +11,10 @@ function isSensitiveDiagnosticField(key) {
 }
 
 function sanitizeYtDlpDiagnosticValue(value, key = '') {
+    // Null is real provider data, not a secret; preserve it even on sensitive keys.
+    if (value === null) return null;
     if (isSensitiveDiagnosticField(key)) return '[REDACTED]';
-    if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
+    if (value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
     if (typeof value === 'string') {
         return value.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, '[URL REDACTED]');
     }
