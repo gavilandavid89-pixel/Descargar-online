@@ -1224,7 +1224,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 return null;
             }
             const { height, width } = getGenDownloadReportedDimensions(format, platform);
-            if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
+            const isVideoFormat = type === 'video' || (platform === 'youtube' && !type && hasYoutubeFormatEvidence(format, { width, height }));
+            if (!isVideoFormat || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
             const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';
