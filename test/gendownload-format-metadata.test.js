@@ -77,5 +77,5 @@ test('YouTube tier-only and single-axis formats remain recognized as video choic
     assert.equal(hasYoutubeFormatEvidence({ width: 1080 }), true);
     assert.equal(hasYoutubeFormatEvidence({ height: 1920 }), true);
     assert.equal(hasYoutubeFormatEvidence({ label: 'Original' }), false);
-    assert.equal(hasYoutubeFormatEvidence({ hasVideo: true }), true);
+    assert.equal(hasYoutubeFormatEvidence({ hasVideo: true }), true);\n    assert.equal(hasYoutubeFormatEvidence({ vcodec: 'avc1' }), true);
 });
