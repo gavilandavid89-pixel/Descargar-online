@@ -1217,10 +1217,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const formatId = 'gendownload-' + index;
             const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || '').slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
+            const vcodec = String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80);
+            const acodec = String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80);
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, height: height || 0, width, fps, vcodec, acodec, bitrateKbps, estimatedBitrateKbps: 0,
                 qualityUnverified: !(height > 0 && width > 0),
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
@@ -1240,6 +1242,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
+                vcodec,
+                acodec: acodec || null,
                 estimatedBitrateKbps: 0,
                 formatId
             };
