@@ -2211,7 +2211,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, data.platform === 'tiktok')), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, data.platform === 'tiktok', diagnosticId)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
         res.json({
             ...publicData, diagnosticId,
@@ -2934,7 +2934,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null, includeProviderIndex = false) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null, includeProviderIndex = false, diagnosticId = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2975,7 +2975,8 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         tokenMap?.set(internalId, publicToken);
     }
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
+        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, diagnosticId: diagnosticId || tokenCacheEntry?.diagnosticId || null,
+        expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
@@ -4187,6 +4188,7 @@ app.post('/api/download-best', async (req, res) => {
 
         let selectedHeight = Number(selected.height);
         console.log('[download selection]', JSON.stringify({
+            diagnosticId: requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || null,
             platform, requestedHeight: height, selectedHeight,
             requestedFormatId: requestedFormatId || null,
             selectedFormatId: selected.formatId,
