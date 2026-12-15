@@ -832,3 +832,19 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(ui.includes('qualitySlashSecond'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });
+
+
+test('GenDownload muestra su única dimensión reportada como dato secundario con contorno dorado', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    assert.ok(start >= 0 && end > start);
+    const renderer = ui.slice(start, end);
+    assert.match(renderer, /providerReportedWidth/);
+    assert.match(renderer, /providerReportedHeight/);
+    assert.match(renderer, /\(reportedWidth > 0\) !== \(reportedHeight > 0\)/);
+    assert.match(renderer, /reportedDimension \+ 'p'/);
+    assert.match(renderer, /quality-row-reported-dimension/);
+    assert.match(renderer, /border-amber-300\/80/);
+    assert.match(renderer, /if \(reportedDimensionLabel\) labelGroup\.appendChild\(reportedDimensionLabel\)/);
+});
