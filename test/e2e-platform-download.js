@@ -253,6 +253,7 @@ async function testPlatform(platform,rawUrl,hosts){
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const selectedHeight=Number(selected.height);
+  const actualWidthHeader=Number(response.headers.get('x-actual-width')||0);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
   let qualityHeight=Math.min(actualWidth,actualHeight);
   const unverified=selected.qualityUnverified===true||selectedHeight===0;
