@@ -119,3 +119,16 @@ test('YouTube W-only dimensions require portrait orientation, not square or land
         );
     }
 });
+
+
+test('YouTube 4K category is verified as a 2160p short-edge tier', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    assert.equal(
+        assertDetectedVideoDimensions(2160, 3840, { quality: '4K', platform: 'youtube' }).qualityHeight,
+        2160
+    );
+    assert.throws(
+        () => assertDetectedVideoDimensions(1440, 2560, { quality: '4K', platform: 'youtube' }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
