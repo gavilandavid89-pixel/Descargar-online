@@ -568,6 +568,9 @@ test('los menús de audio y transcripción solo muestran atributos técnicos exi
 test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs del cliente', () => {
     const router = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /const AUDIO_SELECTION_TOKEN_TTL_MS = 30 \* 60 \* 1000/);
+    assert.match(server, /expiresAt: now \+ AUDIO_SELECTION_TOKEN_TTL_MS/);
+    assert.match(server, /availableAudioFormats\.find\(f => audioFormatFingerprint\(f\) === tokenEntry\.fingerprint\)/);
     assert.match(router, /router\.post\('\/jobs\/from-source'/);
     assert.match(router, /options\.resolveSource\(formatId\)/);
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
