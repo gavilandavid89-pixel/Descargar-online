@@ -265,7 +265,7 @@ async function testPlatform(platform,rawUrl,hosts){
    }else if(reportedHeight>0){
     heightMatches=actualHeight===reportedHeight&&actualHeight<=actualWidth;verificationMode='provider-reported-height';
     widthMatches=heightMatches;
-   }else if(tierMatch){
+   }else if(expectedTier>0){
     heightMatches=qualityHeight===expectedTier;verificationMode='provider-quality-tier';
    }else heightMatches=qualityHeight>0;
   }else if(platform==='youtube'){
