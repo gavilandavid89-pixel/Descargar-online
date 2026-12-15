@@ -1,56 +1,48 @@
 # Política de etiquetas de calidad de vídeo
 
-Esta política define cómo MediaGrab presenta la resolución en las opciones de descarga.
+Esta política separa la interpretación de calidad de YouTube de las reglas existentes de las demás plataformas. Solo cambia la etiqueta visual y el orden asociado; no transforma el archivo ni altera la pista seleccionada.
 
-## Prioridad de dimensiones
+## YouTube: eje de calidad según orientación
 
-La **altura (Height, H)** es siempre la dimensión principal para determinar la calidad, siguiendo la convención de resolución basada en líneas verticales:
+YouTube presenta resoluciones equivalentes para vídeo horizontal y vertical. MediaGrab refleja esa convención usando el eje corto de la imagen, expresado según la orientación:
 
-`calidad = height + "p"`
+| Orientación | Dimensiones | Eje usado | Etiqueta |
+| --- | ---: | --- | ---: |
+| Horizontal | 1920 × 1080 | H = 1080 | **1080p** |
+| Horizontal | 1280 × 720 | H = 720 | **720p** |
+| Vertical | 1080 × 1920 | W = 1080 | **1080p** |
+| Vertical | 720 × 1280 | W = 720 | **720p** |
+| Cuadrado | 1080 × 1080 | H o W = 1080 | **1080p** |
 
-Ejemplos:
+En horizontal se toma la altura (H); en vertical se toma la anchura (W). En vídeo cuadrado ambas dimensiones coinciden, por lo que cualquiera representa la misma categoría.
 
-| Datos | Etiqueta |
-| --- | --- |
-| H = 1080, W = 1920 | **1080p** |
-| H = 720, W = 1280 | **720p** |
-| H = 1920, W = 1080 | **1920p** |
+La implementación identifica la orientación cuando conoce ambas dimensiones. Para una imagen no cuadrada, W < H significa vertical y H < W significa horizontal. En cuadrado se usa H por convención, sin insignia alternativa.
 
-No se usa el lado menor ni se intercambian las dimensiones según la orientación.
+## YouTube: dimensión alternativa cuando falta un eje
 
-## Respaldo cuando falta la altura
+Si solo se conoce una dimensión, no se puede deducir la orientación de forma fiable a partir de ese único número. Por eso la implementación utiliza el valor realmente disponible y lo identifica explícitamente con una insignia de contorno dorado:
 
-Si no existe una altura válida (H), pero sí una anchura válida (W):
+| Datos disponibles | Etiqueta | Insignia |
+| --- | ---: | --- |
+| Solo W = 1920 | **1920p** | **W** |
+| Solo H = 1920 | **1920p** | **H** |
+| Solo W = 720 | **720p** | **W** |
+| Solo H = 720 | **720p** | **H** |
 
-1. Se utiliza el valor de W como respaldo para construir la etiqueta de calidad.
-2. Se agrega una pequeña insignia **W** junto a la calidad.
-3. La insignia W lleva contorno dorado para advertir que la etiqueta se calculó con anchura porque faltaba altura.
-4. No se muestra W cuando existe H, aunque también esté disponible la anchura.
+La insignia comunica qué dimensión fue usada porque no se recibió la otra. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor (por ejemplo, 1080p); no se inventan píxeles.
 
-Ejemplos:
+Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reportadas por el proveedor. Las dimensiones extraídas de una cadena como `1920×1080` se interpretan en orden ancho × alto.
 
-| Datos disponibles | Presentación |
-| --- | --- |
-| Solo H = 1080 | **1080p** |
-| H = 1080 y W = 1920 | **1080p** |
-| Solo W = 1280 | **1280p** + insignia dorada **W** |
-| H = 0 y W = 720 | **720p** + insignia dorada **W** |
-| Sin H ni W | Se usa una etiqueta explícita del proveedor si existe; si no, no se inventa resolución |
+## Otras plataformas
 
-## Etiquetas textuales del proveedor
+Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. No reciben las insignias W/H nuevas.
 
-- Si el proveedor entrega una cadena con dimensiones `ancho × alto`, se toma el segundo valor como altura (H).
-- Si entrega una categoría explícita como `1080p` pero no dimensiones numéricas, se conserva esa categoría sin añadir W.
-- Si no hay dimensiones ni una etiqueta utilizable, la interfaz muestra el texto genérico previsto; nunca inventa píxeles.
-
-## Orden de las opciones
-
-El orden descendente usa la misma prioridad: altura primero y anchura solo como respaldo cuando falta altura. Los metadatos técnicos (bitrate, FPS y tamaño) solo desempatan opciones y no se agregan a la etiqueta visible.
+El orden de las opciones mantiene la clasificación existente por lado corto y los criterios secundarios actuales; no se aplica una política de YouTube a otros proveedores.
 
 ## Verificación y descarga
 
-Las dimensiones verificadas por FFprobe tienen prioridad sobre las dimensiones reportadas por el proveedor. Los valores reportados se conservan como respaldo cuando el análisis no obtiene dimensiones verificadas. La etiqueta no altera el formato seleccionado ni la descarga: la validación del archivo final sigue comprobando la altura real y no sustituye silenciosamente una calidad por otra.
+La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye formatos y no selecciona silenciosamente una calidad inferior. La descarga continúa usando el identificador de la pista elegida y FFprobe verifica las dimensiones reales. Cuando el proveedor declaró ambas dimensiones, la validación comprueba ambas exactamente. La validación de categorías sin ancho declarado conserva la comprobación por lado corto, de modo que 1080 × 1920 corresponde a 1080p.
 
-## Alcance
+## Extensión futura
 
-La misma función de presentación se utiliza en las plataformas compatibles. Cuando YouTube entrega dimensiones verificadas, la etiqueta usa H. En GenDownload, si el análisis aún no verificó dimensiones o no pudo obtener H, W puede servir como respaldo y se identifica visualmente con la insignia dorada.
+La selección de política queda aislada por plataforma en el helper de resolución. Las reglas de otras plataformas podrán añadirse de forma independiente, sin heredar la regla de YouTube ni modificar su comportamiento actual.
