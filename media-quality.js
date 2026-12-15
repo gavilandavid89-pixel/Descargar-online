@@ -8,7 +8,7 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const isYoutube = String(platform).toLowerCase() === 'youtube';
     const maxHeight = isYoutube ? 7680 : 4320;
     if (!Number.isInteger(expected) || expected < 1 || expected > maxHeight) throw new TypeError('La resolución seleccionada no es válida.');
-    if (!Number.isInteger(actualH) || actualH < 1 || actualH > maxHeight || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
+    if (!Number.isInteger(actualH) || actualH < 1 || actualH > maxHeight || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680 || actualW * actualH > 7680 * 4320))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
     // YouTube checks the reported physical H when W is absent; with both dimensions it checks both exactly. Other platforms retain the previous short-edge fallback.
     const qualityHeight = isYoutube && expectedW === 0
         ? actualH
@@ -41,14 +41,14 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
     const isYoutube = String(reported.platform || '').toLowerCase() === 'youtube';
     const maxHeight = isYoutube ? 7680 : 4320;
     if (!Number.isInteger(width) || width < 1 || width > 7680 ||
-        !Number.isInteger(height) || height < 1 || height > maxHeight) {
+        !Number.isInteger(height) || height < 1 || height > maxHeight || width * height > 7680 * 4320) {
         throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo descargado.');
     }
 
     const expectedWidth = Number(reported.width || 0);
     const expectedHeight = Number(reported.height || 0);
     if ((expectedWidth && (!Number.isInteger(expectedWidth) || expectedWidth < 1 || expectedWidth > 7680)) ||
-        (expectedHeight && (!Number.isInteger(expectedHeight) || expectedHeight < 1 || expectedHeight > maxHeight))) {
+        (expectedHeight && (!Number.isInteger(expectedHeight) || expectedHeight < 1 || expectedHeight > maxHeight || (expectedWidth > 0 && expectedWidth * expectedHeight > 7680 * 4320)))) {
         throw new TypeError('Las dimensiones declaradas por el proveedor no son válidas.');
     }
 
