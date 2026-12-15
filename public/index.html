@@ -965,23 +965,54 @@
                 const btn = document.createElement('div');
                 btn.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
 
+                const labelGroup = document.createElement('span');
+                labelGroup.className = 'quality-row-label-group inline-flex min-w-0 items-center';
+
                 const label = document.createElement('span');
                 label.className = 'quality-row-label font-semibold text-slate-200';
-                // La barra de calidades muestra exclusivamente una etiqueta de resolución.
-                // Incluso si el análisis técnico sigue pendiente, normalizamos la etiqueta
-                // del proveedor (p. ej. "1920×1080" -> "1080p") sin añadir códec, FPS,
-                // bitrate, tamaño, contenedor ni estado de audio.
+                // La calidad normalizada se añade a los metadatos; no sustituye
+                // la información técnica que entregó el proveedor.
                 const resolutionLabel = globalThis.getVideoResolutionLabel(f, data.platform);
-                label.innerText = resolutionLabel || 'Calidad disponible';
+                label.innerText = resolutionLabel || 'Formato disponible';
+                labelGroup.appendChild(label);
 
-                // Solo YouTube marca en dorado la dimensión alternativa usada por falta de la otra.
+                // Solo YouTube marca el eje alternativo cuando falta una dimensión.
                 const resolutionAxis = globalThis.getVideoResolutionAxis(f, data.platform);
-                let fallbackAxisLabel = null;
                 if (resolutionAxis === 'W' || resolutionAxis === 'H') {
-                    fallbackAxisLabel = document.createElement('span');
+                    const fallbackAxisLabel = document.createElement('span');
                     fallbackAxisLabel.className = 'quality-row-fallback-axis ml-1 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
                     fallbackAxisLabel.textContent = resolutionAxis;
-                    fallbackAxisLabel.title = resolutionAxis === 'W' ? 'YouTube: se usó W porque no se recibió H' : 'YouTube: se usó H porque no se recibió W';
+                    fallbackAxisLabel.title = resolutionAxis === 'W'
+                        ? 'YouTube: se usó W porque no se recibió H'
+                        : 'YouTube: se usó H porque no se recibió W';
+                    labelGroup.appendChild(fallbackAxisLabel);
+                }
+
+                const details = [];
+                const formatId = String(f.formatId || '');
+                const isProviderFormat = Boolean(f.directDownload) ||
+                    formatId.startsWith('gendownload-') || formatId.startsWith('cobalt-direct') ||
+                    formatId.startsWith('tiktok-direct-');
+                const sizeLabel = formatBytes(f.filesize);
+                const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
+                const ext = String(f.ext || '').trim();
+                const extLabel = ext && ext.toLowerCase() !== 'unknown' ? ext.toUpperCase() : '';
+                const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+                if (codecName && codecName !== 'UNKNOWN') details.push(codecName);
+                if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
+                const bitrateKbps = Number(f.bitrateKbps || (Number(f.rateBps) > 0 ? Number(f.rateBps) / 1000 : 0));
+                const rateLabel = bitrateKbps > 0
+                    ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
+                    : '';
+                if (rateLabel) details.push(rateLabel);
+                if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
+                if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
+                if (extLabel) details.push(extLabel);
+                if (details.length) {
+                    const technicalDetails = document.createElement('span');
+                    technicalDetails.className = 'ml-1 text-slate-300 font-normal';
+                    technicalDetails.textContent = ' · ' + details.join(' · ');
+                    labelGroup.appendChild(technicalDetails);
                 }
 
                 const actionBtn = document.createElement('button');
@@ -995,10 +1026,6 @@
                         : ejecutarDescargaDirecta(f.height, f.formatId);
                 };
 
-                const labelGroup = document.createElement('span');
-                labelGroup.className = 'quality-row-label-group inline-flex min-w-0 items-center';
-                labelGroup.appendChild(label);
-                if (fallbackAxisLabel) labelGroup.appendChild(fallbackAxisLabel);
                 btn.appendChild(labelGroup);
                 btn.appendChild(actionBtn);
                 if (data.metadataVerificationPending) {
