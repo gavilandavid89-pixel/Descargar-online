@@ -23,7 +23,7 @@ test('TikTok format ordering puts highest resolution and bitrate first without m
     ];
     const before = JSON.stringify(input);
     const context = { input, result: null, getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore };
-    vm.runInNewContext(source + '\nresult = sortVideoFormatsByQuality(input, 'tiktok');', context);
+    vm.runInNewContext(source + "\nresult = sortVideoFormatsByQuality(input, 'tiktok');", context);
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
         '1080-high', '1080-low', '720-high', '720-low'
     ]);
@@ -42,8 +42,8 @@ test('TikTok quality ordering uses the public rateBps field when internal bitrat
         { formatId: '1080-high', width: 1080, height: 1920, rateBps: 3200000 },
         { formatId: '720-high', width: 720, height: 1280, rateBps: 2200000 }
     ];
-    const context = { input, result: null };
-    vm.runInNewContext(source + '\nresult = sortVideoFormatsByQuality(input, 'tiktok');', context);
+    const context = { input, result: null, getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore };
+    vm.runInNewContext(source + "\nresult = sortVideoFormatsByQuality(input, 'tiktok');", context);
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
         '1080-high', '1080-low', '720-high', '720-low'
     ]);
