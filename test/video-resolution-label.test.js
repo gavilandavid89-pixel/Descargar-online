@@ -21,8 +21,14 @@ test('normalizes dimensions found in a provider label', () => {
     assert.equal(getVideoResolutionLabel({ quality: '720x1280' }), '720p');
 });
 
-test('does not invent a p-tier from only one dimension', () => {
-    assert.equal(getVideoResolutionLabel({ height: 1920 }), 'Alto: 1920 px');
-    assert.equal(getVideoResolutionLabel({ width: 1080 }), 'Ancho: 1080 px');
+test('does not show raw pixel dimensions when the quality tier is unknown', () => {
+    assert.equal(getVideoResolutionLabel({ height: 1920 }), '');
+    assert.equal(getVideoResolutionLabel({ width: 1080 }), '');
     assert.equal(getVideoResolutionLabel({}), '');
+});
+
+test('shows only the normalized quality tier from verbose provider labels', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '1920×1080 · H.264 · 30 fps' }), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: '1080p · MP4 · 4.5 Mbps' }), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt' }), 'Archivo original · Cobalt');
 });
