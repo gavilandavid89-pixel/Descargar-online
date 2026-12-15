@@ -39,7 +39,12 @@ These are yt-dlp extraction rules, not a claim that TikTok officially documents 
 
 ## Priority and order
 
-The TikTok extractor declares `_format_sort_fields = ('quality', 'codec', 'size', 'br')`. yt-dlp's final `formats` list is sorted from lower to higher preference; the best-ranked choice is at the end. MediaGrab preserves the provider index during normalization and displays TikTok choices in descending provider index, so the highest yt-dlp-ranked choice appears first. It does not re-rank yt-dlp TikTok formats by resolution, area, bitrate, FPS, or file size after extraction.
+yt-dlp's final `formats` list is sorted from lower to higher preference; the best-ranked choice is at the end. The exact sort fields depend on which TikTok extraction path succeeded:
+
+- App/API path: the extractor explicitly sets `_format_sort_fields = ('quality', 'codec', 'size', 'br')`.
+- Web path: `_parse_aweme_video_web` does not override the general yt-dlp sort order. The documented default is `lang, quality, res, fps, hdr, vcodec, channels, acodec, size, br, asr, proto, ext, hasaud, source, id` (with `hasvid` and `ie_pref` always taking precedence).
+
+MediaGrab preserves the provider index during normalization and displays TikTok choices in descending provider index, so the highest yt-dlp-ranked choice appears first regardless of which extraction path ran. It does not re-rank yt-dlp TikTok formats by resolution, area, bitrate, FPS, or file size after extraction.
 
 Other platforms keep their existing UI sorting.
 
@@ -47,7 +52,7 @@ Other platforms keep their existing UI sorting.
 
 The fallback previously treated `GearName` as physical height even for portrait media, ignored `PlayAddr.UrlKey` and `DataSize`, collapsed all variants with identical dimensions, and sorted only by physical height, width, and bitrate.
 
-It now reads URL key metadata, applies the same portrait/landscape resolution-token interpretation as yt-dlp, handles the 540p-to-576 special case, preserves distinct media URLs, and ranks candidates by the same declared fields (`quality`, `codec`, `size`, `br`) where the source provides them. It returns its own best-first fallback list. This is a compatibility fallback and is not falsely labelled as yt-dlp's actual output.
+It now reads URL key metadata, applies the same portrait/landscape resolution-token interpretation as yt-dlp, handles the 540p-to-576 special case, and preserves distinct media URLs. Because it reads the web payload, its best-first fallback ranking uses the available web-default sort dimensions in order: `quality`, smallest-dimension `res`, `fps`, `vcodec`, exact `size`, and `br`. Some default sort fields (HDR, audio channels, audio codec, protocol, etc.) are absent from this fallback's input and therefore cannot be reproduced. This is a compatibility approximation, not yt-dlp's actual output.
 
 ## Runtime diagnostics and safety
 

@@ -22,6 +22,7 @@ const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { buildYtDlpProviderSnapshot } = require('./yt-dlp-provider-diagnostics');
+const { parseTikTokUrlKey, getTikTokVariantDimensions, getTikTokCodecPriority, sortTikTokFallbackFormats } = require('./tiktok-format-policy');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -584,69 +585,6 @@ function createTimeoutSignal(parentSignal, timeoutMs) {
     };
 }
 
-function parseTikTokUrlKey(urlKey) {
-    const match = String(urlKey || '').match(/v[^_]+_(?<codec>[^_]+)_(?<resolution>\d+p)_(?<bitrate>\d+)/i);
-    if (!match?.groups) return null;
-    const codec = match.groups.codec.toLowerCase();
-    return {
-        codec: codec === 'bytevc1' ? 'h265' : codec,
-        resolution: match.groups.resolution,
-        qualityRank: ['360p', '540p', '720p', '1080p'].indexOf(match.groups.resolution),
-        bitrateKbps: Number(match.groups.bitrate) / 1000
-    };
-}
-
-function getTikTokVariantDimensions(candidate, video, parsedKey) {
-    if (parsedKey?.resolution) {
-        let dimension = Number.parseInt(parsedKey.resolution, 10);
-        if (!Number.isInteger(dimension) || dimension <= 0 || dimension > 4320) return null;
-        if (dimension === 540) dimension = 576;
-        const baseWidth = Number(video?.width || 0), baseHeight = Number(video?.height || 0);
-        const ratio = baseWidth > 0 && baseHeight > 0 ? baseWidth / baseHeight : 0.5625;
-        if (ratio < 1) {
-            const height = Math.floor(dimension / ratio);
-            return { width: dimension, height: height - (height % 2) };
-        }
-        const width = Math.ceil(dimension * ratio);
-        return { width: width + (width % 2), height: dimension };
-    }
-    const directWidth = Number(candidate?.Width || candidate?.width || 0);
-    const directHeight = Number(candidate?.Height || candidate?.height || 0);
-    if (Number.isInteger(directWidth) && directWidth > 0 && Number.isInteger(directHeight) &&
-        directHeight > 0 && directWidth <= 7680 && directHeight <= 7680) {
-        return { width: directWidth, height: directHeight };
-    }
-    const name = String(candidate?.GearName || candidate?.gearName || '').match(/(4320|2160|1440|1080|960|720|540|480|360|240|144)p?/i)?.[0];
-    let dimension = Number.parseInt(String(name || '').replace(/p$/i, ''), 10);
-    if (!Number.isInteger(dimension) || dimension <= 0 || dimension > 4320) {
-        const fallbackHeight = Number(video?.height || 0), fallbackWidth = Number(video?.width || 0);
-        return Number.isInteger(fallbackHeight) && fallbackHeight > 0 && fallbackHeight <= 4320
-            ? { width: Number.isInteger(fallbackWidth) && fallbackWidth > 0 ? fallbackWidth : 0, height: fallbackHeight }
-            : null;
-    }
-    if (dimension === 540) dimension = 576;
-    const baseWidth = Number(video?.width || 0), baseHeight = Number(video?.height || 0);
-    const ratio = baseWidth > 0 && baseHeight > 0 ? baseWidth / baseHeight : 0.5625;
-    if (ratio < 1) {
-        const height = Math.floor(dimension / ratio);
-        return { width: dimension, height: height - (height % 2) };
-    }
-    const width = Math.ceil(dimension * ratio);
-    return { width: width + (width % 2), height: dimension };
-}
-
-function getTikTokCodecPriority(codec) {
-    return ({ av01: 9, 'vp9.2': 8, vp9: 7, h265: 6, h264: 5, vp8: 4, h263: 3, theora: 2 })[String(codec || '').toLowerCase()] ?? -1;
-}
-
-function compareTikTokFallbackPriority(a, b) {
-    return Number(a.qualityRank ?? -1) - Number(b.qualityRank ?? -1) ||
-        Number(a.codecPriority ?? -1) - Number(b.codecPriority ?? -1) ||
-        Number(a.filesize || 0) - Number(b.filesize || 0) ||
-        Number(a.bitrateKbps || 0) - Number(b.bitrateKbps || 0) ||
-        Number(a.sourceIndex || 0) - Number(b.sourceIndex || 0);
-}
-
 // Respaldo inspirado en el extractor web de Cobalt: leer el JSON de rehidratación
 // de una página pública y mantener las URLs multimedia únicamente en el backend.
 async function getTikTokWebInfo(url, parentSignal) {
@@ -728,7 +666,7 @@ async function getTikTokWebInfo(url, parentSignal) {
             seenMediaUrls.add(item.url);
             return true;
         });
-        const orderedCandidates = uniqueCandidates.slice().sort((a, b) => compareTikTokFallbackPriority(b, a));
+        const orderedCandidates = sortTikTokFallbackFormats(uniqueCandidates);
         const mediaByFormat = new Map();
         const formats = orderedCandidates.map((item, index) => {
             const formatId = 'tiktok-direct-' + index + '-' + String(item.width || 0) + 'x' + item.height;
