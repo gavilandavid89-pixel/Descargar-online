@@ -4,9 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { assertDeliveredVideoHeight } = require('../media-quality');
 
-test('validates resolution tiers by height for landscape and portrait files', () => {
+test('validates quality tiers by the short edge for portrait and landscape files', () => {
     assert.equal(assertDeliveredVideoHeight(1080, 1080).qualityHeight, 1080);
-    assert.equal(assertDeliveredVideoHeight(1920, 1920, 0, 1080).qualityHeight, 1920);
+    assert.equal(assertDeliveredVideoHeight(1080, 1920, 0, 1080).qualityHeight, 1080);
 });
 
 test('validates exact dimensions when the provider supplies width and height', () => {
@@ -20,7 +20,7 @@ test('rejects a provider that labels 800p as 1600p', () => {
         error.actualHeight === 800 && /1600p/.test(error.message) && /800p/.test(error.message));
 });
 
-test('rejects a file whose actual height is below the selected tier, regardless of width', () => {
+test('rejects a file whose short edge is below the selected tier', () => {
     assert.throws(() => assertDeliveredVideoHeight(1080, 720, 0, 1920), error =>
         error.code === 'PROVIDER_QUALITY_MISMATCH' && error.actualHeight === 720);
 });
