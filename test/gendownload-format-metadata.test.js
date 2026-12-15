@@ -26,7 +26,7 @@ test('full dimension strings are parsed in width-by-height order', () => {
     });
 });
 
-test('explicit fields take precedence and invalid dimensions are ignored', () => {
+test('explicit fields take precedence and invalid axes are ignored independently', () => {
     assert.deepEqual(getGenDownloadReportedDimensions({ width: 720, height: 1280, label: '1920x1080' }, 'youtube'), {
         width: 720, height: 1280
     });
