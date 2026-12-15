@@ -15,6 +15,7 @@ const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('.
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { getGenDownloadReportedDimensions } = require('./gendownload-format-metadata');
+const { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat } = require('./youtube-format-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -904,7 +905,7 @@ function normalizeFormats(output, platform = '') {
         const inferredHeight = getFormatHeight({
             ...f,
             label: [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ')
-        });
+        }, platform);
         const height = Number(f.height || inferredHeight || 0);
         const vcodec = String(f.vcodec || '');
         const width = Number(f.width || getFormatWidth(f) || 0);
@@ -994,14 +995,15 @@ function isAllowedGenDownloadStreamUrl(value) {
     return isAllowedGenDownloadStreamUrlPolicy(value);
 }
 
-function getFormatHeight(format) {
+function getFormatHeight(format, platform = '') {
+    const maxHeight = platform === 'youtube' ? 7680 : 4320;
     const explicit = Number(format?.height || format?.resolutionHeight || format?.videoHeight || 0);
-    if (Number.isInteger(explicit) && explicit > 0 && explicit <= 4320) return explicit;
+    if (Number.isInteger(explicit) && explicit > 0 && explicit <= maxHeight) return explicit;
     const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || format?.format || '');
     const dimensions = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
-    if (dimensions) return Number(dimensions[2]);
+    if (dimensions && Number(dimensions[2]) <= maxHeight) return Number(dimensions[2]);
     const match = /(\d{3,4})\s*p\b/i.exec(label);
-    if (match) return Number(match[1]);
+    if (match && Number(match[1]) <= maxHeight) return Number(match[1]);
     if (/\b4k\b/i.test(label)) return 2160;
     if (/\b2k\b/i.test(label)) return 1440;
     return 0;
@@ -3043,9 +3045,10 @@ app.post('/api/formats', async (req, res) => {
     }
 });
 
-function validHeight(value) {
+function validHeight(value, platform = '') {
     const n = Number(value);
-    return Number.isInteger(n) && n >= 1 && n <= 4320;
+    const maxHeight = platform === 'youtube' ? 7680 : 4320;
+    return Number.isInteger(n) && n >= 1 && n <= maxHeight;
 }
 
 async function downloadWithHeight(url, platform, selected, outputTemplate, signal = undefined) {
@@ -3146,22 +3149,27 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal) {
     if (!canUseFallback('youtube', 'yt-dlp')) throw new Error('La política de proveedores no permite yt-dlp como respaldo de YouTube.');
-    const requestedHeight = getFormatHeight({ label: selected?.quality || '' });
-    if (!requestedHeight) throw new Error('La calidad seleccionada no tiene una altura declarada utilizable para el respaldo.');
+    const criteria = getYoutubeFallbackCriteria(selected);
+    if (!criteria.value) throw new Error('No hay dimensiones ni categoría verificable para seleccionar un respaldo de la misma calidad.');
     const base = buildBaseArgs('youtube');
     const args = [...cookieFileArgs('youtube'), '--no-warnings', '--no-playlist', '--no-write-comments',
         '--dump-single-json', '--skip-download', '--extractor-retries', '2', '--socket-timeout', '8',
         ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
         ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []), '--', url];
-    console.warn('[youtube download fallback started]', JSON.stringify({ provider:'yt-dlp', reason:'gendownload_stream_failed', requestedHeight }));
+    console.warn('[youtube download fallback started]', JSON.stringify({
+        provider:'yt-dlp', reason:'gendownload_stream_failed', requestedQuality:criteria.value,
+        expectedWidth:criteria.width || null, expectedHeight:criteria.height || null, expectedTier:criteria.tier || null
+    }));
     const extraction = await runYtDlp(args, { timeoutMs:45000, signal, killGraceMs:250 });
     const output = JSON.parse(extraction.stdout);
-    const candidates = normalizeFormats(output, 'youtube').filter(format => Number(format.height) === requestedHeight);
-    if (!candidates.length) throw new Error('yt-dlp no encontró la altura exacta solicitada ('+requestedHeight+'p); no se reducirá la calidad.');
+    const candidates = normalizeFormats(output, 'youtube').filter(format => matchesYoutubeFallbackFormat(selected, format));
+    if (!candidates.length) throw new Error('yt-dlp no encontró una pista que conserve exactamente la dimensión o categoría seleccionada ('+criteria.value+'p); no se reducirá la calidad.');
     const fallbackSelected = candidates.find(format => format.hasAudio === true) || candidates[0];
     const downloadResult = await downloadWithHeight(url, 'youtube', fallbackSelected, outputTemplate, signal);
-    console.info('[youtube download fallback success]', JSON.stringify({ provider:'yt-dlp', requestedHeight,
-        selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId }));
+    console.info('[youtube download fallback success]', JSON.stringify({
+        provider:'yt-dlp', requestedQuality:criteria.value,
+        selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId
+    }));
     return { selected:fallbackSelected, downloadResult };
 }
 
@@ -4065,16 +4073,16 @@ app.post('/api/download-best', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
+    const platform = detectPlatform(url);
     const unverifiedGenDownloadSelection = Number(height) === 0 &&
         /^gendownload-\d+$/.test(requestedFormatId);
-    if (!validHeight(height) && !unverifiedGenDownloadSelection) {
+    if (!validHeight(height, platform) && !unverifiedGenDownloadSelection) {
         return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     }
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
         return res.status(400).json({ error: 'La pista seleccionada no es válida. Vuelve a analizar el vídeo.' });
     }
 
-    const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'conectando al servidor', percent: 10 });
