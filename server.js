@@ -1215,7 +1215,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || '').slice(0, 80);
+            const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || format?.format || '').slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const vcodec = String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80);
             const acodec = String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80);
