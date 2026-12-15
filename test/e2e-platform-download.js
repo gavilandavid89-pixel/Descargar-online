@@ -206,7 +206,7 @@ async function testPlatform(platform,rawUrl,hosts){
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  const selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
+  let selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   if(info.analysisId){
@@ -225,6 +225,14 @@ async function testPlatform(platform,rawUrl,hosts){
     completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),
     revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted
    };
+   if(Array.isArray(analysisState?.formats)){
+    info.formats=analysisState.formats;
+    p.formats.items=info.formats.map(fmt);p.formats.count=p.formats.items.length;
+    const verifiedFormats=info.formats.filter(format=>format.metadataVerified===true&&Number(format.width)>0&&Number(format.height)>0);
+    const selectedVerified=verifiedFormats.find(format=>String(format.formatId)===String(selected.formatId))||verifiedFormats[0];
+    if(selectedVerified)selected=selectedVerified;
+    p.formats.selected=fmt(selected);
+   }
    const cancelResult=await post('/api/formats/analysis/'+encodeURIComponent(info.analysisId)+'/cancel',{url:rawUrl},10000);
    p.analysisCancellation={httpStatus:cancelResult.response.status,cancelled:cancelResult.data.cancelled===true,status:cancelResult.data.status||null};
    if(!cancelResult.response.ok)throw new Error('No se pudo cancelar el análisis FFprobe antes de la descarga');
