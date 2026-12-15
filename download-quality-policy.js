@@ -10,7 +10,9 @@ function isAdvertisableVideoFormat(format, platform = '') {
     const isYoutube = String(platform).toLowerCase() === 'youtube';
     const width = Number(format.width || format.detectedWidth || 0);
     const maxHeight = isYoutube ? 7680 : 4320;
-    const withinYoutubePixelBudget = !isYoutube || width <= 0 || width * height <= 7680 * 4320;
+    const withinYoutubePixelBudget = !isYoutube || (height <= 4320
+        ? (width <= 0 || width * height <= 7680 * 4320)
+        : (Number.isInteger(width) && width > 0 && width * height <= 7680 * 4320));
     const verifiedTier = Number.isInteger(height) && height > 0 && height <= maxHeight && withinYoutubePixelBudget;
     const explicitlyUnverifiedProviderTier = height === 0 && format.qualityUnverified === true &&
         formatId.startsWith('gendownload-');
@@ -34,7 +36,7 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
         }
         return unverified;
     }
-    if (!Number.isInteger(height) || height < 1 || height > (platform === 'youtube' ? 7680 : 4320)) {
+    if (!Number.isInteger(height) || height < 1 || height > (String(platform).toLowerCase() === 'youtube' ? 7680 : 4320)) {
         const error = new TypeError('La resolución solicitada no es válida.');
         error.code = 'INVALID_REQUESTED_QUALITY';
         throw error;
