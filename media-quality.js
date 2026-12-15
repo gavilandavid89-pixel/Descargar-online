@@ -13,7 +13,7 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
     const dimensionsMatch = expectedW > 0
         ? (expectedW === actualW && expected === actualH)
-        : (isYoutube ? expected === actualH : expected === qualityHeight);
+        : (isYoutube ? (expected === actualH && (actualW === 0 || actualH <= actualW)) : expected === qualityHeight);
     if (!dimensionsMatch) {
         const expectedQualityHeight = isYoutube && expectedW > 0 ? Math.min(expectedW, expected) : expected;
         const actualQualityHeight = isYoutube && expectedW === 0
@@ -65,11 +65,11 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
         verificationMode = 'provider-reported-dimensions';
         expectedLabel = expectedWidth + 'x' + expectedHeight;
     } else if (expectedWidth > 0) {
-        matches = width === expectedWidth;
+        matches = width === expectedWidth && (!isYoutube || width <= height);
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'W=' + expectedWidth;
     } else if (expectedHeight > 0) {
-        matches = height === expectedHeight;
+        matches = height === expectedHeight && (!isYoutube || height <= width);
         verificationMode = 'provider-reported-dimension';
         expectedLabel = 'H=' + expectedHeight;
     } else if (expectedTier > 0) {
