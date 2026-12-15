@@ -122,7 +122,7 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
   if(!extraction.response.ok||!extraction.data.analysisId){
    reportPlatform.remoteAnalysis.status='not_started';
    reportPlatform.remoteAnalysis.error=extraction.data.error||null;
-   return;
+   return extraction;
   }
   const id=String(extraction.data.analysisId);
   let latest=null;
@@ -163,8 +163,10 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
    reportPlatform.remoteAnalysis.requiredProbeSuccess=false;
    process.exitCode=1;
   }else reportPlatform.remoteAnalysis.requiredProbeSuccess=true;
+  return extraction;
  }catch(error){
   reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
+  return null;
  }
 }
 
@@ -178,8 +180,15 @@ async function testPlatform(platform,rawUrl,hosts){
   // Validate the full background FFprobe lifecycle before the download test.
   // The download test intentionally cancels its own analysis; running this
   // diagnostic first prevents that cancellation from masking probe failures.
-  if(platform==='youtube') await inspectGenDownloadBackgroundAnalysis(rawUrl,p);
-  const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
+  const youtubeExtraction=platform==='youtube'
+   ?await inspectGenDownloadBackgroundAnalysis(rawUrl,p)
+   :null;
+  // Reuse the successful YouTube extraction used for FFprobe diagnostics.
+  // Retry only when that first request did not produce a usable HTTP response.
+  const fr=youtubeExtraction?.response?.ok
+   ?youtubeExtraction
+   :await post('/api/formats',{url:rawUrl},150000);
+  p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok){
    if(fr.data.failureCode==='AUDIENCE_RESTRICTED'){
