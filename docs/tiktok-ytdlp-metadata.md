@@ -64,6 +64,21 @@ The fallback previously treated `GearName` as physical height even for portrait 
 
 It now reads URL key metadata, applies the same portrait/landscape resolution-token interpretation as yt-dlp, handles the 540p-to-576 special case, and preserves distinct media URLs. Because it reads the web payload, its best-first fallback ranking uses the available web-default sort dimensions in order: `quality`, smallest-dimension `res`, `fps`, `vcodec`, exact `size`, and `br`. Some default sort fields (HDR, audio channels, audio codec, protocol, etc.) are absent from this fallback's input and therefore cannot be reproduced. This is a compatibility approximation, not yt-dlp's actual output.
 
+
+### Exact field inventory from the captured TikTok sample
+
+The captured extraction had 65 top-level keys:
+
+`id`, `formats`, `subtitles`, `http_headers`, `channel`, `channel_id`, `uploader`, `uploader_id`, `channel_url`, `uploader_url`, `track`, `artists`, `duration`, `title`, `description`, `timestamp`, `view_count`, `like_count`, `repost_count`, `comment_count`, `save_count`, `thumbnails`, `original_url`, `webpage_url`, `webpage_url_basename`, `webpage_url_domain`, `extractor`, `extractor_key`, `playlist`, `playlist_index`, `thumbnail`, `display_id`, `fulltitle`, `duration_string`, `upload_date`, `release_year`, `artist`, `requested_subtitles`, `_has_drm`, `epoch`, `requested_downloads`, `ext`, `vcodec`, `acodec`, `format_id`, `tbr`, `quality`, `format_note`, `preference`, `filesize`, `width`, `height`, `url`, `protocol`, `video_ext`, `audio_ext`, `vbr`, `abr`, `resolution`, `dynamic_range`, `aspect_ratio`, `cookies`, `format`, `_type`, `_version`.
+
+Across the eight raw format objects, the observed field union had 25 keys:
+
+`format_id`, `url`, `ext`, `acodec`, `vcodec`, `protocol`, `audio_ext`, `video_ext`, `vbr`, `abr`, `tbr`, `resolution`, `aspect_ratio`, `filesize_approx`, `http_headers`, `format`, `format_note`, `preference`, `__needs_testing`, `dynamic_range`, `cookies`, `quality`, `filesize`, `width`, `height`.
+
+The sample explicitly contained nulls at top level (`playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm`, and flattened format properties) and inside format objects (`abr`, `tbr`, `aspect_ratio`, `filesize_approx`, `vbr`, `resolution`, and `format_note`, depending on the entry). Nested `_version` metadata also contained null Git-head values. These nulls are retained as JSON nulls; they are not converted to zero, empty strings, or omitted by the snapshot builder.
+
+The live E2E accepts `TEST_TIKTOK_LANDSCAPE_URL` in addition to `TEST_TIKTOK_URL`, and the manual provider workflow exposes a separate landscape URL input. The same provider-index assertions run for either orientation. A live landscape run is only claimed when that optional URL is actually supplied to the workflow.
+
 ## Runtime diagnostics and safety
 
 Every successful yt-dlp extraction emits a `[yt-dlp provider snapshot]` structured log record with all top-level keys and sanitized metadata, raw format count, every raw format in provider order, its exact `providerIndex`, and every field including explicit nulls. No diagnostic truncation limits are applied to format count, object keys, array items, nesting depth, or string length. The E2E provider report also embeds this snapshot so tests can compare the provider response with normalized/API/UI formats.
