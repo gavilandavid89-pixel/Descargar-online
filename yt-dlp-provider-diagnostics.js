@@ -4,8 +4,9 @@ const SENSITIVE_FIELD = /(?:^|_)(?:url|uri|cookie|cookies|headers?|authorization
 
 function isSensitiveDiagnosticField(key) {
     const normalized = String(key).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+    // These fields identify a public webpage, not a signed media/transport URL.
     // UrlKey is an opaque quality/codec/bitrate descriptor, not a media URL.
-    if (normalized === 'url_key') return false;
+    if (['url_key', 'webpage_url_domain', 'webpage_url_basename'].includes(normalized)) return false;
     return SENSITIVE_FIELD.test(normalized);
 }
 
