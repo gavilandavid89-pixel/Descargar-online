@@ -28,3 +28,44 @@ test('snapshot redacts URLs, cookies, headers, and signed credentials', () => {
     assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
     assert.equal(JSON.stringify(snapshot).includes('secret'), false);
 });
+
+test('snapshot preserves explicit nulls, deeply nested values, long strings, large arrays, objects and all formats', () => {
+    const longValue = 'x'.repeat(1200);
+    const manyItems = Array.from({ length: 45 }, (_, index) => ({ index, nullable: index % 2 ? null : 'value' }));
+    const manyKeys = Object.fromEntries(Array.from({ length: 125 }, (_, index) => ['field_' + index, index]));
+    const deepValue = { level1: { level2: { level3: { level4: { level5: { level6: { value: null } } } } } } };
+    const formats = Array.from({ length: 130 }, (_, index) => ({
+        format_id: 'format-' + index,
+        width: null,
+        height: index,
+        optional: null
+    }));
+    const snapshot = buildYtDlpProviderSnapshot({
+        nullable: null, longValue, manyItems, manyKeys, deepValue, formats
+    });
+    assert.equal(snapshot.metadata.nullable, null);
+    assert.equal(snapshot.metadata.longValue, longValue);
+    assert.equal(snapshot.metadata.manyItems.length, 45);
+    assert.equal(snapshot.metadata.manyItems[44].nullable, null);
+    assert.equal(Object.keys(snapshot.metadata.manyKeys).length, 125);
+    assert.equal(snapshot.metadata.deepValue.level1.level2.level3.level4.level5.level6.value, null);
+    assert.equal(snapshot.formatCount, 130);
+    assert.equal(snapshot.formats.length, 130);
+    assert.equal(snapshot.formats[129].fields.width, null);
+    assert.equal(snapshot.formats[129].fields.optional, null);
+    assert.equal(snapshot.omittedFormats, 0);
+});
+
+test('snapshot retains safe URL-related metadata while redacting actual URLs and secrets', () => {
+    const snapshot = buildYtDlpProviderSnapshot({
+        webpage_url_domain: 'www.tiktok.com',
+        webpage_url_basename: 'video/123456',
+        channel_url: 'https://www.tiktok.com/@creator',
+        formats: [{ url: 'https://cdn.example/video.mp4?token=secret', url_key: 'v0900_h264_720p_1500000' }]
+    });
+    assert.equal(snapshot.metadata.webpage_url_domain, 'www.tiktok.com');
+    assert.equal(snapshot.metadata.webpage_url_basename, 'video/123456');
+    assert.equal(snapshot.metadata.channel_url, '[REDACTED]');
+    assert.equal(snapshot.formats[0].fields.url, '[REDACTED]');
+    assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
+});
