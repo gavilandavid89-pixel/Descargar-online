@@ -232,13 +232,15 @@ async function testPlatform(platform,rawUrl,hosts){
     const formatId=fields.format_id==null?'':String(fields.format_id);
     const vcodec=String(fields.vcodec||'');
     const width=Number(fields.width||0),height=Number(fields.height||0);
-    const hasVideoEvidence=vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0));
+    const invalidDimensions=(width>0&&!Number.isInteger(width))||(height>0&&!Number.isInteger(height))||width>7680||height>4320||(width>0&&height>0&&width*height>7680*4320);
+    const hasVideoEvidence=!invalidDimensions&&(vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0)));
     const label=[fields.format_note,fields.resolution,fields.format,fields.format_id].filter(Boolean).join(' ');
     const dimensions=/\d{3,4}\s*[x×]\s*\d{3,4}/i.test(label);
     const tier=/\d{3,4}p\b/i.test(label);
     const hasUsableHeight=height>0||dimensions||tier||/\b(?:4k|2k)\b/i.test(label);
     const dropReasons=[];
     if(!formatId)dropReasons.push('missing_format_id');
+    if(invalidDimensions)dropReasons.push('invalid_dimensions');
     if(vcodec==='none')dropReasons.push('audio_only');
     else if(!hasVideoEvidence)dropReasons.push('no_video_evidence');
     if(hasVideoEvidence&&!hasUsableHeight)dropReasons.push('missing_usable_height');
