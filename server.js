@@ -4041,6 +4041,7 @@ app.post('/api/download-best', async (req, res) => {
     const requestedPublicFormatId = String(req.body?.formatId || '');
     let requestedFormatId = '';
     let requestedCacheEntry = null;
+    let requestedTokenEntry = null;
     if (requestedPublicFormatId) {
         const tokenEntry = publicFormatTokens.get(requestedPublicFormatId);
         if (!tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
@@ -4048,6 +4049,7 @@ app.post('/api/download-best', async (req, res) => {
         }
         requestedFormatId = tokenEntry.formatId;
         requestedCacheEntry = tokenEntry.cacheEntry || null;
+        requestedTokenEntry = tokenEntry;
     }
 
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
@@ -4191,7 +4193,7 @@ app.post('/api/download-best', async (req, res) => {
                         phase: providerError.phase || null
                     }));
                     const refreshed = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                        timeoutMs: 60000, deferCache: true, diagnosticId: tokenEntry?.diagnosticId || info.diagnosticId
+                        timeoutMs: 60000, deferCache: true, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
                     });
                     const refreshedEntry = refreshed?.cacheEntry;
                     const refreshedFormat = refreshedEntry?.providerFormats?.find(item =>
@@ -4201,7 +4203,7 @@ app.post('/api/download-best', async (req, res) => {
                     if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
                     providerFormat = refreshedFormat;
                     cacheInfoEntry(url, refreshedEntry);
-                    if (tokenEntry && typeof tokenEntry === 'object') tokenEntry.cacheEntry = refreshedEntry;
+                    if (requestedTokenEntry && typeof requestedTokenEntry === 'object') requestedTokenEntry.cacheEntry = refreshedEntry;
                     received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
                         { platform, formatId: selected.formatId, firstByteTimeoutMs: 60000 });
                     const refreshedStat = await fs.promises.lstat(providerPath);
