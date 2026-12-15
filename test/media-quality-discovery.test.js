@@ -104,3 +104,18 @@ test('YouTube 4K category is verified by the short edge', () => {
         quality: '4K', platform: 'youtube'
     }).qualityHeight, 2160);
 });
+
+
+test('YouTube W-only dimensions require portrait orientation, not square or landscape', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    assert.equal(
+        assertDetectedVideoDimensions(1920, 1080, { width: 1080, platform: 'youtube' }).verified,
+        true
+    );
+    for (const [height, width] of [[1080, 1080], [720, 1080]]) {
+        assert.throws(
+            () => assertDetectedVideoDimensions(height, width, { width: 1080, platform: 'youtube' }),
+            error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+        );
+    }
+});
