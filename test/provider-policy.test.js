@@ -994,7 +994,7 @@ test('TikTok presenta primero el formato de mayor prioridad entregado por yt-dlp
 test('el endpoint público conserva providerIndex únicamente para TikTok', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /\.\.\.\(platform === 'tiktok' \? \{ providerIndex: f\.providerIndex \} : \{\}\)/);
-    assert.match(source, /platform === 'tiktok'\)\),\s*audioFormats:/);
+    assert.match(source, /data\.platform === 'tiktok', diagnosticId\)\),\s*audioFormats:/);
     assert.match(source, /if \(!includeProviderIndex\) delete publicFormat\.providerIndex/);
     assert.match(source, /data\.platform === 'tiktok'\)/);
     assert.match(source, /diagnosticId: diagnosticId \|\| tokenCacheEntry\?\.diagnosticId \|\| null/);
