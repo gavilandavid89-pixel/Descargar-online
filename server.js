@@ -280,7 +280,7 @@ function pruneGenDownloadAnalysisJobs() {
 
 function getGenDownloadAnalysisPayload(job) {
     const formats = (job.cacheEntry.data.formats || []).filter(format => isAdvertisableVideoFormat(format, job.cacheEntry.data.platform))
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry));
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry, job.cacheEntry.data.platform === 'tiktok'));
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
@@ -2206,7 +2206,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, data.platform === 'tiktok')), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
         res.json({
             ...publicData, diagnosticId,
@@ -2929,7 +2929,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null, includeProviderIndex = false) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2956,8 +2956,9 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
         'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
-        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
+        'sizeVerified', 'provider', 'providerName', 'providerId', 'extractionProvider'
     ]) delete publicFormat[key];
+    if (!includeProviderIndex) delete publicFormat.providerIndex;
     const now = Date.now();
     for (const [token, entry] of publicFormatTokens) {
         if (entry.expiresAt <= now) publicFormatTokens.delete(token);
@@ -3063,7 +3064,7 @@ app.post('/api/formats', async (req, res) => {
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(format => isAdvertisableVideoFormat(format, platform))
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, platform === 'tiktok')),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
         };
