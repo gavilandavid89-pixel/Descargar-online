@@ -7,7 +7,7 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const actualW = Number(actualWidth || 0);
     if (!Number.isInteger(expected) || expected < 1 || expected > 4320) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > 4320 || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
-    // yt-dlp supplies both dimensions; providers exposing only a tier label (e.g. 1080p) are validated against the short edge, so portrait 1080x1920 remains 1080p.
+    // YouTube checks the reported physical H when W is absent; with both dimensions it checks both exactly. Other platforms retain the previous short-edge fallback.
     const isYoutube = String(platform).toLowerCase() === 'youtube';
     const qualityHeight = isYoutube && expectedW === 0
         ? actualH
@@ -23,7 +23,7 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
-function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {}) {
+// For YouTube, a single reported physical axis is checked as that axis; a p-tier label is checked against the short edge.\nfunction assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {}) {
     const height = Number(actualHeight);
     const width = Number(actualWidth);
     if (!Number.isInteger(width) || width < 1 || width > 7680 ||
