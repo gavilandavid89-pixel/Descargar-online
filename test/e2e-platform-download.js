@@ -41,7 +41,7 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  const ev=eventsFor(logs(),diagnosticId,platform);
  const policy=ev.find(e=>e.marker.includes('[platform extraction policy]'));
  if(policy)p.policy={primary:policy.primary||null,fallbacks:policy.fallbacks||[],metadataProvider:policy.metadataProvider||null};
- p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')||e.marker.includes('[download selection]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||e.extractionProvider||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null}));
+ p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')||e.marker.includes('[download selection]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||e.extractionProvider||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null,selectedProviderIndex:e.selectedProviderIndex??null,selectedFormatId:e.selectedFormatId||null}));
  const primaryName=String(policy?.primary||p.primary.provider||'unknown');
  if(policy?.primary)p.primary.provider=policy.primary;
  const remoteFailures=ev.filter(e=>e.marker.includes('[gendownload remote probe failed]'));
@@ -369,6 +369,12 @@ async function testPlatform(platform,rawUrl,hosts){
    throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+selected.width+' px)');
   p.download.success=true;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
+  if(platform==='tiktok'){
+   const selectionEvent=p.providerEvents.find(event=>event.marker.includes('[download selection]'));
+   if(!selectionEvent||selectionEvent.selectedProviderIndex!==selected.providerIndex)throw new Error('El backend no descargó el providerIndex exacto que eligió la interfaz');
+   p.tiktokPriorityAudit.downloadedProviderIndex=selectionEvent.selectedProviderIndex;
+   p.tiktokPriorityAudit.downloadedFormatId=selectionEvent.selectedFormatId;
+  }
   p.download.selectedProvider=p.formats.selectedProvider||null;
   const ls=logs();
   const platformLogLines=ls.slice(logStartIndex);
