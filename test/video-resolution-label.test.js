@@ -99,3 +99,11 @@ test('uses a separate resolution field when the provider quality label is only a
     assert.equal(getVideoResolutionLabel({ quality: '1080p', resolution: '1080x1920' }, 'youtube'), '1080p');
     assert.equal(getVideoResolutionAxis({ quality: '1080p', resolution: '1080x1920' }, 'youtube'), '');
 });
+
+
+test('YouTube labels portrait 8K by W while preserving horizontal 8K by H', () => {
+    assert.equal(getVideoResolutionLabel({ width: 4320, height: 7680 }, 'youtube'), '4320p');
+    assert.equal(getVideoResolutionAxis({ width: 4320, height: 7680 }, 'youtube'), '');
+    assert.equal(getVideoResolutionLabel({ width: 7680, height: 4320 }, 'youtube'), '4320p');
+    assert.equal(getVideoResolutionScore({ width: 4320, height: 7680 }, 'youtube'), 4320 ** 2);
+});
