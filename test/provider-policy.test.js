@@ -475,24 +475,23 @@ test('la lista de formatos usa una etiqueta compacta sin exponer identificadores
     assert.doesNotMatch(renderer, /formatId\.startsWith|bitrateKbps|\.fps|\.filesize|\.ext|\.vcodec|Sin audio/);
 });
 
-test('la etiqueta prioriza altura H y usa anchura W solo como respaldo', () => {
+test('YouTube aplica el eje según orientación y otras plataformas conservan su política', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const helperSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
     const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
-    assert.match(ui, /getVideoResolutionLabel\(f\)/);
-    assert.match(ui, /getVideoResolutionAxis\(f\)/);
-    assert.doesNotMatch(helperSource, /Math\.min\(width, height\)/);
-    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }), '1080p');
-    assert.equal(getVideoResolutionAxis({ width: 1920, height: 1080 }), '');
-    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }), '1920p');
-    assert.equal(getVideoResolutionLabel({ providerReportedWidth: 1280 }), '1280p');
-    assert.equal(getVideoResolutionAxis({ providerReportedWidth: 1280 }), 'W');
-    assert.equal(getVideoResolutionLabel({ providerReportedHeight: 720 }), '720p');
-    assert.equal(getVideoResolutionAxis({ providerReportedHeight: 720, providerReportedWidth: 1280 }), '');
-    assert.equal(getVideoResolutionLabel({ quality: '1920x1080' }), '1080p');
-    assert.equal(getVideoResolutionAxis({ width: 1920, quality: '1920x1080' }), '');
-    assert.equal(getVideoResolutionLabel({ quality: '720p' }), '720p');
-    assert.equal(getVideoResolutionLabel({}), '');
+    assert.match(ui, /getVideoResolutionLabel\(f, data\.platform\)/);
+    assert.match(ui, /getVideoResolutionAxis\(f, data\.platform\)/);
+    assert.match(helperSource, /String\(platform\)\.toLowerCase\(\) === 'youtube'/);
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'tiktok'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }, 'youtube'), '');
+    assert.equal(getVideoResolutionLabel({ width: 1920 }, 'youtube'), '1920p');
+    assert.equal(getVideoResolutionAxis({ width: 1920 }, 'youtube'), 'W');
+    assert.equal(getVideoResolutionLabel({ height: 1920 }, 'youtube'), '1920p');
+    assert.equal(getVideoResolutionAxis({ height: 1920 }, 'youtube'), 'H');
+    assert.equal(getVideoResolutionLabel({ quality: '1920x1080' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'instagram'), '1080p');
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
