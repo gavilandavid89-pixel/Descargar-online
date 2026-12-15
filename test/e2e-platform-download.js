@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { summarizeProviderEvidence } = require('./provider-attribution');
+const { sortVideoFormatsByQuality } = require('../public/video-resolution');
 const PLATFORM_TESTS = [
  ['youtube',process.env.TEST_YOUTUBE_URL,['youtube.com','youtu.be']],
  ['tiktok',process.env.TEST_TIKTOK_URL,['tiktok.com']],
@@ -33,7 +34,7 @@ function eventsFor(lines,id,platform){
  return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
-function fmt(f){return {formatId:String(f.formatId||''),provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
+function fmt(f){return {formatId:String(f.formatId||''),providerIndex:Number.isInteger(f.providerIndex)?f.providerIndex:null,provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
  const ev=eventsFor(logs(),diagnosticId,platform);
@@ -55,6 +56,8 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
   const probes=ev.filter(e=>e.marker.includes('[gendownload remote probe success]'));
   p.remoteProbe={probed:Number(remoteProbe.probed||0),failed:Number(remoteProbe.failed||0),elapsedMs:Number(remoteProbe.elapsedMs||0),formats:probes.map(e=>({formatId:e.formatId||null,quality:e.quality||null,actualWidth:Number(e.actualWidth||0),actualHeight:Number(e.actualHeight||0),probeBytes:Number(e.probeBytes||0),elapsedMs:Number(e.elapsedMs||0),stageTimings:Array.isArray(e.stageTimings)?e.stageTimings:[]}))};
  }
+ const snapshot=ev.find(e=>e.marker.includes('[yt-dlp provider snapshot]'));
+ if(snapshot)p.providerSnapshot={topLevelKeys:snapshot.topLevelKeys||[],metadata:snapshot.metadata||{},formatCount:Number(snapshot.formatCount||0),formats:Array.isArray(snapshot.formats)?snapshot.formats:[],omittedFormats:Number(snapshot.omittedFormats||0)};
  const evidence=summarizeProviderEvidence(ev,primaryName);
  p.primary.rawFormats=evidence.rawFormats;
  p.primary.normalizedFormats=evidence.normalizedFormats;
@@ -99,8 +102,8 @@ function writeReport(){
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
   if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
-  out.push('','### Formatos devueltos','','| Proveedor (si verificable) | ID público | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
-  for(const f of p.formats?.items||[]){const declared=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':''):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');const actual=f.metadataVerified&&f.actualWidth>0&&f.actualHeight>0?' · FFprobe '+f.actualWidth+'×'+f.actualHeight+' px':(f.width>0&&f.height>0?'':' (dimensiones no declaradas)');const dimensionLabel=declared+actual;out.push('| '+(f.provider||'No verificable')+' | '+f.formatId+' | '+dimensionLabel+' | '+(f.frameRate||f.fps)+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
+  out.push('','### Formatos devueltos','','| Prioridad yt-dlp | Proveedor (si verificable) | ID público | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---:|---|---|---|---:|---:|---:|---|---|');
+  for(const f of p.formats?.items||[]){const declared=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':''):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');const actual=f.metadataVerified&&f.actualWidth>0&&f.actualHeight>0?' · FFprobe '+f.actualWidth+'×'+f.actualHeight+' px':(f.width>0&&f.height>0?'':' (dimensiones no declaradas)');const dimensionLabel=declared+actual;out.push('| '+(f.providerIndex??'N/D')+' | '+(f.provider||'No verificable')+' | '+f.formatId+' | '+dimensionLabel+' | '+(f.frameRate||f.fps)+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
   out.push('');
  }
  fs.writeFileSync(MD_PATH,out.join('\n'));
@@ -191,6 +194,29 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
   p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
   p.formats.count=p.formats.items.length;
+  if(platform==='tiktok'){
+   const rawSnapshot=p.providerSnapshot;
+   if(!rawSnapshot)throw new Error('No se capturó el snapshot completo de yt-dlp para TikTok');
+   if(rawSnapshot.omittedFormats!==0||rawSnapshot.formats.length!==rawSnapshot.formatCount)throw new Error('El snapshot de yt-dlp omitió formatos');
+   const indices=info.formats.map(format=>format.providerIndex);
+   if(indices.some(index=>!Number.isInteger(index)))throw new Error('TikTok perdió providerIndex antes de llegar a /api/formats');
+   if(new Set(indices).size!==indices.length)throw new Error('TikTok contiene providerIndex duplicados');
+   if(indices.some((index,i)=>i>0&&index<=indices[i-1]))throw new Error('La API alteró el orden original de yt-dlp');
+   const uiOrder=sortVideoFormatsByQuality(info.formats,'tiktok').map(format=>format.providerIndex);
+   const expectedUiOrder=[...indices].sort((a,b)=>b-a);
+   if(JSON.stringify(uiOrder)!==JSON.stringify(expectedUiOrder))throw new Error('La interfaz no respeta el orden descendente de prioridad de yt-dlp');
+   const rawVideo=rawSnapshot.formats.filter(item=>item.fields&&item.fields.format_id&&String(item.fields.vcodec||'')!=='none');
+   const normalizedSet=new Set(indices);
+   const dropped=rawVideo.filter(item=>!normalizedSet.has(item.providerIndex)).map(item=>({
+    providerIndex:item.providerIndex,formatId:item.fields.format_id,
+    reason:Number(item.fields.height||0)>0?'normalization_filter':'missing_usable_height',
+    formatNote:item.fields.format_note??null,vcodec:item.fields.vcodec??null,
+    width:item.fields.width??null,height:item.fields.height??null
+   }));
+   p.tiktokPriorityAudit={rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
+    apiProviderIndices:indices,uiProviderIndices:uiOrder,droppedVideoFormats:dropped,
+    selectedHighestPriorityIndex:Math.max(...indices)};
+  }
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   if(!p.formats.items.length)throw new Error('/api/formats no devolvió formatos de vídeo; pistas de audio independientes: '+audioFormats.length);
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
@@ -206,7 +232,9 @@ async function testPlatform(platform,rawUrl,hosts){
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  let selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
+  let selected=platform==='tiktok'
+   ?sortVideoFormatsByQuality(info.formats,'tiktok').find(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true))
+   :[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
   if(!selected)throw new Error('No hay pista seleccionable');
   p.formats.selected=fmt(selected);
   if(info.analysisId){
