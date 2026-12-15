@@ -117,7 +117,7 @@ test('la descarga valida con FFprobe la calidad anunciada o las dimensiones desc
     const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
     assert.ok(validation >= 0, 'la calidad o las dimensiones se verifican con FFprobe');
     assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
-    assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width\)/);
+    assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, \{/);
     assert.ok(headers > validation, 'las cabeceras se publican después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
     assert.match(source, /require\('\.\/media-quality'\)/);
@@ -763,7 +763,7 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
-    assert.ok(ui.includes("f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f)"));
+    assert.ok(ui.includes('globalThis.getVideoResolutionLabel(f, data.platform)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
