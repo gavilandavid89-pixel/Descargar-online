@@ -5,7 +5,7 @@ function getYoutubeFallbackCriteria(selected = {}) {
     const height = Number(selected.height || selected.providerReportedHeight || 0);
     const quality = String(selected.quality || '');
     const tierMatch = /\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i.exec(quality);
-    const tier = tierMatch ? Number(tierMatch[1]) : 0;
+    const tier = tierMatch ? Number(tierMatch[1]) : (/\b4k\b/i.test(quality) ? 2160 : (/\b2k\b/i.test(quality) ? 1440 : 0));
     const value = width > 0 && height > 0
         ? Math.min(width, height)
         : (width > 0 ? width : (height > 0 ? height : tier));
