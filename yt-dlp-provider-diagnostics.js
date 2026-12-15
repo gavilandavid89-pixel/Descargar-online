@@ -11,23 +11,19 @@ function isSensitiveDiagnosticField(key) {
 
 function sanitizeYtDlpDiagnosticValue(value, key = '', depth = 0) {
     if (isSensitiveDiagnosticField(key)) return '[REDACTED]';
-    if (depth > 5) return '[MAX_DEPTH]';
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
     if (typeof value === 'string') {
         if (/^https?:\/\//i.test(value)) return '[URL REDACTED]';
-        return value.length > 500 ? value.slice(0, 500) + '…[TRUNCATED]' : value;
+        return value;
     }
     if (Array.isArray(value)) {
-        const result = value.slice(0, 30).map(item => sanitizeYtDlpDiagnosticValue(item, '', depth + 1));
-        if (value.length > result.length) result.push('[+' + (value.length - result.length) + ' more]');
-        return result;
+        return value.map(item => sanitizeYtDlpDiagnosticValue(item, '', depth + 1));
     }
     if (typeof value === 'object') {
         const entries = Object.entries(value), result = {};
-        for (const [childKey, childValue] of entries.slice(0, 100)) {
+        for (const [childKey, childValue] of entries) {
             result[childKey] = sanitizeYtDlpDiagnosticValue(childValue, childKey, depth + 1);
         }
-        if (entries.length > 100) result.__truncatedKeys = entries.length - 100;
         return result;
     }
     return String(value);
@@ -44,10 +40,10 @@ function buildYtDlpProviderSnapshot(output) {
         topLevelKeys: Object.keys(source),
         metadata,
         formatCount: rawFormats.length,
-        formats: rawFormats.slice(0, 120).map((format, providerIndex) => ({
+        formats: rawFormats.map((format, providerIndex) => ({
             providerIndex, fields: sanitizeYtDlpDiagnosticValue(format)
         })),
-        omittedFormats: Math.max(0, rawFormats.length - 120)
+        omittedFormats: 0
     };
 }
 
