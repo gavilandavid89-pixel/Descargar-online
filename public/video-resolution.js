@@ -8,9 +8,15 @@ function positiveDimension(value, maximum) {
 function getVideoDimensions(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
     const match = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+    const explicitWidth = positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680);
+    const explicitHeight = positiveDimension(format.height, 4320) || positiveDimension(format.providerReportedHeight, 4320);
+    const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
+    const parsedHeight = match ? positiveDimension(match[2], 4320) : 0;
+    const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
+        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight);
     return {
-        width: positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680) || (match ? positiveDimension(match[1], 7680) : 0),
-        height: positiveDimension(format.height, 4320) || positiveDimension(format.providerReportedHeight, 4320) || (match ? positiveDimension(match[2], 4320) : 0),
+        width: explicitWidth || (dimensionsAgree ? parsedWidth : 0),
+        height: explicitHeight || (dimensionsAgree ? parsedHeight : 0),
         quality
     };
 }
