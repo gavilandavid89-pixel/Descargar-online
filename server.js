@@ -3539,7 +3539,8 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
     // advertise IPv6 routes that stall from our server network; Node fetch may
     // wait on that route before returning headers. A browser UA is also used
     // by the provider's own signed-stream probe.
-    const firstByteTimeoutMs = 45000, bodyIdleTimeoutMs = 45000;
+    const firstByteTimeoutMs = Math.max(45000, Math.min(60000, Number(options.firstByteTimeoutMs) || 45000));
+    const bodyIdleTimeoutMs = 45000;
     const startedAt = Date.now();
     let responseHeadersAt = 0, firstByteAt = 0, phase = 'dns', phaseTimer = null, abortReason = null;
     const armTimer = (ms, nextPhase, code) => {
