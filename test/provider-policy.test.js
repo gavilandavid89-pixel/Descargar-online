@@ -865,7 +865,7 @@ test('GenDownload separates a p-tier from physical dimensions throughout the dow
     const genStart = server.indexOf('async function getGenDownloadInfo(');
     const genEnd = server.indexOf('async function getCobaltDirectInfo(', genStart);
     const genBlock = server.slice(genStart, genEnd);
-    assert.match(genBlock, /getGenDownloadReportedDimensions\(format\)/);
+    assert.match(genBlock, /getGenDownloadReportedDimensions\(format, platform\)/);
     assert.doesNotMatch(genBlock, /const height = getFormatHeight\(format\)/);
     assert.match(genBlock, /qualityUnverified: platform === 'youtube' \? !\(height > 0 && width > 0\) : !height/);
     assert.match(server, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, \{[\s\S]*?width: selected\.providerReportedWidth,[\s\S]*?height: selected\.providerReportedHeight,[\s\S]*?quality: selected\.quality/);
