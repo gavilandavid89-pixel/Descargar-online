@@ -7,6 +7,7 @@ const { sortVideoFormatsByQuality } = require('../public/video-resolution');
 const PLATFORM_TESTS = [
  ['youtube',process.env.TEST_YOUTUBE_URL,['youtube.com','youtu.be']],
  ['tiktok',process.env.TEST_TIKTOK_URL,['tiktok.com']],
+ ['tiktok',process.env.TEST_TIKTOK_LANDSCAPE_URL,['tiktok.com']],
  ['instagram',process.env.TEST_INSTAGRAM_URL,['instagram.com']],
  ['facebook',process.env.TEST_FACEBOOK_URL,['facebook.com','fb.watch']],
  ['x',process.env.TEST_X_URL,['x.com','twitter.com']],
@@ -213,7 +214,7 @@ async function testPlatform(platform,rawUrl,hosts){
     formatNote:item.fields.format_note??null,vcodec:item.fields.vcodec??null,
     width:item.fields.width??null,height:item.fields.height??null
    }));
-   p.tiktokPriorityAudit={rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
+   p.tiktokPriorityAudit={orientation:Number(info.formats[0]?.width||0)>Number(info.formats[0]?.height||0)?'landscape':(Number(info.formats[0]?.width||0)<Number(info.formats[0]?.height||0)?'portrait':'square-or-unknown'),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
     apiProviderIndices:indices,uiProviderIndices:uiOrder,droppedVideoFormats:dropped,
     selectedHighestPriorityIndex:Math.max(...indices)};
   }
