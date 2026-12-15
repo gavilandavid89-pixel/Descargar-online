@@ -885,7 +885,7 @@ test('GenDownload keeps provider metadata visible beside the normalized resoluti
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     const renderer = ui.slice(start, end);
-    for (const field of ['originalQualityLabel', 'providerResolution', 'codecName', 'audioCodecName', 'fps', 'bitrateKbps', 'filesize', 'extLabel']) {
+    for (const field of ['originalQualityLabel', 'providerResolution', 'providerQuality', 'providerFormatNote', 'codecName', 'audioCodecName', 'fps', 'bitrateKbps', 'filesize', 'extLabel']) {
         assert.ok(renderer.includes(field), field + ' must remain visible when supplied');
     }
 });
@@ -942,4 +942,17 @@ test('YouTube retains tier-only GenDownload formats when the provider omits type
     const genBlock = server.slice(start, end);
     assert.match(genBlock, /type === 'video' \|\| \(platform === 'youtube' && !type && hasYoutubeFormatEvidence\(format, \{ width, height \}\)\)/);
     assert.match(genBlock, /getGenDownloadReportedDimensions\(format, platform\)/);
+});
+
+
+test('the original YouTube label, quality, resolution and format note are preserved separately', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = server.indexOf('async function getGenDownloadInfo(');
+    const end = server.indexOf('async function getCobaltDirectInfo(', start);
+    const genBlock = server.slice(start, end);
+    assert.match(genBlock, /providerQuality = platform === 'youtube'/);
+    assert.match(genBlock, /providerFormatNote = platform === 'youtube'/);
+    assert.match(genBlock, /providerResolution,/);
+    assert.match(genBlock, /providerQuality,/);
+    assert.match(genBlock, /providerFormatNote,/);
 });
