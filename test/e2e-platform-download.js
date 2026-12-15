@@ -259,9 +259,11 @@ async function testPlatform(platform,rawUrl,hosts){
     widthMatches=actualWidth===reportedWidth;heightMatches=actualHeight===reportedHeight;
     verificationMode='provider-reported-dimensions';
    }else if(reportedWidth>0){
-    widthMatches=actualWidth===reportedWidth;verificationMode='provider-reported-width';
+    widthMatches=actualWidth===reportedWidth&&actualWidth<=actualHeight;verificationMode='provider-reported-width';
+    heightMatches=widthMatches;
    }else if(reportedHeight>0){
-    heightMatches=actualHeight===reportedHeight;verificationMode='provider-reported-height';
+    heightMatches=actualHeight===reportedHeight&&actualHeight<=actualWidth;verificationMode='provider-reported-height';
+    widthMatches=heightMatches;
    }else if(tierMatch){
     heightMatches=qualityHeight===Number(tierMatch[1]);verificationMode='provider-quality-tier';
    }else heightMatches=qualityHeight>0;
