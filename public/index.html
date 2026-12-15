@@ -824,21 +824,7 @@
             });
         }
         function sortVideoFormatsByQuality(formats, platform = '') {
-            const ordered = Array.isArray(formats) ? formats.slice() : [];
-            const resolutionScore = format => globalThis.getVideoResolutionScore(format, platform);
-            const videoRate = format => {
-                const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
-                if (directKbps > 0) return directKbps;
-                const publicBps = Number(format.rateBps || 0);
-                return publicBps > 0 ? publicBps / 1000 : 0;
-            };
-            return ordered.sort((a, b) =>
-                resolutionScore(b) - resolutionScore(a) ||
-                videoRate(b) - videoRate(a) ||
-                Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
-                Number(b.fps || 0) - Number(a.fps || 0) ||
-                Number(b.filesize || 0) - Number(a.filesize || 0)
-            );
+            return globalThis.sortVideoFormatsByQuality(formats, platform);
         }
         function setTranscriptionMode(mode) {
             transcriptionMode = mode === 'source' && currentAudioFormats.length ? 'source' : 'upload';

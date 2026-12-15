@@ -102,6 +102,29 @@ function getVideoResolutionScore(format = {}, platform = '') {
     return Math.max(width, height);
 }
 
+function sortVideoFormatsByQuality(formats, platform = '') {
+    const ordered = Array.isArray(formats) ? formats.slice() : [];
+    if (String(platform).toLowerCase() === 'tiktok') {
+        const providerOrdered = ordered.some(format => Number.isInteger(Number(format?.providerIndex)));
+        if (providerOrdered) return ordered.sort((a, b) => Number(b.providerIndex) - Number(a.providerIndex));
+        return ordered;
+    }
+    const resolutionScore = format => getVideoResolutionScore(format, platform);
+    const videoRate = format => {
+        const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
+        if (directKbps > 0) return directKbps;
+        const publicBps = Number(format.rateBps || 0);
+        return publicBps > 0 ? publicBps / 1000 : 0;
+    };
+    return ordered.sort((a, b) =>
+        resolutionScore(b) - resolutionScore(a) ||
+        videoRate(b) - videoRate(a) ||
+        Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
+        Number(b.fps || 0) - Number(a.fps || 0) ||
+        Number(b.filesize || 0) - Number(a.filesize || 0)
+    );
+}
+
 function getVideoResolutionLabel(format = {}, platform = '') {
     const { width, height, quality } = getVideoDimensions(format, platform);
     if (String(platform).toLowerCase() === 'youtube') {
@@ -125,11 +148,12 @@ function getVideoResolutionLabel(format = {}, platform = '') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore, getQualityTier };
+    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore, getQualityTier, sortVideoFormatsByQuality };
 }
 if (typeof globalThis !== 'undefined') {
     globalThis.getVideoResolutionLabel = getVideoResolutionLabel;
     globalThis.getVideoResolutionAxis = getVideoResolutionAxis;
     globalThis.getVideoResolutionScore = getVideoResolutionScore;
     globalThis.getQualityTier = getQualityTier;
+    globalThis.sortVideoFormatsByQuality = sortVideoFormatsByQuality;
 }

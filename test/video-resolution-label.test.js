@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore } = require('../public/video-resolution');
+const { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore, sortVideoFormatsByQuality } = require('../public/video-resolution');
 
 test('YouTube usa H en horizontal y W en vertical', () => {
     assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
@@ -123,4 +123,31 @@ test('YouTube 4K category labels normalize to their p tier', () => {
 test('ambiguous YouTube 2K labels remain literal until dimensions are known', () => {
     assert.equal(getVideoResolutionLabel({ quality: '2K' }, 'youtube'), '2K');
     assert.equal(getVideoResolutionScore({ quality: '2K' }, 'youtube'), 0);
+});
+
+test('TikTok uses yt-dlp provider priority order, highest-priority format first', () => {
+    const formats = [
+        { formatId: 'provider-low', providerIndex: 0, width: 360, height: 640, bitrateKbps: 900 },
+        { formatId: 'provider-middle', providerIndex: 1, width: 720, height: 1280, bitrateKbps: 1800 },
+        { formatId: 'provider-high', providerIndex: 2, width: 540, height: 960, bitrateKbps: 1200 }
+    ];
+    assert.deepEqual(sortVideoFormatsByQuality(formats, 'tiktok').map(f => f.formatId),
+        ['provider-high', 'provider-middle', 'provider-low']);
+});
+
+test('TikTok keeps the own web extractor fallback order unchanged', () => {
+    const formats = [
+        { formatId: 'fallback-best', height: 1080, bitrateKbps: 4000 },
+        { formatId: 'fallback-next', height: 720, bitrateKbps: 2000 }
+    ];
+    assert.deepEqual(sortVideoFormatsByQuality(formats, 'tiktok').map(f => f.formatId),
+        ['fallback-best', 'fallback-next']);
+});
+
+test('other platforms keep the existing quality-first ordering', () => {
+    const formats = [
+        { formatId: '720', width: 1280, height: 720, bitrateKbps: 5000 },
+        { formatId: '1080', width: 1920, height: 1080, bitrateKbps: 1000 }
+    ];
+    assert.deepEqual(sortVideoFormatsByQuality(formats, 'instagram').map(f => f.formatId), ['1080', '720']);
 });

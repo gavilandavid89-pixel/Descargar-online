@@ -21,6 +21,7 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
+const { buildYtDlpProviderSnapshot } = require('./yt-dlp-provider-diagnostics');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -583,13 +584,67 @@ function createTimeoutSignal(parentSignal, timeoutMs) {
     };
 }
 
-function getTikTokHeight(candidate, video) {
-    const direct = Number(candidate?.Height || candidate?.height || 0);
-    if (Number.isInteger(direct) && direct > 0 && direct <= 4320) return direct;
-    const named = String(candidate?.GearName || candidate?.gearName || '').match(/(4320|2160|1440|1080|960|720|540|480|360|240|144)/);
-    if (named) return Number(named[1]);
-    const fallback = Number(video?.height || 0);
-    return Number.isInteger(fallback) && fallback > 0 && fallback <= 4320 ? fallback : 0;
+function parseTikTokUrlKey(urlKey) {
+    const match = String(urlKey || '').match(/v[^_]+_(?<codec>[^_]+)_(?<resolution>\d+p)_(?<bitrate>\d+)/i);
+    if (!match?.groups) return null;
+    const codec = match.groups.codec.toLowerCase();
+    return {
+        codec: codec === 'bytevc1' ? 'h265' : codec,
+        resolution: match.groups.resolution,
+        qualityRank: ['360p', '540p', '720p', '1080p'].indexOf(match.groups.resolution),
+        bitrateKbps: Number(match.groups.bitrate) / 1000
+    };
+}
+
+function getTikTokVariantDimensions(candidate, video, parsedKey) {
+    if (parsedKey?.resolution) {
+        let dimension = Number.parseInt(parsedKey.resolution, 10);
+        if (!Number.isInteger(dimension) || dimension <= 0 || dimension > 4320) return null;
+        if (dimension === 540) dimension = 576;
+        const baseWidth = Number(video?.width || 0), baseHeight = Number(video?.height || 0);
+        const ratio = baseWidth > 0 && baseHeight > 0 ? baseWidth / baseHeight : 0.5625;
+        if (ratio < 1) {
+            const height = Math.floor(dimension / ratio);
+            return { width: dimension, height: height - (height % 2) };
+        }
+        const width = Math.ceil(dimension * ratio);
+        return { width: width + (width % 2), height: dimension };
+    }
+    const directWidth = Number(candidate?.Width || candidate?.width || 0);
+    const directHeight = Number(candidate?.Height || candidate?.height || 0);
+    if (Number.isInteger(directWidth) && directWidth > 0 && Number.isInteger(directHeight) &&
+        directHeight > 0 && directWidth <= 7680 && directHeight <= 7680) {
+        return { width: directWidth, height: directHeight };
+    }
+    const name = String(candidate?.GearName || candidate?.gearName || '').match(/(4320|2160|1440|1080|960|720|540|480|360|240|144)p?/i)?.[0];
+    let dimension = Number.parseInt(String(name || '').replace(/p$/i, ''), 10);
+    if (!Number.isInteger(dimension) || dimension <= 0 || dimension > 4320) {
+        const fallbackHeight = Number(video?.height || 0), fallbackWidth = Number(video?.width || 0);
+        return Number.isInteger(fallbackHeight) && fallbackHeight > 0 && fallbackHeight <= 4320
+            ? { width: Number.isInteger(fallbackWidth) && fallbackWidth > 0 ? fallbackWidth : 0, height: fallbackHeight }
+            : null;
+    }
+    if (dimension === 540) dimension = 576;
+    const baseWidth = Number(video?.width || 0), baseHeight = Number(video?.height || 0);
+    const ratio = baseWidth > 0 && baseHeight > 0 ? baseWidth / baseHeight : 0.5625;
+    if (ratio < 1) {
+        const height = Math.floor(dimension / ratio);
+        return { width: dimension, height: height - (height % 2) };
+    }
+    const width = Math.ceil(dimension * ratio);
+    return { width: width + (width % 2), height: dimension };
+}
+
+function getTikTokCodecPriority(codec) {
+    return ({ av01: 9, 'vp9.2': 8, vp9: 7, h265: 6, h264: 5, vp8: 4, h263: 3, theora: 2 })[String(codec || '').toLowerCase()] ?? -1;
+}
+
+function compareTikTokFallbackPriority(a, b) {
+    return Number(a.qualityRank ?? -1) - Number(b.qualityRank ?? -1) ||
+        Number(a.codecPriority ?? -1) - Number(b.codecPriority ?? -1) ||
+        Number(a.filesize || 0) - Number(b.filesize || 0) ||
+        Number(a.bitrateKbps || 0) - Number(b.bitrateKbps || 0) ||
+        Number(a.sourceIndex || 0) - Number(b.sourceIndex || 0);
 }
 
 // Respaldo inspirado en el extractor web de Cobalt: leer el JSON de rehidratación
@@ -627,48 +682,71 @@ async function getTikTokWebInfo(url, parentSignal) {
         const cookie = cookieValues.map(value => String(value).split(';')[0]).filter(Boolean).join('; ');
         const referer = response.url;
         const candidates = [];
+        let sourceIndex = 0;
         for (const item of (Array.isArray(video.bitrateInfo) ? video.bitrateInfo : [])) {
-            const urls = item?.PlayAddr?.UrlList || item?.playAddr?.UrlList || item?.playAddr?.urlList || [];
+            const playAddress = item?.PlayAddr || item?.playAddr || {};
+            const urls = playAddress.UrlList || playAddress.urlList || [];
             const mediaUrl = urls.find(isTikTokMediaUrl);
-            const height = getTikTokHeight(item, video);
-            if (mediaUrl && height) candidates.push({
-                height,
-                width: Number(item.Width || item.width || video.width || 0),
-                fps: Number(item.Fps || item.fps || video.fps || 0),
-                bitrate: Number(item.Bitrate || item.bitrate || 0),
-                url: mediaUrl
-            });
+            const parsedKey = parseTikTokUrlKey(playAddress.UrlKey || playAddress.urlKey);
+            const dimensions = getTikTokVariantDimensions(item, video, parsedKey);
+            if (mediaUrl && dimensions?.height) {
+                const codec = parsedKey?.codec || (item?.IsBytevc1 || item?.isBytevc1 ? 'h265' : 'h264');
+                candidates.push({
+                    sourceIndex: sourceIndex++,
+                    width: dimensions.width, height: dimensions.height,
+                    fps: Number(item.Fps || item.fps || item.FPS || video.fps || 0),
+                    bitrateKbps: parsedKey?.bitrateKbps || Number(item.Bitrate || item.bitrate || item.bit_rate || 0) / 1000,
+                    filesize: Number(playAddress.DataSize || playAddress.dataSize || item.DataSize || 0),
+                    qualityRank: parsedKey?.qualityRank ?? -1,
+                    codec, codecPriority: getTikTokCodecPriority(codec),
+                    formatNote: codec === 'bytevc2' ? 'UNPLAYABLE' : 'Playback video',
+                    url: mediaUrl
+                });
+            }
         }
         const playUrls = typeof video.playAddr === 'string'
             ? [video.playAddr]
             : (video.playAddr?.UrlList || video.playAddr?.urlList || []);
         const playUrl = playUrls.find(isTikTokMediaUrl);
-        const playHeight = getTikTokHeight({}, video);
-        if (playUrl && playHeight) candidates.push({
-            height: playHeight, width: Number(video.width || 0), fps: Number(video.fps || 0), bitrate: 0, url: playUrl
-        });
-        const byDimensions = new Map();
-        for (const item of candidates) {
-            const key = String(item.width || 0) + 'x' + String(item.height);
-            const current = byDimensions.get(key);
-            if (!current || item.bitrate > current.bitrate) byDimensions.set(key, item);
+        const playDimensions = getTikTokVariantDimensions({}, video, null);
+        if (playUrl && playDimensions?.height) {
+            const matchingQuality = candidates
+                .filter(item => item.width === playDimensions.width)
+                .reduce((best, item) => Math.max(best, Number(item.qualityRank ?? -1)), -1);
+            candidates.push({
+                sourceIndex: sourceIndex++,
+                width: playDimensions.width, height: playDimensions.height,
+                fps: Number(video.fps || 0), bitrateKbps: 0, filesize: 0,
+                qualityRank: matchingQuality, codec: 'h264',
+                codecPriority: getTikTokCodecPriority('h264'),
+                formatNote: 'Direct video', url: playUrl
+            });
         }
-        const formats = [...byDimensions.values()].sort((a, b) => b.height - a.height || b.width - a.width || b.bitrate - a.bitrate).map(item => ({
-            quality: item.height + 'p',
-            height: item.height,
-            width: item.width || null,
-            fps: item.fps || null,
-            ext: 'mp4',
-            filesize: null,
-            hasAudio: typeof video.hasAudio === 'boolean' ? video.hasAudio : null,
-            bitrateKbps: Number(item.bitrate || 0) / 1000,
-            formatId: 'tiktok-direct-' + String(item.width || 0) + 'x' + item.height
-        }));
-        if (!formats.length) throw new Error('TikTok no entregó enlaces multimedia con una resolución verificable.');
-        const mediaByFormat = new Map();
-        for (const item of byDimensions.values()) mediaByFormat.set('tiktok-direct-' + String(item.width || 0) + 'x' + item.height, {
-            url: item.url, cookie, referer
+        const seenMediaUrls = new Set();
+        const uniqueCandidates = candidates.filter(item => {
+            if (seenMediaUrls.has(item.url)) return false;
+            seenMediaUrls.add(item.url);
+            return true;
         });
+        const orderedCandidates = uniqueCandidates.slice().sort((a, b) => compareTikTokFallbackPriority(b, a));
+        const mediaByFormat = new Map();
+        const formats = orderedCandidates.map((item, index) => {
+            const formatId = 'tiktok-direct-' + index + '-' + String(item.width || 0) + 'x' + item.height;
+            mediaByFormat.set(formatId, { url: item.url, cookie, referer });
+            return {
+                quality: item.width && item.height ? item.width + '×' + item.height : item.height + 'p',
+                height: item.height, width: item.width || null, fps: item.fps || null,
+                ext: 'mp4', filesize: item.filesize || null,
+                hasAudio: typeof video.hasAudio === 'boolean' ? video.hasAudio : null,
+                bitrateKbps: Number(item.bitrateKbps || 0),
+                videoBitrateKbps: Number(item.bitrateKbps || 0),
+                formatQuality: Number(item.qualityRank ?? -1),
+                vcodec: item.codec || 'h264', formatNote: item.formatNote || '',
+                formatId
+            };
+        });
+        if (!formats.length) throw new Error('TikTok no entregó enlaces multimedia con una resolución verificable.');
+        // mediaByFormat was populated together with the ranked fallback formats.
         const now = Date.now();
         for (const [key, entry] of tiktokDirectCache) {
             if (now - entry.time >= INFO_CACHE_TTL) tiktokDirectCache.delete(key);
@@ -901,7 +979,7 @@ function normalizeFormats(output, platform = '') {
         String(f.vcodec || '') === 'none' &&
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
-    const candidates = all.map(f => {
+    const candidates = all.map((f, providerIndex) => {
         const inferredHeight = getFormatHeight({
             ...f,
             label: [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ')
@@ -928,7 +1006,7 @@ function normalizeFormats(output, platform = '') {
             ? false
             : (Boolean(vcodec) || (height > 0 && width > 0) ||
                 (platform === 'xvideos' && height > 0)));
-        return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
+        return { ...f, _providerIndex: providerIndex, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
         f._hasVideoEvidence && f._normalizedHeight > 0
@@ -999,7 +1077,8 @@ function normalizeAudioFormats(output) {
         channels: Number(f.audio_channels || f.channels || 0) > 0 ? Number(f.audio_channels || f.channels) : null,
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
-        formatId: String(f.format_id)
+        formatId: String(f.format_id),
+        providerIndex: Number.isInteger(f._providerIndex) ? f._providerIndex : null
     }));
 }
 
@@ -1948,6 +2027,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
     }
 
+    if (output) {
+        const snapshot = buildYtDlpProviderSnapshot(output);
+        console.info('[yt-dlp provider snapshot]', JSON.stringify({ diagnosticId, platform, ...snapshot }));
+    }
+
     // Solo exponemos metadatos públicos y estrictamente necesarios.
     // Nunca devolvemos cookies, headers, URLs internas, formatos completos,
     // rutas locales, datos de autenticación ni el objeto crudo de yt-dlp.
@@ -2030,7 +2114,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             } : {}),
             vcodec: f.vcodec,
             acodec: f.acodec,
-            formatId: f.formatId
+            formatId: f.formatId,
+            ...(platform === 'tiktok' ? { providerIndex: f.providerIndex } : {})
         }))
     };
 

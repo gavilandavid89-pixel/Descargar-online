@@ -48,3 +48,8 @@ La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye
 ## Extensión futura
 
 La selección de política queda aislada por plataforma en el helper de resolución. Las reglas de otras plataformas podrán añadirse de forma independiente, sin heredar la regla de YouTube ni modificar su comportamiento actual.
+
+
+## TikTok: prioridad del proveedor yt-dlp
+
+TikTok conserva el índice original de cada formato entregado por yt-dlp. La lista final del extractor está ordenada de menor a mayor preferencia según los campos declarados por el extractor; la interfaz invierte únicamente ese índice para mostrar primero la opción de mayor prioridad. No vuelve a ordenar TikTok por resolución, área, bitrate, FPS ni tamaño. El respaldo web propio calcula su lista separadamente y no se presenta como orden nativo de yt-dlp. El inventario completo y el diagnóstico seguro están documentados en [TikTok: inventario de metadatos yt-dlp](./tiktok-ytdlp-metadata.md).
