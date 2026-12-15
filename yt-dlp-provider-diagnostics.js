@@ -36,7 +36,7 @@ function buildYtDlpProviderSnapshot(output) {
     const rawFormats = Array.isArray(source.formats) ? source.formats : [];
     const metadata = {};
     for (const [key, value] of Object.entries(source)) {
-        if (key !== 'formats') metadata[key] = sanitizeYtDlpDiagnosticValue(value, key);
+        if (key !== 'formats' || !Array.isArray(value)) metadata[key] = sanitizeYtDlpDiagnosticValue(value, key);
     }
     return {
         topLevelKeys: Object.keys(source),
