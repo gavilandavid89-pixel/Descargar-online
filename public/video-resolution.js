@@ -12,7 +12,10 @@ function getQualityTier(value) {
 
 function getVideoDimensions(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
-    const match = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+    const dimensionText = [format.quality, format.resolution, format.formatNote]
+        .map(value => String(value || ''))
+        .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || quality;
+    const match = dimensionText.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680);
     const explicitHeight = positiveDimension(format.height, 4320) || positiveDimension(format.providerReportedHeight, 4320);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
