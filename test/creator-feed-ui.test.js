@@ -36,10 +36,8 @@ test('TikTok preserves provider order even when bitrate fields disagree', async 
         { formatId: '1080-high', width: 1080, height: 1920, rateBps: 3200000, providerIndex: 3 },
         { formatId: '720-high', width: 720, height: 1280, rateBps: 2200000, providerIndex: 2 }
     ];
-    const context = { input, result: null, getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore, sortVideoFormatsByQuality: require('../public/video-resolution').sortVideoFormatsByQuality };
-    vm.runInNewContext(source + "\nresult = sortVideoFormatsByQuality(input, 'tiktok');", context);
-    assert.deepEqual(Array.from(context.result, item => item.formatId), [
-        '1080-high', '720-high', '1080-low', '720-low'
+    const result = sortVideoFormatsByQuality(input, 'tiktok');
+    assert.deepEqual(Array.from(result, item => item.formatId), [        '1080-high', '720-high', '1080-low', '720-low'
     ]);
 });
 
