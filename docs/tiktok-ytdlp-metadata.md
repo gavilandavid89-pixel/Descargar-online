@@ -94,6 +94,8 @@ The live E2E test now checks that:
 - each normalized TikTok video format retains its integer provider index;
 - API format order remains ascending by original provider index (the provider's raw order);
 - the UI sorter presents those same formats in descending provider index (best provider-ranked format first);
-- the E2E download selects the first UI-ranked TikTok option rather than re-ranking by resolution or bitrate.
+- the E2E download selects the first UI-ranked TikTok option rather than re-ranking by resolution or bitrate;
+- the backend's `[download selection]` event carries the original diagnostic ID and selected provider index, and the test confirms it downloaded the exact index chosen by the UI;
+- FFprobe confirms that the downloaded file keeps the selected variant's portrait/landscape orientation.
 
 The raw snapshot is the authoritative record of what yt-dlp returned. The normalized list is intentionally a subset of selectable video variants, not a replacement for the raw inventory.
