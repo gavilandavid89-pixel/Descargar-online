@@ -540,12 +540,12 @@
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
-            if (!status || status.status === 'starting') {
+            if (!status || status.status === 'starting' || status.status === 'running') {
                 element.textContent = 'Buscando enlaces de descarga…';
                 return;
             }
             if (status.status === 'completed') {
-                element.textContent = 'Enlace encontrado. Preparando las calidades…';
+                element.textContent = 'Enlaces encontrados. Preparando las calidades…';
                 return;
             }
             if (status.status === 'timeout') {
@@ -556,63 +556,7 @@
                 element.textContent = 'No se pudieron obtener los enlaces. Puedes volver a intentarlo.';
                 return;
             }
-            const providers = status.providers || {};
-            const labels = Object.entries(providers).map(([name, provider]) => {
-                const label = 'Búsqueda';
-                if (provider.state === 'working') {
-                    const details = provider.lastEventDetails || {};
-                    if (provider.phase === 'network_response') {
-                        const status = Number(details.status || 0);
-                        return label + ' · respuesta HTTP ' + (status || 'recibida') +
-                            (details.host ? ' de ' + details.host : '') +
-                            ' · respuestas: ' + Number(provider.network?.responseCount || 0) +
-                            ' · HTTP 4xx/5xx: ' + Number(provider.network?.httpErrorCount || 0);
-                    }
-                    if (provider.phase === 'network_response_body') {
-                        return label + ' · leyendo respuesta HTTP' +
-                            ' · cuerpos completos: ' + Number(provider.network?.bodyCompletedCount || 0);
-                    }
-                    if (provider.phase === 'network_error') {
-                        return label + ' · error de conexión' +
-                            (details.errorType ? ' (' + details.errorType + ')' : '') +
-                            ' · fallos: ' + Number(provider.network?.failureCount || 0);
-                    }
-                    return label + ' · ' + ({
-                        extracting: 'extrayendo información',
-                        resolving_formats: 'resolviendo formatos',
-                        extractor: 'procesando evento del extractor'
-                    }[provider.phase] || 'actividad detectada') + ' · eventos reales: ' + Number(provider.eventCount || 0);
-                }
-                if (provider.state === 'waiting') {
-                    if (provider.phase === 'resource_queue') {
-                        const details = provider.lastEventDetails || {};
-                        return label + ' · preparando extracción';
-                    }
-                    if (provider.phase === 'network_request') {
-                        const details = provider.lastEventDetails || {};
-                        const pending = Number(provider.network?.pendingRequests || details.pendingRequests || 1);
-                        return label + ' · esperando respuesta HTTP' +
-                            (details.host ? ' de ' + details.host : '') +
-                            ' · peticiones pendientes: ' + pending;
-                    }
-                    return label + ' · esperando respuesta de red (' + ({
-                        page_request: 'página',
-                        player_api: 'API del reproductor',
-                        manifest: 'manifiesto'
-                    }[provider.phase] || 'solicitud') + ')';
-                }
-                if (provider.state === 'alive') return label + ' · proceso activo, sin evento nuevo';
-                if (provider.state === 'starting') return label + ' · iniciando proceso';
-                if (provider.state === 'processing') return label + ' sigue procesando';
-                if (provider.state === 'success') return label + ' encontró un resultado';
-                if (provider.state === 'failed') return label + ' no pudo obtenerlo';
-                if (provider.state === 'cancelled') return label + ' cancelado';
-                return label + ' iniciando';
-            });
-            const fresh = Number(status.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
-            element.textContent = labels.length
-                ? labels.join(' · ') + (fresh ? ' · Estado actualizado recientemente' : ' · Sin actualización reciente')
-                : 'Buscando enlaces de descarga…';
+            element.textContent = 'Preparando las opciones de descarga…';
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
             if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || '')) || formatsController.signal.aborted) return;
@@ -1002,7 +946,7 @@
                 note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
                 note.textContent = Number(data.remoteProbe?.probed || 0) > 0
                     ? 'Algunas resoluciones no pudieron verificarse todavía y se comprobarán al descargar.'
-                    : 'Los formatos que conservan la etiqueta original de GenDownload se comprobarán al descargar.';
+                    : 'Algunas resoluciones no pudieron verificarse todavía y se comprobarán al descargar.';
                 formatsList.appendChild(note);
             }
 
@@ -1113,7 +1057,7 @@
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
                 notice.innerText = waitingForFormats
-                    ? 'Preparando los proveedores de descarga…'
+                    ? 'Buscando enlaces de descarga…'
                     : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
