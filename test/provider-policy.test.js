@@ -908,3 +908,13 @@ test('YouTube filename uses the same normalized axis as its visible quality labe
     assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height, Number\(selected\.width \|\| 0\), Number\(finalProbe\.width \|\| 0\), platform\)/);
     assert.match(source, /contentDisposition\(info\.title, platform === 'youtube' \? qualityVerification\.qualityHeight : finalProbe\.height, finalExtension\)/);
 });
+
+
+test('YouTube format normalization and download endpoint allow portrait 8K only within the pixel budget', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /function getFormatHeight\(format, platform = ''\)[\s\S]*?platform === 'youtube' \? 7680 : 4320/);
+    assert.match(source, /function validHeight\(value, platform = ''\)[\s\S]*?platform === 'youtube' \? 7680 : 4320/);
+    assert.match(source, /width \* height <= 7680 \* 4320/);
+    assert.match(source, /getYoutubeFallbackCriteria\(selected\)/);
+    assert.match(source, /matchesYoutubeFallbackFormat\(selected, format\)/);
+});
