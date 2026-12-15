@@ -5,7 +5,7 @@ function positiveDimension(value, maximum) {
     return Number.isInteger(dimension) && dimension > 0 && dimension <= maximum ? dimension : 0;
 }
 
-function getVideoDimensions(format = {}) {
+function getQualityTier(value) {\n    const match = String(value || '').match(/\\b(\\d{3,4})p(?:\\d{1,3}(?:fps)?)?\\b/i);\n    return match ? Number(match[1]) : 0;\n}\n\nfunction getVideoDimensions(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
     const match = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680);
@@ -106,10 +106,10 @@ function getVideoResolutionLabel(format = {}, platform = '') {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore };
+    module.exports = { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore, getQualityTier };
 }
 if (typeof globalThis !== 'undefined') {
     globalThis.getVideoResolutionLabel = getVideoResolutionLabel;
     globalThis.getVideoResolutionAxis = getVideoResolutionAxis;
-    globalThis.getVideoResolutionScore = getVideoResolutionScore;
+    globalThis.getVideoResolutionScore = getVideoResolutionScore;\n    globalThis.getQualityTier = getQualityTier;
 }
