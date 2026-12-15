@@ -4142,7 +4142,7 @@ app.post('/api/download-best', async (req, res) => {
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
             const cachedExtraction = requestedCacheEntry || infoCacheEntryByData.get(info) || infoCache.get(url);
-            const providerFormat = cachedExtraction?.providerFormats?.find(item =>
+            let providerFormat = cachedExtraction?.providerFormats?.find(item =>
                 item.formatId === selected.formatId && Number(item.height) === selectedHeight
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
@@ -4159,13 +4159,69 @@ app.post('/api/download-best', async (req, res) => {
                 status: 'active', phase: 'descargando desde proveedor', percent: 65,
                 message: 'Recibiendo el archivo para comprobar su compatibilidad.'
             });
-            try {
-                const received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
-                    { platform, formatId: selected.formatId });
+            const receiveAndVerify = async currentProviderFormat => {
+                const received = await downloadGenDownloadVideo(currentProviderFormat.url, providerPath, downloadAbortController.signal,
+                    { platform, formatId: selected.formatId, firstByteTimeoutMs: 45000 });
                 const providerStat = await fs.promises.lstat(providerPath);
                 if (!providerStat.isFile() || providerStat.isSymbolicLink() || providerStat.size !== received.bytes || providerStat.size <= 0) {
                     throw new Error('El archivo recibido del proveedor no superó la verificación de almacenamiento.');
                 }
+                return received;
+            };
+            let received = null;
+            let providerError = null;
+            try {
+                received = await receiveAndVerify(providerFormat);
+            } catch (error) {
+                providerError = error;
+            }
+
+            // GenDownload stream URLs are signed and may become stale or get
+            // held by an aborted background probe. On a confirmed transport
+            // timeout, refresh the exact selected format once before yt-dlp.
+            const refreshableStreamFailure = providerError &&
+                (/^GENDOWNLOAD_(?:HEADERS|FIRST_BYTE|SOCKET_IDLE|BODY_IDLE)_TIMEOUT$/.test(String(providerError.code || '')) ||
+                    /^GENDOWNLOAD_HTTP_5\d\d$/.test(String(providerError.code || '')));
+            if (!received && platform === 'youtube' && refreshableStreamFailure &&
+                !downloadAbortController.signal.aborted && !clientDisconnected) {
+                try {
+                    console.warn('[youtube GenDownload signed URL refresh]', JSON.stringify({
+                        formatId: selected.formatId, reason: providerError.code,
+                        phase: providerError.phase || null
+                    }));
+                    const refreshed = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
+                        timeoutMs: 60000, deferCache: true, diagnosticId: tokenEntry.diagnosticId || info.diagnosticId
+                    });
+                    const refreshedEntry = refreshed?.cacheEntry;
+                    const refreshedFormat = refreshedEntry?.providerFormats?.find(item =>
+                        item.formatId === selected.formatId && item.label === providerFormat.label &&
+                        item.ext === providerFormat.ext && isAllowedGenDownloadStreamUrl(item.url)
+                    );
+                    if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
+                    providerFormat = refreshedFormat;
+                    cacheInfoEntry(url, refreshedEntry);
+                    if (tokenEntry && typeof tokenEntry === 'object') tokenEntry.cacheEntry = refreshedEntry;
+                    received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
+                        { platform, formatId: selected.formatId, firstByteTimeoutMs: 60000 });
+                    const refreshedStat = await fs.promises.lstat(providerPath);
+                    if (!refreshedStat.isFile() || refreshedStat.isSymbolicLink() ||
+                        refreshedStat.size !== received.bytes || refreshedStat.size <= 0) {
+                        throw new Error('El archivo renovado de GenDownload no superó la verificación de almacenamiento.');
+                    }
+                    console.info('[youtube GenDownload signed URL refresh success]', JSON.stringify({
+                        formatId: selected.formatId, sourceHost: received.sourceHost,
+                        bytes: received.bytes, transferTimings: received.transferTimings
+                    }));
+                } catch (refreshError) {
+                    providerError = refreshError;
+                    console.warn('[youtube GenDownload signed URL refresh failed]', JSON.stringify({
+                        formatId: selected.formatId, code: refreshError?.code || refreshError?.name || 'refresh_failed',
+                        phase: refreshError?.phase || null, message: String(refreshError?.message || refreshError).slice(0, 220)
+                    }));
+                }
+            }
+
+            if (received) {
                 providerDownloadResult = { outputDir:providerDir, route:'gendownload-secure-server-download',
                     selector:String(selected.formatId), elapsedMs:Date.now()-requestStartedAt };
                 console.info('[provider video received]', JSON.stringify({
@@ -4174,7 +4230,7 @@ app.post('/api/download-best', async (req, res) => {
                     providerFilename:received.providerFilename, etag:received.etag, lastModified:received.lastModified,
                     transferTimings: received.transferTimings
                 }));
-            } catch (providerError) {
+            } else {
                 if (platform !== 'youtube' || !canUseFallback(platform,'yt-dlp') ||
                     downloadAbortController.signal.aborted || clientDisconnected) throw providerError;
                 console.warn('[youtube GenDownload stream fallback]', JSON.stringify({
