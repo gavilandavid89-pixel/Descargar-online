@@ -27,11 +27,14 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
 
     if (!isYoutube) {
         // Legacy parsing for other GenDownload fallbacks remains unchanged.
+        const legacyDimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+        const legacyWidth = legacyDimensions ? positiveDimension(legacyDimensions[1], 7680) : 0;
+        const legacyHeight = legacyDimensions ? positiveDimension(legacyDimensions[2], 4320) : 0;
         const tier = /(\d{3,4})\s*p\b/i.exec(label);
         const heightFromLabel = /\b4k\b/i.test(label) ? 2160 : (/\b2k\b/i.test(label) ? 1440 : (tier ? Number(tier[1]) : 0));
         return {
-            width: explicitWidth || parsedWidth,
-            height: explicitHeight || parsedHeight || heightFromLabel
+            width: explicitWidth || legacyWidth,
+            height: explicitHeight || legacyHeight || heightFromLabel
         };
     }
 
