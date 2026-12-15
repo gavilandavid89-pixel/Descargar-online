@@ -826,18 +826,16 @@
         function sortVideoFormatsByQuality(formats) {
             const ordered = Array.isArray(formats) ? formats.slice() : [];
             const resolutionScore = format => {
-                const width = Number(format.width) || 0;
-                const height = Number(format.height) || 0;
-                // Ordenar por la misma categoría visible: lado corto, sin favorecer
-                // formatos verticales/horizontales por su área total.
-                if (width > 0 && height > 0) return Math.min(width, height) ** 2;
+                const height = Number(format.height || format.providerReportedHeight || 0);
+                const width = Number(format.width || format.providerReportedWidth || 0);
+                // La altura (H) es siempre la referencia principal; W solo es respaldo.
+                if (height > 0) return height ** 2;
+                if (width > 0) return width ** 2;
                 const raw = String(format.quality || format.resolution || format.formatNote || '');
-                const dimensions = raw.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-                if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) ** 2;
-                // GenDownload puede entregar primero etiquetas provisionales como "1080p".
+                const dimensions = raw.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+                if (dimensions) return Number(dimensions[2]) ** 2;
                 const tier = raw.match(/\b(\d{3,4})p\b/i);
-                if (tier) return Number(tier[1]) ** 2;
-                return Math.max(width, height);
+                return tier ? Number(tier[1]) ** 2 : 0;
             };
             const videoRate = format => {
                 const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
@@ -972,29 +970,17 @@
                 // Incluso si el análisis técnico sigue pendiente, normalizamos la etiqueta
                 // del proveedor (p. ej. "1920×1080" -> "1080p") sin añadir códec, FPS,
                 // bitrate, tamaño, contenedor ni estado de audio.
-                const resolutionLabel = globalThis.getVideoResolutionLabel(
-                    f.qualityUnverified === true
-                        ? { quality: f.quality || f.resolution || f.formatNote || '' }
-                        : f
-                );
+                const resolutionLabel = globalThis.getVideoResolutionLabel(f);
                 label.innerText = resolutionLabel || 'Calidad disponible';
 
-                // GenDownload a veces informa solo uno de los lados (normalmente
-                // el mayor). Conservamos la etiqueta normalizada y mostramos ese
-                // dato adicional aparte, claramente diferenciado con borde dorado.
-                const reportedWidth = Number(f.providerReportedWidth) || 0;
-                const reportedHeight = Number(f.providerReportedHeight) || 0;
-                const hasOnlyOneReportedDimension =
-                    (reportedWidth > 0) !== (reportedHeight > 0);
-                const reportedDimension = hasOnlyOneReportedDimension
-                    ? Math.max(reportedWidth, reportedHeight)
-                    : 0;
-                let reportedDimensionLabel = null;
-                if (reportedDimension > 0) {
-                    reportedDimensionLabel = document.createElement('span');
-                    reportedDimensionLabel.className = 'quality-row-reported-dimension ml-2 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
-                    reportedDimensionLabel.textContent = reportedDimension + 'p';
-                    reportedDimensionLabel.title = 'Dimensión adicional informada por la fuente';
+                // H es la referencia. Si falta y solo existe W, se marca W en dorado.
+                const resolutionAxis = globalThis.getVideoResolutionAxis(f);
+                let fallbackAxisLabel = null;
+                if (resolutionAxis === 'W') {
+                    fallbackAxisLabel = document.createElement('span');
+                    fallbackAxisLabel.className = 'quality-row-reported-dimension ml-1 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
+                    fallbackAxisLabel.textContent = 'W';
+                    fallbackAxisLabel.title = 'Calidad basada en anchura: no se informó la altura (H)';
                 }
 
                 const actionBtn = document.createElement('button');
@@ -1011,7 +997,7 @@
                 const labelGroup = document.createElement('span');
                 labelGroup.className = 'quality-row-label-group inline-flex min-w-0 items-center';
                 labelGroup.appendChild(label);
-                if (reportedDimensionLabel) labelGroup.appendChild(reportedDimensionLabel);
+                if (fallbackAxisLabel) labelGroup.appendChild(fallbackAxisLabel);
                 btn.appendChild(labelGroup);
                 btn.appendChild(actionBtn);
                 if (data.metadataVerificationPending) {
