@@ -151,6 +151,23 @@ jobs:
           cat /tmp/downloader-server.log
           echo "Downloader server did not become healthy"
           exit 1
+      - name: Capture raw metadata from yt-dlp and GenDownload for four FB/IG samples
+        env:
+          YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
+          RAW_DIAG_INSTAGRAM_1: https://www.instagram.com/share/FWd14IeJD
+          RAW_DIAG_INSTAGRAM_2: https://www.instagram.com/share/_zhzak8-1
+          RAW_DIAG_FACEBOOK_1: https://www.facebook.com/share/v/19dpqyQkq9/
+          RAW_DIAG_FACEBOOK_2: https://www.facebook.com/share/r/1FcL3JMDs4/
+        run: node test/provider-raw-snapshot.js
+      - name: Upload raw provider metadata snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fb-ig-raw-provider-snapshots
+          path: /tmp/provider-raw-snapshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
