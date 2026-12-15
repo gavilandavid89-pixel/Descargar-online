@@ -87,7 +87,7 @@
         }
 
 
-        @keyframes qualitySlashSweep { 0% { transform:translate(-120%, -50%); } 100% { transform:translate(calc(100vw + 120%), -50%); } }
+        @keyframes qualitySlashSweep { 0% { left:-8%; transform:translate(-100%, -50%); } 100% { left:108%; transform:translate(0, -50%); } }
         @keyframes qualitySlashSecond { 0%, 28%, 78%, 100% { opacity:0; } 40%, 66% { opacity:1; } }
         .quality-loading-track { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; border-radius:inherit; }
         .quality-loading-slash { position:absolute; left:0; top:50%; color:rgba(232,205,131,.30); font-size:clamp(28px, 5vw, 38px); line-height:1; font-weight:900; white-space:nowrap; text-shadow:0 0 8px rgba(214,182,106,.12); animation:qualitySlashSweep 2.1s linear infinite; }
