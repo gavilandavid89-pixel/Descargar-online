@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
+const { probeGenDownloadFormats, validDimensions, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
 test('the default preselection analysis budget allows slow GenDownload CDN responses', () => {
     const fs = require('node:fs');
