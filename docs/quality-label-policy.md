@@ -22,7 +22,7 @@ La implementación identifica la orientación cuando conoce ambas dimensiones. P
 
 ## YouTube: dimensión alternativa cuando falta un eje
 
-Si solo se conoce una dimensión, no se puede deducir la orientación de forma fiable a partir de ese único número. Por eso la implementación utiliza el valor realmente disponible y lo identifica explícitamente con una insignia de contorno dorado:
+Si solo se conoce una dimensión, no se puede deducir la orientación de forma fiable a partir de ese único número. Por eso la interfaz utiliza el valor disponible y lo identifica explícitamente con una insignia de contorno dorado. Antes de entregar el archivo, FFprobe debe confirmar que ese eje corresponde a la orientación real (W para vertical; H para horizontal/cuadrado); si no coincide, la descarga se rechaza para no entregar una calidad normalizada inferior:
 
 | Datos disponibles | Etiqueta | Insignia |
 | --- | ---: | --- |
