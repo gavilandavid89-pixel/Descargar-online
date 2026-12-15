@@ -4191,7 +4191,7 @@ app.post('/api/download-best', async (req, res) => {
                         phase: providerError.phase || null
                     }));
                     const refreshed = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                        timeoutMs: 60000, deferCache: true, diagnosticId: tokenEntry.diagnosticId || info.diagnosticId
+                        timeoutMs: 60000, deferCache: true, diagnosticId: tokenEntry?.diagnosticId || info.diagnosticId
                     });
                     const refreshedEntry = refreshed?.cacheEntry;
                     const refreshedFormat = refreshedEntry?.providerFormats?.find(item =>
