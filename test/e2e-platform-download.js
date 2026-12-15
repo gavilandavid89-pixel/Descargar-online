@@ -260,7 +260,7 @@ async function testPlatform(platform,rawUrl,hosts){
     widthMatches=actualWidth===reportedWidth;heightMatches=actualHeight===reportedHeight;
     verificationMode='provider-reported-dimensions';
    }else if(reportedWidth>0){
-    widthMatches=actualWidth===reportedWidth&&actualWidth<=actualHeight;verificationMode='provider-reported-width';
+    widthMatches=actualWidth===reportedWidth&&actualWidth<actualHeight;verificationMode='provider-reported-width';
     heightMatches=widthMatches;
    }else if(reportedHeight>0){
     heightMatches=actualHeight===reportedHeight&&actualHeight<=actualWidth;verificationMode='provider-reported-height';
