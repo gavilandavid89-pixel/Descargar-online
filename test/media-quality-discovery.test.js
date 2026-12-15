@@ -47,3 +47,13 @@ test('verifies both provider dimensions exactly and rejects a mismatched format'
         error => error.code === 'PROVIDER_QUALITY_MISMATCH'
     );
 });
+
+
+test('FPS suffixes are normalized for YouTube tiers only', () => {
+    assert.equal(assertDetectedVideoDimensions(1920, 1080, {
+        quality: '1080p60', platform: 'youtube'
+    }).verificationMode, 'provider-quality-tier');
+    assert.equal(assertDetectedVideoDimensions(1920, 1080, {
+        quality: '1080p60', platform: 'tiktok'
+    }).verificationMode, 'detected-after-download');
+});
