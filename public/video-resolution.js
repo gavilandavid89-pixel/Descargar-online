@@ -29,8 +29,8 @@ function getVideoDimensions(format = {}) {
 function getYoutubeResolutionAxis(format = {}) {
     const { width, height } = getVideoDimensions(format);
     if (width > 0 && height > 0) {
-        if (width < height) return 'W'; // Vertical: W es el eje de calidad.
-        return 'H'; // Horizontal y cuadrado: H (en cuadrado W y H coinciden).
+        if (width < height) return 'W';
+        return 'H';
     }
     if (width > 0) return 'W';
     if (height > 0) return 'H';
@@ -68,26 +68,26 @@ function getVideoResolutionScore(format = {}, platform = '') {
     // No-YouTube: conserva el orden anterior por área de píxeles.
     if (width > 0 && height > 0) return width * height;
     const dimensions = quality.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-    const tier = getQualityTier(quality);
+    const tier = quality.match(/\b(\d{3,4})p\b/i);
     if (dimensions) return Number(dimensions[1]) * Number(dimensions[2]);
-    if (tier) return tier ** 2;
+    if (tier) return Number(tier[1]) ** 2;
     return Math.max(width, height);
 }
 
 function getVideoResolutionLabel(format = {}, platform = '') {
     const { width, height, quality } = getVideoDimensions(format);
-    const tier = getQualityTier(quality);
-
     if (String(platform).toLowerCase() === 'youtube') {
         const axis = getYoutubeResolutionAxis(format);
         if (axis === 'W' && width > 0) return width + 'p';
         if (axis === 'H' && height > 0) return height + 'p';
+        const tier = getQualityTier(quality);
         return tier ? tier + 'p' : quality;
     }
 
-    // Otras plataformas conservan su etiqueta previa por lado corto.
+    // Otras plataformas conservan su etiqueta previa y su normalización anterior.
     if (width > 0 && height > 0) return Math.min(width, height) + 'p';
-    if (tier) return tier + 'p';
+    const tier = quality.match(/\b\d{3,4}p\b/i);
+    if (tier) return tier[0];
     const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) + 'p';
     if (quality) return quality;
