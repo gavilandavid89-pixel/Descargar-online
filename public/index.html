@@ -986,7 +986,9 @@
                 const ext = String(f.ext || '').trim();
                 const extLabel = ext && ext.toLowerCase() !== 'unknown' ? ext.toUpperCase() : '';
                 const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
-                if (codecName && codecName !== 'UNKNOWN') details.push(codecName);
+                const audioCodecName = String(f.acodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+                if (codecName && codecName !== 'UNKNOWN' && codecName !== 'NONE') details.push(codecName);
+                if (audioCodecName && audioCodecName !== 'UNKNOWN' && audioCodecName !== 'NONE') details.push(audioCodecName);
                 if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
                 const bitrateKbps = Number(f.bitrateKbps || (Number(f.rateBps) > 0 ? Number(f.rateBps) / 1000 : 0));
                 const rateLabel = bitrateKbps > 0
