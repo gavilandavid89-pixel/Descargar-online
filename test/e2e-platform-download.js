@@ -265,9 +265,13 @@ async function testPlatform(platform,rawUrl,hosts){
    }else if(tierMatch){
     heightMatches=qualityHeight===Number(tierMatch[1]);verificationMode='provider-quality-tier';
    }else heightMatches=qualityHeight>0;
-  }else{
+  }else if(platform==='youtube'){
    widthMatches=reportedWidth===0||actualWidth===reportedWidth;
    heightMatches=actualHeight===selectedHeight;
+  }else{
+   const widthKnown=Number(selected.width)>0;
+   widthMatches=!widthKnown||actualWidth===Number(selected.width);
+   heightMatches=widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight;
   }
   const headerMatches=actualHeightHeader===actualHeight;
   p.download.qualityMatch={
