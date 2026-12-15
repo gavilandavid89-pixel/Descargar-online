@@ -40,7 +40,9 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
 
     // For YouTube, a "1080p" tier is not a physical H dimension.
     const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
-        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight);
+        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight) &&
+        (!explicitWidth || !explicitHeight || explicitWidth * explicitHeight <= 7680 * 4320) &&
+        (!parsedWidth || !parsedHeight || parsedWidth * parsedHeight <= 7680 * 4320);
     return {
         width: explicitWidth || (dimensionsAgree ? parsedWidth : 0),
         height: explicitHeight || (dimensionsAgree ? parsedHeight : 0)
