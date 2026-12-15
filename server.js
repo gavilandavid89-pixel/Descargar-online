@@ -4406,12 +4406,12 @@ app.post('/api/download-best', async (req, res) => {
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
         const qualityVerification = selected.qualityUnverified === true
-            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width, {
+            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width, platform === 'youtube' ? {
                 width: selected.providerReportedWidth,
                 height: selected.providerReportedHeight,
                 quality: selected.quality,
                 platform
-            })
+            } : undefined)
             : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
