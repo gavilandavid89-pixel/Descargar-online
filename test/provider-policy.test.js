@@ -881,7 +881,8 @@ test('GenDownload keeps provider metadata visible beside the normalized resoluti
     const genEnd = server.indexOf('async function getCobaltDirectInfo(', genStart);
     const genBlock = server.slice(genStart, genEnd);
     assert.match(genBlock, /const vcodec = String\(format\?\.vcodec \|\| format\?\.videoCodec/);
-    assert.match(genBlock, /const acodec = platform === 'youtube' \? String\(format\?\.acodec \|\| format\?\.audioCodec/);\n    assert.match(genBlock, /const providerResolution = platform === 'youtube'/);
+    assert.match(genBlock, /const acodec = platform === 'youtube' \? String\(format\?\.acodec \|\| format\?\.audioCodec/);
+    assert.match(genBlock, /const providerResolution = platform === 'youtube'/);
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     const renderer = ui.slice(start, end);
