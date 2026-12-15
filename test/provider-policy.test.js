@@ -933,3 +933,13 @@ test('YouTube yt-dlp fallback matches orientation-aware dimensions or tier and p
     assert.match(policy, /selected\?\.hasAudio === false/);
     assert.match(policy, /videoBitrateKbps/);
 });
+
+
+test('YouTube retains tier-only GenDownload formats when the provider omits type', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = server.indexOf('async function getGenDownloadInfo(');
+    const end = server.indexOf('async function getCobaltDirectInfo(', start);
+    const genBlock = server.slice(start, end);
+    assert.match(genBlock, /type === 'video' \|\| \(platform === 'youtube' && !type && hasYoutubeFormatEvidence\(format, \{ width, height \}\)\)/);
+    assert.match(genBlock, /getGenDownloadReportedDimensions\(format, platform\)/);
+});
