@@ -31,13 +31,13 @@ function getVideoDimensions(format = {}, platform = '') {
     const explicitHeight = positiveDimension(format.height, 7680) || positiveDimension(format.providerReportedHeight, 7680);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
     const parsedHeight = match ? positiveDimension(match[2], 7680) : 0;
+    const explicitPairValid = !(explicitWidth > 0 && explicitHeight > 0) || explicitWidth * explicitHeight <= 7680 * 4320;
+    const parsedPairValid = !(parsedWidth > 0 && parsedHeight > 0) || parsedWidth * parsedHeight <= 7680 * 4320;
     const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
-        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight) &&
-        (!explicitWidth || !explicitHeight || explicitWidth * explicitHeight <= 7680 * 4320) &&
-        (!parsedWidth || !parsedHeight || parsedWidth * parsedHeight <= 7680 * 4320);
+        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight) && parsedPairValid;
     return {
-        width: explicitWidth || (dimensionsAgree ? parsedWidth : 0),
-        height: explicitHeight || (dimensionsAgree ? parsedHeight : 0),
+        width: explicitPairValid ? (explicitWidth || (dimensionsAgree ? parsedWidth : 0)) : 0,
+        height: explicitPairValid ? (explicitHeight || (dimensionsAgree ? parsedHeight : 0)) : 0,
         quality
     };
 }
