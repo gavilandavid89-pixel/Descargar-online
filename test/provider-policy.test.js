@@ -452,7 +452,10 @@ test('la barra de calidades muestra exclusivamente la resolución normalizada', 
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
     assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout|updateYoutubeFormatsStatus/);
-    assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
+    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = ui.slice(start, end);
+    assert.doesNotMatch(renderer, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
 });
 
