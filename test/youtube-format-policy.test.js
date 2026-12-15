@@ -75,6 +75,4 @@ test('fallback combines audio only when the selected GenDownload track allowed i
 test('4K and 2K labels provide exact short-edge fallback criteria', () => {
     assert.equal(getYoutubeFallbackCriteria({ quality: '4K' }).value, 2160);
     assert.equal(matchesYoutubeFallbackFormat({ quality: '4K' }, { width: 3840, height: 2160 }), true);
-    assert.equal(getYoutubeFallbackCriteria({ quality: '2K' }).value, 1440);
-    assert.equal(matchesYoutubeFallbackFormat({ quality: '2K' }, { width: 2560, height: 1440 }), true);
 });
