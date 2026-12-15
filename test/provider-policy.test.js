@@ -705,8 +705,13 @@ test('YouTube format analysis is independent of yt-dlp unless its sequential fal
     assert.ok(youtubeStart >= 0 && genDownloadAttempt > youtubeStart);
     assert.ok(sequentialYtDlpFallback > genDownloadAttempt);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
-    assert.match(server, /sourceLabel:\s*'GenDownload'/);
-    assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
+    assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);
+    assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
+    assert.doesNotMatch(ui, /GenDownload ya están disponibles|etiqueta original de GenDownload|name === 'gendownload' \? 'GenDownload'/);
+    assert.match(ui, /quality-loading-track/);
+    assert.match(ui, /qualitySlashSweep/);
+    assert.match(ui, /qualitySlashSecond/);
+    assert.match(ui, /for \(const \[key, value\] of Object\.entries\(data\)\)/);
 });
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
@@ -803,9 +808,11 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
-    assert.ok(ui.includes('fa-circle-notch fa-spin shrink-0 text-base text-amber-200'));
+    assert.ok(ui.includes('quality-loading-track'));
+    assert.doesNotMatch(ui, /dataset\.remoteProbeNote/);
     assert.ok(ui.includes('metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true'));
     assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
-    assert.ok(ui.includes('Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.'));
+    assert.ok(ui.includes('qualitySlashSweep'));
+    assert.ok(ui.includes('qualitySlashSecond'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });

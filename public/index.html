@@ -87,6 +87,13 @@
         }
 
 
+        @keyframes qualitySlashSweep { 0% { transform:translateX(-130%); } 82%, 100% { transform:translateX(calc(100% + 14px)); } }
+        @keyframes qualitySlashSecond { 0%, 34%, 82%, 100% { opacity:0; } 48%, 68% { opacity:1; } }
+        .quality-loading-track { position:absolute; left:10px; right:10px; bottom:3px; height:13px; overflow:hidden; pointer-events:none; z-index:1; }
+        .quality-loading-slash { position:absolute; left:0; top:-2px; color:#e8cd83; font-size:12px; line-height:13px; font-weight:800; text-shadow:0 0 5px #d6b66a70; animation:qualitySlashSweep 1.45s linear infinite; }
+        .quality-loading-slash::after { content:"/"; display:inline-block; margin-left:2px; opacity:0; animation:qualitySlashSecond 1.45s linear infinite; }
+        @media (prefers-reduced-motion: reduce) { .quality-loading-slash, .quality-loading-slash::after { animation:none; } .quality-loading-slash { left:50%; transform:translateX(-50%); } .quality-loading-slash::after { opacity:1; } }
+
         /* Ajustes de la portada MediaGrab Pro */
         body > main .metallic-title { text-shadow:none !important; }
         body > main > div:not(#resultContainer) { box-shadow:none !important; }
@@ -533,79 +540,23 @@
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
-            if (!status || status.status === 'starting') {
-                element.textContent = 'Preparando los proveedores de descarga…';
+            if (!status || status.status === 'starting' || status.status === 'running') {
+                element.textContent = 'Buscando enlaces de descarga…';
                 return;
             }
             if (status.status === 'completed') {
-                element.textContent = 'Enlace encontrado. Preparando las calidades…';
+                element.textContent = 'Enlaces encontrados. Preparando las calidades…';
                 return;
             }
             if (status.status === 'timeout') {
-                element.textContent = 'Los proveedores agotaron su tiempo de búsqueda. Puedes volver a intentarlo.';
+                element.textContent = 'La búsqueda tardó demasiado. Puedes volver a intentarlo.';
                 return;
             }
             if (status.status === 'failed') {
-                element.textContent = 'Los proveedores no pudieron obtener un enlace. Puedes volver a intentarlo.';
+                element.textContent = 'No se pudieron obtener los enlaces. Puedes volver a intentarlo.';
                 return;
             }
-            const providers = status.providers || {};
-            const labels = Object.entries(providers).map(([name, provider]) => {
-                const label = name === 'gendownload' ? 'GenDownload' : 'yt-dlp';
-                if (name === 'yt-dlp' && provider.state === 'working') {
-                    const details = provider.lastEventDetails || {};
-                    if (provider.phase === 'network_response') {
-                        const status = Number(details.status || 0);
-                        return label + ' · respuesta HTTP ' + (status || 'recibida') +
-                            (details.host ? ' de ' + details.host : '') +
-                            ' · respuestas: ' + Number(provider.network?.responseCount || 0) +
-                            ' · HTTP 4xx/5xx: ' + Number(provider.network?.httpErrorCount || 0);
-                    }
-                    if (provider.phase === 'network_response_body') {
-                        return label + ' · leyendo respuesta HTTP' +
-                            ' · cuerpos completos: ' + Number(provider.network?.bodyCompletedCount || 0);
-                    }
-                    if (provider.phase === 'network_error') {
-                        return label + ' · error de conexión' +
-                            (details.errorType ? ' (' + details.errorType + ')' : '') +
-                            ' · fallos: ' + Number(provider.network?.failureCount || 0);
-                    }
-                    return label + ' · ' + ({
-                        extracting: 'extrayendo información',
-                        resolving_formats: 'resolviendo formatos',
-                        extractor: 'procesando evento del extractor'
-                    }[provider.phase] || 'actividad detectada') + ' · eventos reales: ' + Number(provider.eventCount || 0);
-                }
-                if (name === 'yt-dlp' && provider.state === 'waiting') {
-                    if (provider.phase === 'resource_queue') {
-                        const details = provider.lastEventDetails || {};
-                        return label + ' · preparando extracción';
-                    }
-                    if (provider.phase === 'network_request') {
-                        const details = provider.lastEventDetails || {};
-                        const pending = Number(provider.network?.pendingRequests || details.pendingRequests || 1);
-                        return label + ' · esperando respuesta HTTP' +
-                            (details.host ? ' de ' + details.host : '') +
-                            ' · peticiones pendientes: ' + pending;
-                    }
-                    return label + ' · esperando respuesta de red (' + ({
-                        page_request: 'página',
-                        player_api: 'API del reproductor',
-                        manifest: 'manifiesto'
-                    }[provider.phase] || 'solicitud') + ')';
-                }
-                if (name === 'yt-dlp' && provider.state === 'alive') return label + ' · proceso activo, sin evento nuevo';
-                if (name === 'yt-dlp' && provider.state === 'starting') return label + ' · iniciando proceso';
-                if (provider.state === 'processing') return label + ' sigue procesando';
-                if (provider.state === 'success') return label + ' encontró un resultado';
-                if (provider.state === 'failed') return label + ' no pudo obtenerlo';
-                if (provider.state === 'cancelled') return label + ' cancelado';
-                return label + ' iniciando';
-            });
-            const fresh = Number(status.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
-            element.textContent = labels.length
-                ? labels.join(' · ') + (fresh ? ' · Estado actualizado recientemente' : ' · Sin actualización reciente')
-                : 'Buscando enlaces de descarga…';
+            element.textContent = 'Preparando las opciones de descarga…';
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
             if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || '')) || formatsController.signal.aborted) return;
@@ -728,32 +679,19 @@
                             });
                             return;
                         }
-                        mostrarResultados({
-                            ...formatsData,
-                            ...data,
+                        const mergedData = { ...formatsData, ...data };
+                        // Evita que campos vacíos de la ficha inicial borren metadatos útiles.
+                        for (const [key, value] of Object.entries(data)) {
+                            if (value === undefined || value === null || value === '') mergedData[key] = formatsData[key];
+                        }
+                        Object.assign(mergedData, {
                             metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
-                            title: data.title || formatsData.title,
-                            thumbnail: data.thumbnail || formatsData.thumbnail,
-                            duration: data.duration || formatsData.duration,
-                            views: data.views || formatsData.views,
-                            likes: data.likes || formatsData.likes,
-                            uploader: data.uploader || formatsData.uploader,
                             formats: formatsData.formats,
                             infoOnly: false,
                             notice: undefined
                         });
+                        mostrarResultados(mergedData);
                         if (formatsData.analysisId) {
-                            const mergedData = {
-                                ...formatsData, ...data,
-                                metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
-                                title: data.title || formatsData.title,
-                                thumbnail: data.thumbnail || formatsData.thumbnail,
-                                duration: data.duration || formatsData.duration,
-                                views: data.views || formatsData.views,
-                                likes: data.likes || formatsData.likes,
-                                uploader: data.uploader || formatsData.uploader,
-                                formats: formatsData.formats, infoOnly: false, notice: undefined
-                            };
                             startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
                         }
                     }).catch(() => {
@@ -987,31 +925,6 @@
 
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
-            if (data.metadataVerificationPending) {
-                const note = document.createElement('div');
-                note.dataset.remoteProbeNote = 'true';
-                note.className = 'flex items-center gap-3 text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
-                note.setAttribute('role', 'status');
-                note.setAttribute('aria-live', 'polite');
-                const spinner = document.createElement('i');
-                spinner.className = 'fa-solid fa-circle-notch fa-spin shrink-0 text-base text-amber-200';
-                spinner.setAttribute('aria-hidden', 'true');
-                const message = document.createElement('span');
-                message.textContent = data.infoOnly
-                    ? 'Estamos preparando los formatos de descarga…'
-                    : 'Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.';
-                note.append(spinner, message);
-                formatsList.appendChild(note);
-            } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
-                const note = document.createElement('p');
-                note.dataset.remoteProbeNote = 'true';
-                note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
-                note.textContent = Number(data.remoteProbe?.probed || 0) > 0
-                    ? 'Los formatos que conservan la etiqueta original de GenDownload se comprobarán al descargar.'
-                    : 'Los formatos que conservan la etiqueta original de GenDownload se comprobarán al descargar.';
-                formatsList.appendChild(note);
-            }
-
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
             const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
@@ -1045,7 +958,7 @@
             availableFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
-                btn.className = 'flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
+                btn.className = 'relative flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition' + (data.metadataVerificationPending ? ' pb-6' : '');
 
                 const label = document.createElement('span');
                 label.className = 'font-semibold text-slate-200';
@@ -1077,7 +990,6 @@
                 
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
-                if (f.sourceLabel) details.push(String(f.sourceLabel));
                 // Los IDs de formato son internos: se envían al endpoint de descarga,
                 // pero nunca se muestran como texto en la interfaz.
                 label.innerText = details.join(' · ') || 'Formato disponible';
@@ -1095,6 +1007,16 @@
 
                 btn.appendChild(label);
                 btn.appendChild(actionBtn);
+                if (data.metadataVerificationPending) {
+                    const loadingTrack = document.createElement('span');
+                    loadingTrack.className = 'quality-loading-track';
+                    loadingTrack.setAttribute('aria-hidden', 'true');
+                    const movingSlash = document.createElement('span');
+                    movingSlash.className = 'quality-loading-slash';
+                    movingSlash.textContent = '/';
+                    loadingTrack.appendChild(movingSlash);
+                    btn.appendChild(loadingTrack);
+                }
                 formatsList.appendChild(btn);
             });
 
@@ -1110,7 +1032,7 @@
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
                 notice.innerText = waitingForFormats
-                    ? 'Preparando los proveedores de descarga…'
+                    ? 'Buscando enlaces de descarga…'
                     : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
