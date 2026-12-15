@@ -254,7 +254,7 @@ test('FFmpeg y FFprobe tienen cancelación, terminación forzada y límites de s
 test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function normalizeFormats(');
-    const end = source.indexOf('\\nfunction isAllowedGenDownloadStreamUrl', start);
+    const end = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', start);
     const block = source.slice(start, end);
     assert.match(block, /\(height > 0 && width > 0\)/);
     assert.match(block, /_normalizedWidth: width/);
