@@ -35,7 +35,7 @@ Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reporta
 
 ## Otras plataformas
 
-Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. No reciben las insignias W/H nuevas.
+Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. Su ordenamiento y la interpretación previa de GenDownload no cambian. No reciben las insignias W/H ni los metadatos originales adicionales de YouTube.
 
 La etiqueta normalizada se añade a la información técnica y a la etiqueta original, que no se eliminan. El orden de las opciones de otras plataformas conserva el criterio previo por área de píxeles y sus desempates actuales. YouTube ordena por el mismo eje que utiliza en su etiqueta. No se aplica una política de YouTube a otros proveedores.
 
