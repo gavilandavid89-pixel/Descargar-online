@@ -29,7 +29,7 @@ Si solo se conoce una dimensión, no se puede deducir la orientación de forma f
 | Solo W = 720 | **720p** | **W** |
 | Solo H = 720 | **720p** | **H** |
 
-La insignia comunica qué dimensión fue usada porque no se recibió la otra. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor (por ejemplo, 1080p); no se inventan píxeles.
+La insignia comunica qué dimensión fue usada porque no se recibió la otra. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor (por ejemplo, 1080p o 1080p60); no se inventan píxeles. Cuando la categoría normalizada difiere de la etiqueta original, esta última sigue apareciendo como dato secundario.
 
 Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reportadas por el proveedor. Las dimensiones extraídas de una cadena como `1920×1080` se interpretan en orden ancho × alto.
 
@@ -37,7 +37,7 @@ Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reporta
 
 Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. No reciben las insignias W/H nuevas.
 
-El orden de las opciones de otras plataformas conserva el criterio previo por área de píxeles y sus desempates actuales. YouTube ordena por el mismo eje que utiliza en su etiqueta. No se aplica una política de YouTube a otros proveedores.
+La etiqueta normalizada se añade a la información técnica y a la etiqueta original, que no se eliminan. El orden de las opciones de otras plataformas conserva el criterio previo por área de píxeles y sus desempates actuales. YouTube ordena por el mismo eje que utiliza en su etiqueta. No se aplica una política de YouTube a otros proveedores.
 
 ## Verificación y descarga
 
