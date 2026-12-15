@@ -22,7 +22,7 @@ La implementación identifica la orientación cuando conoce ambas dimensiones. P
 
 ## YouTube: dimensión alternativa cuando falta un eje
 
-Si solo se conoce una dimensión, no se puede deducir la orientación de forma fiable a partir de ese único número. Por eso la interfaz utiliza el valor disponible y lo identifica explícitamente con una insignia de contorno dorado. Antes de entregar el archivo, FFprobe debe confirmar que ese eje corresponde a la orientación real (W para vertical; H para horizontal/cuadrado); si no coincide, la descarga se rechaza para no entregar una calidad normalizada inferior:
+Si solo se conoce una dimensión, no se puede deducir la orientación de forma fiable a partir de ese único número. Por eso la interfaz utiliza el valor disponible y lo identifica explícitamente con una insignia de contorno dorado. Antes de entregar el archivo, FFprobe debe confirmar que ese eje corresponde a la orientación real (W únicamente para vertical; H para horizontal/cuadrado). Un W aislado no se acepta para un vídeo cuadrado porque no demuestra que W sea el eje prioritario. Si no coincide, la descarga se rechaza para no entregar una calidad normalizada inferior:
 
 | Datos disponibles | Etiqueta | Insignia |
 | --- | ---: | --- |
@@ -31,7 +31,7 @@ Si solo se conoce una dimensión, no se puede deducir la orientación de forma f
 | Solo W = 720 | **720p** | **W** |
 | Solo H = 720 | **720p** | **H** |
 
-La insignia comunica qué dimensión física fue usada porque no se recibió la otra. Una etiqueta como `1080p` o `1080p60`, por sí sola, es una categoría de calidad y no una altura física: se conserva como `1080p` normalizado, sin insignia W/H. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor; no se inventan píxeles. Cuando la categoría normalizada difiere de la etiqueta original, esta última sigue apareciendo como dato secundario.
+La insignia comunica qué dimensión física fue usada porque no se recibió la otra. Una etiqueta como `1080p` o `1080p60`, por sí sola, es una categoría de calidad y no una altura física: se conserva como `1080p` normalizado, sin insignia W/H. La categoría `4K` se verifica como 2160p contra el lado corto del archivo final; `2K` permanece literal hasta disponer de dimensiones verificadas. Si no hay dimensiones utilizables, se conserva la categoría explícita del proveedor; no se inventan píxeles. Cuando la categoría normalizada difiere de la etiqueta original, esta última sigue apareciendo como dato secundario.
 
 Cuando GenDownload entrega por separado `label`, `quality`, `resolution` o `format_note`, esos valores se conservan como detalles secundarios junto con los códecs, FPS, bitrate, tamaño y extensión informados. La etiqueta normalizada no los sobrescribe. Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reportadas por el proveedor. Las dimensiones extraídas de una cadena como `1920×1080` se interpretan en orden ancho × alto.
 
