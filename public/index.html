@@ -424,7 +424,7 @@
         const videoUrlInput = document.getElementById('videoUrl');
 
         function mensajeAmigable(error, fallback = 'No se pudo completar la solicitud. Inténtalo de nuevo.') {
-            const raw = String(error || '').replace(/\\s*\\(Diagnóstico:[^)]+\\)/gi, '').replace(/\\s*Código de diagnóstico:[^.]+\\.?/gi, '').trim();
+            const raw = String(error || '').replace(/\${token}*\\(Diagnóstico:[^)]+\\)/gi, '').replace(/\${token}*Código de diagnóstico:[^.]+\\.?/gi, '').trim();
             if (!raw || raw.length > 220 || /yt-dlp|ffmpeg|ffprobe|jsondecodeerror|failed to parse json|traceback|stderr|stdout|http error|diagnostic|extractor/i.test(raw)) return fallback;
             return raw;
         }
@@ -888,10 +888,10 @@
                 const height = Number(format.height) || 0;
                 if (width > 0 && height > 0) return width * height;
                 const raw = String(format.quality || format.resolution || format.formatNote || '');
-                const dimensions = raw.match(/(\\d{3,4})\\s*[x×]\\s*(\\d{3,4})/i);
+                const dimensions = raw.match(/(\${token}{3,4})\${token}*[x×]\${token}*(\${token}{3,4})/i);
                 if (dimensions) return Number(dimensions[1]) * Number(dimensions[2]);
                 // GenDownload puede entregar primero etiquetas provisionales como "1920p".
-                const tier = raw.match(/\\b(\\d{3,4})p\\b/i);
+                const tier = raw.match(/\${token}(\${token}{3,4})p\${token}/i);
                 if (tier) return Number(tier[1]) ** 2;
                 return Math.max(width, height);
             };
