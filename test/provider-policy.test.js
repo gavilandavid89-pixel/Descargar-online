@@ -705,8 +705,13 @@ test('YouTube format analysis is independent of yt-dlp unless its sequential fal
     assert.ok(youtubeStart >= 0 && genDownloadAttempt > youtubeStart);
     assert.ok(sequentialYtDlpFallback > genDownloadAttempt);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
-    assert.match(server, /sourceLabel:\s*'GenDownload'/);
-    assert.match(ui, /if \(f\.sourceLabel\) details\.push/);
+    assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);
+    assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
+    assert.doesNotMatch(ui, /GenDownload ya están disponibles|etiqueta original de GenDownload|name === 'gendownload' \? 'GenDownload'/);
+    assert.match(ui, /quality-loading-track/);
+    assert.match(ui, /qualitySlashSweep/);
+    assert.match(ui, /qualitySlashSecond/);
+    assert.match(ui, /for \(const \[key, value\] of Object\.entries\(data\)\)/);
 });
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
