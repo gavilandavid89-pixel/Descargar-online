@@ -246,12 +246,17 @@ async function testPlatform(platform,rawUrl,hosts){
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const selectedHeight=Number(selected.height);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
-  const qualityHeight=Math.min(actualWidth,actualHeight);
+  let qualityHeight=Math.min(actualWidth,actualHeight);
   const unverified=selected.qualityUnverified===true||selectedHeight===0;
   const reportedWidth=Number(unverified?selected.providerReportedWidth||0:selected.width||0);
   const reportedHeight=Number(unverified?selected.providerReportedHeight||0:selectedHeight||0);
   const tierPattern=platform==='youtube'?/\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i:/\b(\d{3,4})p\b/i;
   const tierMatch=unverified?String(selected.quality||'').match(tierPattern):null;
+  if(platform==='youtube'){
+   if(unverified&&reportedWidth>0&&reportedHeight===0)qualityHeight=actualWidth;
+   else if(unverified&&reportedHeight>0&&reportedWidth===0)qualityHeight=actualHeight;
+   else if(!unverified&&Number(selected.width||0)===0)qualityHeight=actualHeight;
+  }
   let heightMatches=true,widthMatches=true,verificationMode='exact-selected-dimensions';
   if(unverified){
    verificationMode='dimensions-only';
@@ -274,12 +279,15 @@ async function testPlatform(platform,rawUrl,hosts){
    heightMatches=widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight;
   }
   const headerMatches=actualHeightHeader===actualHeight;
+  const filenameQuality=platform==='youtube'?qualityHeight:actualHeight;
+  const contentDisposition=String(response.headers.get('content-disposition')||'');
+  const filenameMatches=new RegExp('_'+filenameQuality+'p\\.','i').test(contentDisposition);
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
    providerReportedWidth:reportedWidth||null,providerReportedHeight:reportedHeight||null,
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
-   heightMatches,widthMatches,headerMatches,verificationMode,
+   heightMatches,widthMatches,headerMatches,filenameMatches,verificationMode,
    effectiveQualityHeight:qualityHeight,
    note:verificationMode==='dimensions-only'
     ?'El proveedor no declaró dimensiones ni categoría; FFprobe confirmó las dimensiones reales, pero no se atribuye una calidad esperada.'
@@ -287,6 +295,7 @@ async function testPlatform(platform,rawUrl,hosts){
   };
   if(!heightMatches||!widthMatches)
    throw new Error('La pista descargada no coincide con las dimensiones o calidad declaradas por el proveedor ('+reportedWidth+'×'+reportedHeight+' / '+String(selected.quality||'sin etiqueta')+'); FFprobe detectó '+actualWidth+'×'+actualHeight+'.');
+  if(!filenameMatches)throw new Error('El nombre de archivo no refleja la calidad normalizada esperada ('+filenameQuality+'p)');
   if(!headerMatches)
    throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
   if(!widthMatches)
