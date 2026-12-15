@@ -997,4 +997,8 @@ test('el endpoint público conserva providerIndex únicamente para TikTok', () =
     assert.match(source, /platform === 'tiktok'\)\),\s*audioFormats:/);
     assert.match(source, /if \(!includeProviderIndex\) delete publicFormat\.providerIndex/);
     assert.match(source, /data\.platform === 'tiktok'\)/);
+    assert.match(source, /diagnosticId: diagnosticId \|\| tokenCacheEntry\?\.diagnosticId \|\| null/);
+    assert.match(source, /diagnosticId: requestedTokenEntry\?\.diagnosticId \|\| requestedCacheEntry\?\.diagnosticId \|\| null/);
+    assert.match(source, /selectedProviderIndex: Number\.isInteger\(selected\.providerIndex\) \? selected\.providerIndex : null/);
+
 });
