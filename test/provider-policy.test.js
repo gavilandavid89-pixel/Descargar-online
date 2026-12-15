@@ -268,10 +268,13 @@ test('los metadatos de audio desconocidos no se presentan como ausencia de audio
     assert.match(source, /else if \(formatId\) \{[\s\S]*?selectors\.push\(formatId\);/);
 });
 
-test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
+test('la lista de calidades no mezcla la resolución con atributos técnicos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
-    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| \(Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000 : 0\)\)/);
+    const start = source.indexOf('availableFormats.forEach((f, index) => {');
+    const end = source.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = source.slice(start, end);
+    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
 });
 
 
@@ -330,20 +333,25 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
     assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
-test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
+test('el audio se conserva internamente, pero no ocupa la etiqueta de calidad', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
+    const start = source.indexOf('availableFormats.forEach((f, index) => {');
+    const end = source.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = source.slice(start, end);
+    assert.doesNotMatch(renderer, /hasAudio|Sin audio/);
     assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')");
     const alternatePlayer = serverSource.indexOf("youtube:player_client=ios,web_safari");
-    assert.ok(challenge >= 0 && alternatePlayer > challenge, 'GenDownload debe probarse antes del segundo intento de yt-dlp cuando YouTube bloquea la extracción');
+    assert.ok(challenge >= 0 && alternatePlayer > challenge);
 });
 
-test('la interfaz no marca como sin audio los formatos cuyo estado es desconocido', () => {
+test('el estado de audio desconocido tampoco añade texto a la barra de calidad', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(source, /f\.hasAudio === false/);
-    assert.doesNotMatch(source, /!f\.hasAudio|!Boolean\(f\.hasAudio\)/);
+    const start = source.indexOf('availableFormats.forEach((f, index) => {');
+    const end = source.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = source.slice(start, end);
+    assert.doesNotMatch(renderer, /hasAudio|Sin audio/);
 });
 
 
@@ -367,13 +375,15 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 });
 
 
-test('etiqueta como sin audio los formatos sin pista integrada ni combinación disponible', () => {
+test('la disponibilidad de audio se mantiene internamente sin añadir etiquetas secundarias', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
     assert.match(server, /canCombineAudio: f\.canCombineAudio/);
-    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
-    assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
+    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
+    const end = ui.indexOf('formatsList.appendChild(btn);', start);
+    const renderer = ui.slice(start, end);
+    assert.doesNotMatch(renderer, /hasAudio|canCombineAudio|Sin audio/);
 });
 
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
@@ -436,7 +446,7 @@ test('la barra de calidades muestra exclusivamente la resolución normalizada', 
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /getVideoResolutionLabel\(/);
     assert.match(ui, /label\.innerText = resolutionLabel \|\| 'Calidad disponible'/);
-    assert.doesNotMatch(ui, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
+    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
