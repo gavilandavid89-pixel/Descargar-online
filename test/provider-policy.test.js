@@ -918,3 +918,18 @@ test('YouTube format normalization and download endpoint allow portrait 8K only 
     assert.match(source, /getYoutubeFallbackCriteria\(selected\)/);
     assert.match(source, /selectYoutubeFallbackFormat\(selected, normalizeFormats\(output, 'youtube'\)\)/);
 });
+
+
+test('YouTube yt-dlp fallback matches orientation-aware dimensions or tier and preserves audio state', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function downloadYoutubeGenDownloadFallback(');
+    const end = source.indexOf('// La entrega directa al navegador', start);
+    const fallback = source.slice(start, end);
+    assert.match(fallback, /getYoutubeFallbackCriteria\(selected\)/);
+    assert.match(fallback, /selectYoutubeFallbackFormat\(selected, normalizeFormats\(output, 'youtube'\)\)/);
+    assert.doesNotMatch(fallback, /getFormatHeight\(\{ label: selected\?\.quality/);
+    const policy = fs.readFileSync(path.join(__dirname, '..', 'youtube-format-policy.js'), 'utf8');
+    assert.match(policy, /selected\?\.hasAudio === true/);
+    assert.match(policy, /selected\?\.hasAudio === false/);
+    assert.match(policy, /videoBitrateKbps/);
+});
