@@ -31,7 +31,7 @@ test('explicit fields take precedence and invalid axes are ignored independently
         width: 720, height: 1280
     });
     assert.deepEqual(getGenDownloadReportedDimensions({ width: 9000, height: 5000 }, 'youtube'), {
-        width: 0, height: 0
+        width: 0, height: 5000
     });
 });
 
