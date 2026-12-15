@@ -87,8 +87,8 @@ function writeReport(){
    '- Evidencia del proveedor: '+(p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='unavailable'?'no disponibles (API pública oculta el proveedor)':'N/D'),
    '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
-   '- FFprobe remoto: '+(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado'),
-   '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteProbeFailures||[]),
+   '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
+   '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteAnalysis?.failures||p.remoteProbeFailures||[]),
    '- Análisis FFprobe en segundo plano (tope 120s): '+JSON.stringify(p.remoteAnalysis||{}),
    '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
@@ -137,6 +137,7 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
    budgetExceeded:latest?.status==='running',
    completed:Number(latest?.completed||0),total:Number(latest?.total||0),
    verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
+   probeElapsedMs:Number(latest?.elapsedMs||0),
    cancelReason:latest?.cancelReason||null,budgetReached:latest?.cancelReason==='budget_exceeded',
    elapsedMs:Date.now()-started,
    failures:events.filter(event=>event.marker.includes('[gendownload remote probe failed]')).map(event=>({
