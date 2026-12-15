@@ -811,6 +811,6 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(ui.includes('fa-circle-notch fa-spin shrink-0 text-base text-amber-200'));
     assert.ok(ui.includes('metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true'));
     assert.ok(ui.includes("fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel'"));
-    assert.ok(ui.includes('Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.'));
+    assert.ok(ui.includes('Estamos comprobando las resoluciones reales de las opciones disponibles…'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });
