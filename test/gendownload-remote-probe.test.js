@@ -92,7 +92,7 @@ test('GenDownload remote probing stops the batch immediately after missing HTTP 
             throw error;
         }
     });
-    assert.ok(calls <= 4, 'only the already-started bounded probes may reach the unresponsive host');
+    assert.ok(calls <= 5, 'only the bounded in-flight probes and at most one pre-threshold probe may reach the unresponsive host');
     assert.equal(result.length, 7);
     assert.ok(result.every(format => format.qualityUnverified === true));
     assert.ok(result.every(format => format.metadataVerified === false));
