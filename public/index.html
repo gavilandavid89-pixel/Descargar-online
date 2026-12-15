@@ -693,10 +693,13 @@
                     throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
-                mostrarResultados(data.infoOnly && data.platform === 'youtube'
-                    ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
-                    : data);
-                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data);
+                const initialResult = data.analysisId
+                    ? { ...data, metadataVerificationPending: true }
+                    : (data.infoOnly && data.platform === 'youtube'
+                        ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
+                        : data);
+                mostrarResultados(initialResult);
+                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -728,6 +731,7 @@
                         mostrarResultados({
                             ...formatsData,
                             ...data,
+                            metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
                             title: data.title || formatsData.title,
                             thumbnail: data.thumbnail || formatsData.thumbnail,
                             duration: data.duration || formatsData.duration,
@@ -741,6 +745,7 @@
                         if (formatsData.analysisId) {
                             const mergedData = {
                                 ...formatsData, ...data,
+                                metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
                                 title: data.title || formatsData.title,
                                 thumbnail: data.thumbnail || formatsData.thumbnail,
                                 duration: data.duration || formatsData.duration,
@@ -878,10 +883,17 @@
         }
         function sortVideoFormatsByQuality(formats) {
             const ordered = Array.isArray(formats) ? formats.slice() : [];
-            const pixelCount = format => {
+            const resolutionScore = format => {
                 const width = Number(format.width) || 0;
                 const height = Number(format.height) || 0;
-                return width > 0 ? width * height : height;
+                if (width > 0 && height > 0) return width * height;
+                const raw = String(format.quality || format.resolution || format.formatNote || '');
+                const dimensions = raw.match(/(\\d{3,4})\\s*[x×]\\s*(\\d{3,4})/i);
+                if (dimensions) return Number(dimensions[1]) * Number(dimensions[2]);
+                // GenDownload puede entregar primero etiquetas provisionales como "1920p".
+                const tier = raw.match(/\\b(\\d{3,4})p\\b/i);
+                if (tier) return Number(tier[1]) ** 2;
+                return Math.max(width, height);
             };
             const videoRate = format => {
                 const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
@@ -890,7 +902,7 @@
                 return publicBps > 0 ? publicBps / 1000 : 0;
             };
             return ordered.sort((a, b) =>
-                pixelCount(b) - pixelCount(a) ||
+                resolutionScore(b) - resolutionScore(a) ||
                 videoRate(b) - videoRate(a) ||
                 Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0) ||
                 Number(b.fps || 0) - Number(a.fps || 0) ||
@@ -981,8 +993,8 @@
                 note.className = 'flex items-center gap-3 text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
                 note.setAttribute('role', 'status');
                 note.setAttribute('aria-live', 'polite');
-                const spinner = document.createElement('span');
-                spinner.className = 'inline-block h-4 w-4 shrink-0 rounded-full border-2 border-slate-600 border-t-indigo-400 animate-spin';
+                const spinner = document.createElement('i');
+                spinner.className = 'fa-solid fa-circle-notch fa-spin shrink-0 text-base text-amber-200';
                 spinner.setAttribute('aria-hidden', 'true');
                 const message = document.createElement('span');
                 message.textContent = data.infoOnly
@@ -1024,7 +1036,9 @@
                 seenFormatVariants.add(key);
                 return true;
             });
-            if (data.platform === 'tiktok') {
+            // Todas las plataformas presentan primero la mejor resolución.
+            // También ordenamos etiquetas provisionales mientras FFprobe completa dimensiones.
+            if (!isImage) {
                 const ordered = sortVideoFormatsByQuality(availableFormats);
                 availableFormats.splice(0, availableFormats.length, ...ordered);
             }
