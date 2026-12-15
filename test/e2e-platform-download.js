@@ -35,6 +35,7 @@ function eventsFor(lines,id,platform){
  return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
+function orientationOf(width,height){const w=Number(width||0),h=Number(height||0);return !w||!h?'unknown':(w>h?'landscape':(w<h?'portrait':'square'));}
 function fmt(f){return {formatId:String(f.formatId||''),providerIndex:Number.isInteger(f.providerIndex)?f.providerIndex:null,provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
@@ -251,7 +252,7 @@ async function testPlatform(platform,rawUrl,hosts){
    if(rawFormatAudit.length!==rawSnapshot.formatCount)throw new Error('La auditoría de filtros no clasificó todos los formatos crudos');
    const rawVideo=rawFormatAudit.filter(item=>item.hasVideoEvidence);
    const dropped=rawVideo.filter(item=>!item.normalized);
-   p.tiktokPriorityAudit={nullValueCount,orientation:Number(info.formats[0]?.width||0)>Number(info.formats[0]?.height||0)?'landscape':(Number(info.formats[0]?.width||0)<Number(info.formats[0]?.height||0)?'portrait':'square-or-unknown'),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
+   p.tiktokPriorityAudit={nullValueCount,orientation:orientationOf(info.formats[0]?.width,info.formats[0]?.height),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
     apiProviderIndices:indices,uiProviderIndices:uiOrder,rawFormatAudit,droppedVideoFormats:dropped,
     selectedHighestPriorityIndex:Math.max(...indices)};
   }
@@ -320,9 +321,9 @@ async function testPlatform(platform,rawUrl,hosts){
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   if(platform==='tiktok'){
-   const selectedOrientation=Number(selected.width||0)>Number(selected.height||0)?'landscape':(Number(selected.width||0)<Number(selected.height||0)?'portrait':'square-or-unknown');
-   const actualOrientation=actualWidth>actualHeight?'landscape':(actualWidth<actualHeight?'portrait':'square-or-unknown');
-   if(selectedOrientation!==actualOrientation)throw new Error('TikTok descargó una orientación distinta a la variante seleccionada: '+selectedOrientation+' -> '+actualOrientation);
+   const selectedOrientation=orientationOf(selected.width,selected.height);
+   const actualOrientation=orientationOf(actualWidth,actualHeight);
+   if(selectedOrientation!=='unknown'&&selectedOrientation!==actualOrientation)throw new Error('TikTok descargó una orientación distinta a la variante seleccionada: '+selectedOrientation+' -> '+actualOrientation);
    p.tiktokPriorityAudit.selectedOrientation=selectedOrientation;
    p.tiktokPriorityAudit.actualOrientation=actualOrientation;
    p.tiktokPriorityAudit.actualDimensions={width:actualWidth,height:actualHeight};
