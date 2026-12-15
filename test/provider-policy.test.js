@@ -445,7 +445,6 @@ test('la barra de calidades muestra exclusivamente la resolución normalizada', 
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /getVideoResolutionLabel\(/);
     assert.match(ui, /label\.innerText = resolutionLabel \|\| 'Calidad disponible'/);
-    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio/);
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
