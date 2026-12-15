@@ -117,7 +117,7 @@ test('la descarga valida con FFprobe la calidad anunciada o las dimensiones desc
     const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
     assert.ok(validation >= 0, 'la calidad o las dimensiones se verifican con FFprobe');
     assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
-    assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, \{/);
+    assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, platform === 'youtube' \? \{/);
     assert.ok(headers > validation, 'las cabeceras se publican después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
     assert.match(source, /require\('\.\/media-quality'\)/);
@@ -868,7 +868,7 @@ test('GenDownload separates a p-tier from physical dimensions throughout the dow
     assert.match(genBlock, /getGenDownloadReportedDimensions\(format, platform\)/);
     assert.doesNotMatch(genBlock, /const height = getFormatHeight\(format\)/);
     assert.match(genBlock, /qualityUnverified: platform === 'youtube' \? !\(height > 0 && width > 0\) : !height/);
-    assert.match(server, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, \{[\s\S]*?width: selected\.providerReportedWidth,[\s\S]*?height: selected\.providerReportedHeight,[\s\S]*?quality: selected\.quality/);
+    assert.match(server, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, platform === 'youtube' \? \{[\s\S]*?width: selected\.providerReportedWidth,[\s\S]*?height: selected\.providerReportedHeight,[\s\S]*?quality: selected\.quality/);
     const metadata = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-metadata.js'), 'utf8');
     assert.match(metadata, /A provider's "1080p" is a quality tier, not a physical height/);
 });
