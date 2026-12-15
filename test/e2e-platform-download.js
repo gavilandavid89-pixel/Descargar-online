@@ -169,6 +169,10 @@ async function testPlatform(platform,rawUrl,hosts){
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
   console.log('\n=== '+platform+' ===');
+  // Validate the full background FFprobe lifecycle before the download test.
+  // The download test intentionally cancels its own analysis; running this
+  // diagnostic first prevents that cancellation from masking probe failures.
+  if(platform==='youtube') await inspectGenDownloadBackgroundAnalysis(rawUrl,p);
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok){
@@ -311,9 +315,6 @@ async function testPlatform(platform,rawUrl,hosts){
   } else {
    p.audio.status='not_available';
    console.log('AUDIO_NOT_AVAILABLE '+platform+' (el proveedor no devolvió pistas de audio independientes)');
-  }
-  if(platform==='youtube'&&(p.primary.provider==='gendownload'||p.policy?.primary==='gendownload')) {
-   await inspectGenDownloadBackgroundAnalysis(rawUrl,p);
   }
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
   console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' ms='+p.download.elapsedMs+' bytes='+bytes);
