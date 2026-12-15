@@ -28,6 +28,8 @@ const pipelineAsync = promisify(pipeline);
 const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
 const INFO_CACHE_TTL = 2 * 60 * 1000;
+// Audio choices must survive a long video download; the source metadata can be refreshed on use.
+const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
 const infoCache = new Map();
 const infoCacheEntryByData = new WeakMap();
 function cacheInfoEntry(url, entry) {
@@ -2873,7 +2875,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
     const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
     if (token) publicAudioFormatTokens.set(token, {
-        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: now + INFO_CACHE_TTL
+        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: now + AUDIO_SELECTION_TOKEN_TTL_MS
     });
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
@@ -3922,7 +3924,9 @@ app.post('/api/download-audio', async (req, res) => {
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
         let info = await getInfo(url, platform, false, controller.signal);
-        let selected = (Array.isArray(info.audioFormats) ? info.audioFormats : []).find(f => String(f.formatId) === tokenEntry.formatId);
+        const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
+        let selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
+            availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
