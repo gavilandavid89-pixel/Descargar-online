@@ -57,36 +57,32 @@ test('failed remote probes never expose provider-declared dimensions as verified
 });
 
 
-test('the first FFprobe failure aborts the remaining batch and preserves provider formats immediately', async () => {
+test('a single FFprobe failure does not cancel other formats in the same batch', async () => {
     const formats = [0, 1, 2].map(index => ({
         formatId: 'gendownload-' + index,
-        url: 'https://dl.gendownload.com/api/stream?t=failfast&i=' + index,
+        url: 'https://dl.gendownload.com/api/stream?t=continue&i=' + index,
         width: 1920,
         height: 1080
     }));
-    let started = 0;
-    const startedAt = Date.now();
+    let calls = 0;
     const result = await probeGenDownloadFormats(formats, {
         concurrency: 2,
         budgetMs: 120000,
-        probe: async (_url, options) => {
-            started++;
-            if (started === 1) throw new Error('upstream inspection failed');
-            await new Promise((resolve, reject) => {
-                if (options.signal.aborted) return reject(options.signal.reason);
-                options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
-            });
+        probe: async () => {
+            calls++;
+            if (calls === 1) throw new Error('one format stream was slow');
             return { video: { width: 1280, height: 720 } };
         }
     });
 
-    assert.equal(started, 2);
-    assert.ok(Date.now() - startedAt < 1500);
+    assert.equal(calls, 3);
     assert.equal(result.length, 3);
-    assert.ok(result.every(format => format.metadataVerified === false));
-    assert.ok(result.every(format => format.qualityUnverified === true));
-    assert.ok(result.every(format => format.providerReportedHeight === 1080));
+    assert.equal(result[0].metadataVerified, false);
+    assert.equal(result[0].qualityUnverified, true);
+    assert.ok(result.slice(1).every(format => format.metadataVerified && format.height === 720));
+    assert.equal(result[0].providerReportedHeight, 1080);
 });
+
 
 test('remote format probing deduplicates URLs and respects bounded concurrency', async () => {
     const formats = [
@@ -186,7 +182,7 @@ test('remote format analysis emits progressive updates as formats finish', async
     assert.ok(updates.every(update => update.total === 3 && update.result.ok));
 });
 
-test('a failed format emits its failure immediately before aborting the rest of the batch', async () => {
+test('repeated header timeouts stop scheduling one unresponsive host but report every skipped format', async () => {
     let calls = 0;
     const updates = [];
     const formats = Array.from({ length: 4 }, (_, index) => ({
@@ -205,11 +201,13 @@ test('a failed format emits its failure immediately before aborting the rest of 
         },
         onProgress: update => updates.push(update)
     });
-    assert.equal(calls, 1);
-    assert.equal(updates.length, 1);
+    assert.equal(calls, 2);
+    assert.equal(updates.length, 4);
     assert.equal(updates[0].completed, 1);
     assert.equal(updates[0].result.ok, false);
     assert.equal(updates[0].result.phase, 'upstream_headers');
     assert.deepEqual(updates[0].result.stageTimings, [{ stage: 'tls_connected', elapsedMs: 12 }]);
+    assert.equal(updates[2].result.reason, 'host_unresponsive');
+    assert.equal(updates[3].result.reason, 'host_unresponsive');
     assert.ok(result.every(format => format.qualityUnverified === true));
 });
