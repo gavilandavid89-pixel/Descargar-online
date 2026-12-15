@@ -26,6 +26,17 @@ test('snapshot redacts URLs, cookies, headers, and signed credentials', () => {
     assert.equal(snapshot.formats[0].fields.url, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.cookie, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
+    const nullSensitiveFields = buildYtDlpProviderSnapshot({
+        url: null, cookies: null, http_headers: null,
+        formats: [{ url: null, cookie: null, http_headers: null }]
+    });
+    assert.equal(nullSensitiveFields.metadata.url, null);
+    assert.equal(nullSensitiveFields.metadata.cookies, null);
+    assert.equal(nullSensitiveFields.metadata.http_headers, null);
+    assert.equal(nullSensitiveFields.formats[0].fields.url, null);
+    assert.equal(nullSensitiveFields.formats[0].fields.cookie, null);
+    assert.equal(nullSensitiveFields.formats[0].fields.http_headers, null);
+
     assert.equal(JSON.stringify(snapshot).includes('secret'), false);
 });
 
