@@ -7,7 +7,7 @@ function positiveDimension(value) {
 
 function getVideoResolutionAxis(format = {}) {
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
-    const dimensions = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
+    const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const height = positiveDimension(format.height) ||
         positiveDimension(format.providerReportedHeight) ||
         (dimensions ? positiveDimension(dimensions[2]) : 0);
@@ -24,12 +24,12 @@ function getVideoResolutionLabel(format = {}) {
     // YouTube y el resto de las etiquetas priorizan siempre la altura (H).
     if (height > 0) return height + 'p';
 
-    // Solo si falta H usamos la anchura (W), identificándola explícitamente.
-    if (width > 0) return width + 'p';
-
-    // En una cadena "ancho x alto", el segundo valor representa la altura.
+    // Una cadena "ancho x alto" también contiene una altura explícita (segundo valor).
     const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     if (dimensions) return Number(dimensions[2]) + 'p';
+
+    // Solo si falta H usamos la anchura (W), identificándola explícitamente en UI.
+    if (width > 0) return width + 'p';
 
     // Si el proveedor ya entrega una categoría, se conserva sin reinterpretarla.
     const tier = quality.match(/\b\d{3,4}p\b/i);
