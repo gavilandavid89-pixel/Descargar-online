@@ -28,9 +28,9 @@ function getVideoDimensions(format = {}, platform = '') {
         .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || quality;
     const match = dimensionText.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680);
-    const explicitHeight = positiveDimension(format.height, 4320) || positiveDimension(format.providerReportedHeight, 4320);
+    const explicitHeight = positiveDimension(format.height, 7680) || positiveDimension(format.providerReportedHeight, 7680);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
-    const parsedHeight = match ? positiveDimension(match[2], 4320) : 0;
+    const parsedHeight = match ? positiveDimension(match[2], 7680) : 0;
     const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
         (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight);
     return {
