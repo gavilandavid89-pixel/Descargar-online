@@ -36,3 +36,21 @@ test('rejects invalid selected heights', () => {
         assert.throws(() => assertDeliveredVideoHeight(expected, 1080), TypeError);
     }
 });
+
+
+test('YouTube validates a lone physical H as H instead of treating it as the short edge', () => {
+    const { assertDeliveredVideoHeight } = require('../media-quality');
+    assert.equal(assertDeliveredVideoHeight(1920, 1920, 0, 1080, 'youtube').qualityHeight, 1920);
+    assert.throws(
+        () => assertDeliveredVideoHeight(1920, 1280, 0, 720, 'youtube'),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
+
+test('non-YouTube download validation keeps the previous short-edge behavior', () => {
+    const { assertDeliveredVideoHeight } = require('../media-quality');
+    assert.throws(
+        () => assertDeliveredVideoHeight(1920, 1920, 0, 1080, 'tiktok'),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
