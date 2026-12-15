@@ -845,6 +845,7 @@ test('GenDownload muestra su única dimensión reportada como dato secundario co
     assert.match(renderer, /\(reportedWidth > 0\) !== \(reportedHeight > 0\)/);
     assert.match(renderer, /reportedDimension \+ 'p'/);
     assert.match(renderer, /quality-row-reported-dimension/);
+    assert.match(ui, /\.quality-row-label-group, \.quality-row-reported-dimension \{ position:relative; z-index:2; \}/);
     assert.match(renderer, /border-amber-300\/80/);
     assert.match(renderer, /if \(reportedDimensionLabel\) labelGroup\.appendChild\(reportedDimensionLabel\)/);
 });
