@@ -16,8 +16,10 @@ function firstDimension(format, keys, maximum) {
 // A provider's "1080p" is a quality tier, not a physical height.
 // Only explicit W/H fields or a full "width x height" string are dimensions.
 function getGenDownloadReportedDimensions(format = {}) {
-    const label = String(format.label || format.quality || format.resolution || format.format_note || format.format || '');
-    const match = label.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+    const dimensionLabel = [format.label, format.quality, format.resolution, format.format_note, format.format]
+        .map(value => String(value || ''))
+        .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || '';
+    const match = dimensionLabel.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = firstDimension(format, ['width', 'resolutionWidth', 'videoWidth'], 7680);
     const explicitHeight = firstDimension(format, ['height', 'resolutionHeight', 'videoHeight'], 4320);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
