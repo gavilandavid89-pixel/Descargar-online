@@ -415,7 +415,7 @@ test('las pistas separadas se unen mediante copia directa en Matroska', () => {
 test('la respuesta conserva el MIME y la extensión del archivo final', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /mimeByExtension\[finalExtension\] \|\| 'application\/octet-stream'/);
-    assert.match(source, /contentDisposition\(info\.title, finalProbe\.height, finalExtension\)/);
+    assert.match(source, /contentDisposition\(info\.title, platform === 'youtube' \? qualityVerification\.qualityHeight : finalProbe\.height, finalExtension\)/);
 });
 
 
@@ -900,4 +900,11 @@ test('GenDownload signed-URL refresh cannot replace the selected resolution dime
     assert.match(refreshMatch, /providerFormat\.providerReportedWidth/);
     assert.match(refreshMatch, /refreshedCandidate\.providerReportedHeight/);
     assert.match(refreshMatch, /providerFormat\.providerReportedHeight/);
+});
+
+
+test('YouTube filename uses the same normalized axis as its visible quality label', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height, Number\(selected\.width \|\| 0\), Number\(finalProbe\.width \|\| 0\), platform\)/);
+    assert.match(source, /contentDisposition\(info\.title, platform === 'youtube' \? qualityVerification\.qualityHeight : finalProbe\.height, finalExtension\)/);
 });
