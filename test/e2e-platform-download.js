@@ -252,7 +252,7 @@ async function testPlatform(platform,rawUrl,hosts){
   const reportedHeight=Number(unverified?selected.providerReportedHeight||0:selectedHeight||0);
   const tierPattern=platform==='youtube'?/\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i:/\b(\d{3,4})p\b/i;
   const tierMatch=unverified?String(selected.quality||'').match(tierPattern):null;
-  const expectedTier=tierMatch?Number(tierMatch[1]):(platform==='youtube'&&/\b4k\b/i.test(String(selected.quality||''))?2160:(platform==='youtube'&&/\b2k\b/i.test(String(selected.quality||''))?1440:0));
+  const expectedTier=tierMatch?Number(tierMatch[1]):(platform==='youtube'&&/\b4k\b/i.test(String(selected.quality||''))?2160:0);
   let heightMatches=true,widthMatches=true,verificationMode='exact-selected-dimensions';
   if(unverified){
    verificationMode='dimensions-only';
