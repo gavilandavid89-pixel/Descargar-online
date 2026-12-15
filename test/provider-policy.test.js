@@ -844,7 +844,7 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
 });
 
 
-test('GenDownload identifica con W dorada la calidad calculada solo con anchura', () => {
+test('GenDownload identifica con insignia dorada el eje alternativo de YouTube', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
