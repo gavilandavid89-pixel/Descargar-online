@@ -52,3 +52,16 @@ Las opciones se ordenan de mayor a menor usando la misma categoría del lado men
 La regla de etiquetas es común a las plataformas: no depende de si el vídeo es vertical u horizontal ni del proveedor que haya entregado los formatos. La etiqueta describe resolución; no promete por sí sola un códec, bitrate, tamaño o contenedor concreto.
 
 La descarga debe validarse con las dimensiones del archivo final. Nunca se debe presentar una resolución solicitada como si fuera la resolución obtenida cuando FFprobe detecta otra distinta. Cualquier política de sustitución de calidad debe identificar y mostrar la resolución real entregada, sin ocultar la diferencia.
+
+
+## Dimensión adicional informada de forma parcial por GenDownload
+
+Cuando GenDownload entrega **solo una de las dos dimensiones** (ancho o alto), normalmente el lado mayor, no se debe confundir ese dato con la calidad normalizada basada en el lado menor.
+
+- Se mantiene la etiqueta principal calculada con la regla del lado menor cuando esa información está disponible.
+- La única dimensión reportada por GenDownload se muestra además como una etiqueta secundaria independiente, expresada en píxeles con sufijo `p`.
+- Esa etiqueta secundaria lleva un **contorno dorado** para indicar visualmente que es un dato adicional/parcial de la fuente, no una segunda calidad verificada ni una sustitución de la etiqueta principal.
+- Solo se muestra cuando existe exactamente una dimensión reportada. Si GenDownload proporciona ambas dimensiones, o ninguna, no se agrega esta etiqueta.
+- Nunca se inventa la dimensión faltante ni se deduce a partir de la única dimensión recibida.
+
+Ejemplo: si la calidad principal normalizada es `1080p` y GenDownload informa únicamente el lado mayor `1920`, la tarjeta puede mostrar `1080p` y, junto a ella, `1920p` con contorno dorado. El dato dorado conserva el valor recibido; no afirma que el vídeo sea 1920p según nuestra regla de calidad.
