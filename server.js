@@ -4195,6 +4195,7 @@ app.post('/api/download-best', async (req, res) => {
             selectedVideoBitrateKbps: Number(selected.videoBitrateKbps || 0),
             selectedTotalBitrateKbps: Number(selected.totalBitrateKbps || 0),
             selectedFilesize: Number(selected.filesize || 0),
+            ...(platform === 'tiktok' ? { selectedProviderIndex: Number.isInteger(selected.providerIndex) ? selected.providerIndex : null } : {}),
             exactFormat: Boolean(requestedFormatId),
             extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
         }));
