@@ -1,67 +1,56 @@
 # Política de etiquetas de calidad de vídeo
 
-Esta política define cómo MediaGrab presenta las calidades de vídeo en todas las plataformas compatibles. Su objetivo es que la barra sea breve, coherente y fiel a la resolución del archivo, sin llenar cada opción de cifras o metadatos.
+Esta política define cómo MediaGrab presenta la resolución en las opciones de descarga.
 
-## Regla de resolución
+## Prioridad de dimensiones
 
-La calidad visible se calcula usando el **lado menor** de las dimensiones reales del vídeo:
+La **altura (Height, H)** es siempre la dimensión principal para determinar la calidad, siguiendo la convención de resolución basada en líneas verticales:
 
-`calidad = min(ancho, alto) + "p"`
+`calidad = height + "p"`
 
-La orientación no cambia la categoría. Por eso:
+Ejemplos:
 
-| Dimensiones | Etiqueta visible |
+| Datos | Etiqueta |
 | --- | --- |
-| 1920 × 1080 (horizontal) | **1080p** |
-| 1080 × 1920 (vertical) | **1080p** |
-| 1280 × 720 (horizontal) | **720p** |
-| 720 × 1280 (vertical) | **720p** |
-| 3840 × 2160 | **2160p** |
-| 2160 × 3840 | **2160p** |
+| H = 1080, W = 1920 | **1080p** |
+| H = 720, W = 1280 | **720p** |
+| H = 1920, W = 1080 | **1920p** |
 
-No se usa el lado mayor como calidad: un vídeo vertical de 1080 × 1920 no se presenta como 1920p.
+No se usa el lado menor ni se intercambian las dimensiones según la orientación.
 
-## Una sola etiqueta por opción
+## Respaldo cuando falta la altura
 
-Cada tarjeta de vídeo muestra exclusivamente una etiqueta de calidad, por ejemplo `1080p` o `720p`. No se añaden a esa línea:
+Si no existe una altura válida (H), pero sí una anchura válida (W):
 
-- ancho y alto en píxeles;
-- FPS;
-- bitrate;
-- tamaño del archivo;
-- contenedor o extensión;
-- códecs;
-- indicaciones de audio.
+1. Se utiliza el valor de W como respaldo para construir la etiqueta de calidad.
+2. Se agrega una pequeña insignia **W** junto a la calidad.
+3. La insignia W lleva contorno dorado para advertir que la etiqueta se calculó con anchura porque faltaba altura.
+4. No se muestra W cuando existe H, aunque también esté disponible la anchura.
 
-Esos metadatos pueden seguir utilizándose internamente para validar, ordenar o descargar formatos, pero no deben convertir la barra en una lista de detalles técnicos.
+Ejemplos:
 
-## Datos disponibles y etiquetas del proveedor
+| Datos disponibles | Presentación |
+| --- | --- |
+| Solo H = 1080 | **1080p** |
+| H = 1080 y W = 1920 | **1080p** |
+| Solo W = 1280 | **1280p** + insignia dorada **W** |
+| H = 0 y W = 720 | **720p** + insignia dorada **W** |
+| Sin H ni W | Se usa una etiqueta explícita del proveedor si existe; si no, no se inventa resolución |
 
-1. Si existen ancho y alto válidos, se calcula la etiqueta con el lado menor.
-2. Si todavía no hay dimensiones verificadas, se normaliza una etiqueta de calidad explícita del proveedor (por ejemplo, `1920x1080` a `1080p`).
-3. Si solo existe una dimensión aislada, no se inventa una calidad a partir de ella.
-4. Si no hay una etiqueta de calidad utilizable, se conserva una indicación compacta y genérica en vez de mostrar píxeles sueltos.
-5. La ausencia de metadatos no autoriza a inventar resolución ni a presentar como verificada una etiqueta que no lo está.
+## Etiquetas textuales del proveedor
 
-## Orden de presentación
+- Si el proveedor entrega una cadena con dimensiones `ancho × alto`, se toma el segundo valor como altura (H).
+- Si entrega una categoría explícita como `1080p` pero no dimensiones numéricas, se conserva esa categoría sin añadir W.
+- Si no hay dimensiones ni una etiqueta utilizable, la interfaz muestra el texto genérico previsto; nunca inventa píxeles.
 
-Las opciones se ordenan de mayor a menor usando la misma categoría del lado menor. Si dos formatos comparten categoría, los metadatos técnicos internos pueden servir como criterio secundario de orden, pero no se muestran como texto adicional.
+## Orden de las opciones
 
-## Alcance y fidelidad de descarga
+El orden descendente usa la misma prioridad: altura primero y anchura solo como respaldo cuando falta altura. Los metadatos técnicos (bitrate, FPS y tamaño) solo desempatan opciones y no se agregan a la etiqueta visible.
 
-La regla de etiquetas es común a las plataformas: no depende de si el vídeo es vertical u horizontal ni del proveedor que haya entregado los formatos. La etiqueta describe resolución; no promete por sí sola un códec, bitrate, tamaño o contenedor concreto.
+## Verificación y descarga
 
-La descarga debe validarse con las dimensiones del archivo final. Nunca se debe presentar una resolución solicitada como si fuera la resolución obtenida cuando FFprobe detecta otra distinta. Cualquier política de sustitución de calidad debe identificar y mostrar la resolución real entregada, sin ocultar la diferencia.
+Las dimensiones verificadas por FFprobe tienen prioridad sobre las dimensiones reportadas por el proveedor. Los valores reportados se conservan como respaldo cuando el análisis no obtiene dimensiones verificadas. La etiqueta no altera el formato seleccionado ni la descarga: la validación del archivo final sigue comprobando la altura real y no sustituye silenciosamente una calidad por otra.
 
+## Alcance
 
-## Dimensión adicional informada de forma parcial por GenDownload
-
-Cuando GenDownload entrega **solo una de las dos dimensiones** (ancho o alto), normalmente el lado mayor, no se debe confundir ese dato con la calidad normalizada basada en el lado menor.
-
-- Se mantiene la etiqueta principal calculada con la regla del lado menor cuando esa información está disponible.
-- La única dimensión reportada por GenDownload se muestra además como una etiqueta secundaria independiente, expresada en píxeles con sufijo `p`.
-- Esa etiqueta secundaria lleva un **contorno dorado** para indicar visualmente que es un dato adicional/parcial de la fuente, no una segunda calidad verificada ni una sustitución de la etiqueta principal.
-- Solo se muestra cuando existe exactamente una dimensión reportada. Si GenDownload proporciona ambas dimensiones, o ninguna, no se agrega esta etiqueta.
-- Nunca se inventa la dimensión faltante ni se deduce a partir de la única dimensión recibida.
-
-Ejemplo: si la calidad principal normalizada es `1080p` y GenDownload informa únicamente el lado mayor `1920`, la tarjeta puede mostrar `1080p` y, junto a ella, `1920p` con contorno dorado. El dato dorado conserva el valor recibido; no afirma que el vídeo sea 1920p según nuestra regla de calidad.
+La misma función de presentación se utiliza en las plataformas compatibles. Cuando YouTube entrega dimensiones verificadas, la etiqueta usa H. En GenDownload, si el análisis aún no verificó dimensiones o no pudo obtener H, W puede servir como respaldo y se identifica visualmente con la insignia dorada.
