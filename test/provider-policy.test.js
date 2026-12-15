@@ -475,13 +475,23 @@ test('la lista de formatos usa una etiqueta compacta sin exponer identificadores
     assert.doesNotMatch(renderer, /formatId\.startsWith|bitrateKbps|\.fps|\.filesize|\.ext|\.vcodec|Sin audio/);
 });
 
-test('la etiqueta de resolución usa el lado corto y normaliza etiquetas del proveedor', () => {
+test('la etiqueta prioriza altura H y usa anchura W solo como respaldo', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
-    assert.match(ui, /getVideoResolutionLabel\(/);
-    assert.match(helper, /Math\.min\(width, height\)/);
-    assert.match(helper, /if \(quality\) return quality/);
-    assert.match(helper, /Una sola dimensión no permite determinar la categoría/);
+    const helperSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
+    const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
+    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(ui, /getVideoResolutionAxis\(f\)/);
+    assert.doesNotMatch(helperSource, /Math\.min\(width, height\)/);
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1920, height: 1080 }), '');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }), '1920p');
+    assert.equal(getVideoResolutionLabel({ providerReportedWidth: 1280 }), '1280p');
+    assert.equal(getVideoResolutionAxis({ providerReportedWidth: 1280 }), 'W');
+    assert.equal(getVideoResolutionLabel({ providerReportedHeight: 720 }), '720p');
+    assert.equal(getVideoResolutionAxis({ providerReportedHeight: 720, providerReportedWidth: 1280 }), '');
+    assert.equal(getVideoResolutionLabel({ quality: '1920x1080' }), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: '720p' }), '720p');
+    assert.equal(getVideoResolutionLabel({}), '');
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
@@ -834,18 +844,15 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
 });
 
 
-test('GenDownload muestra su única dimensión reportada como dato secundario con contorno dorado', () => {
+test('GenDownload identifica con W dorada la calidad calculada solo con anchura', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     assert.ok(start >= 0 && end > start);
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /providerReportedWidth/);
-    assert.match(renderer, /providerReportedHeight/);
-    assert.match(renderer, /\(reportedWidth > 0\) !== \(reportedHeight > 0\)/);
-    assert.match(renderer, /reportedDimension \+ 'p'/);
-    assert.match(renderer, /quality-row-reported-dimension/);
-    assert.match(ui, /\.quality-row-label-group, \.quality-row-reported-dimension \{ position:relative; z-index:2; \}/);
+    assert.match(renderer, /getVideoResolutionAxis\(f\)/);
+    assert.match(renderer, /resolutionAxis === 'W'/);
+    assert.match(renderer, /fallbackAxisLabel\.textContent = 'W'/);
     assert.match(renderer, /border-amber-300\/80/);
-    assert.match(renderer, /if \(reportedDimensionLabel\) labelGroup\.appendChild\(reportedDimensionLabel\)/);
+    assert.match(renderer, /if \(fallbackAxisLabel\) labelGroup\.appendChild\(fallbackAxisLabel\)/);
 });
