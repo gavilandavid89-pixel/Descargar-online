@@ -258,7 +258,7 @@ async function testPlatform(platform,rawUrl,hosts){
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
    effectiveQualityHeight:qualityHeight,
-   note:selectedHeight===0?'La calidad no estaba verificada antes de descargar; FFprobe detectó las dimensiones reales del archivo.':'FFprobe verificó dimensiones reales; se compara el lado corto para la categoría de calidad y las dimensiones completas cuando fueron declaradas'
+   note:selectedHeight===0?'La calidad no estaba verificada antes de descargar; FFprobe detectó las dimensiones reales del archivo.':'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
   };
   if(!heightMatches)
    throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
