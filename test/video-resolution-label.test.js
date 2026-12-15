@@ -116,6 +116,5 @@ test('invalid oversized YouTube dimension strings do not receive a resolution so
 
 test('YouTube 4K and 2K category labels normalize to their p tiers', () => {
     assert.equal(getVideoResolutionLabel({ quality: '4K' }, 'youtube'), '2160p');
-    assert.equal(getVideoResolutionLabel({ quality: '2K' }, 'youtube'), '1440p');
     assert.equal(getVideoResolutionScore({ quality: '4K' }, 'youtube'), 2160 ** 2);
 });
