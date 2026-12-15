@@ -957,3 +957,18 @@ test('the original YouTube label, quality, resolution and format note are preser
     assert.match(genBlock, /providerQuality,/);
     assert.match(genBlock, /providerFormatNote,/);
 });
+
+
+test('download filename keeps normalized quality and extension when the title is longer than the filename limit', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = server.indexOf('function safeFilename(');
+    const end = server.indexOf('function runBinary(', start);
+    assert.ok(start >= 0 && end > start);
+    const helpers = server.slice(start, end);
+    const context = { result: null, longTitle: 'Long video title '.repeat(20) };
+    vm.runInNewContext(helpers + "\\nresult = contentDisposition(longTitle, 1920, 'mp4');", context);
+    const match = /filename="([^"]+)"/.exec(context.result);
+    assert.ok(match, 'Content-Disposition must contain an ASCII filename');
+    assert.match(match[1], /_1920p\\.mp4$/);
+    assert.ok(match[1].length <= 120);
+});
