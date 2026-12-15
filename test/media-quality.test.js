@@ -54,3 +54,14 @@ test('non-YouTube download validation keeps the previous short-edge behavior', (
         error => error.code === 'PROVIDER_QUALITY_MISMATCH'
     );
 });
+
+
+test('YouTube mismatch errors report the normalized vertical quality, not physical H', () => {
+    const { assertDeliveredVideoHeight } = require('../media-quality');
+    assert.throws(
+        () => assertDeliveredVideoHeight(1920, 1280, 1080, 720, 'youtube'),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH' &&
+            error.expectedHeight === 1920 && error.expectedQualityHeight === 1080 &&
+            /declaró 1080p/.test(error.message) && /720p/.test(error.message)
+    );
+});
