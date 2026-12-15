@@ -36,7 +36,7 @@ At the top level, MediaGrab currently maps the title, thumbnail, duration, view 
 
 For video formats, the normalizer reads `format_id`, `width`, `height`, `fps`, `ext`, `vcodec`, `acodec`, `filesize`, `filesize_approx`, `tbr`, `vbr`, `abr`, `dynamic_range`, `format_note`, and `quality`. It converts these into MediaGrab fields, then the public response keeps only a subset needed by the current interface and download validation.
 
-Fields that may be returned by yt-dlp but are not currently mapped into the public video-format object include `format`, `resolution`, `aspect_ratio`, `protocol`, `preference`, `source_preference`, `source`, `format_index`, `container`, and other extractor-specific fields. Audio-only formats have a separate normalizer and can retain audio codec, bitrate, sample rate, bit depth, channel count, and size.
+Fields that may be returned by yt-dlp but are not currently mapped as independent properties in the public video-format object include `format`, `resolution`, `aspect_ratio`, `protocol`, `preference`, `source_preference`, `source`, `format_index`, `container`, and other extractor-specific fields. `format`/`resolution`/`format_note` may still be consulted as fallback evidence when dimensions are absent; that does not mean the original field is retained independently. Audio-only formats have a separate normalizer and can retain audio codec, bitrate, sample rate, bit depth, channel count, and size.
 
 This is why the provider snapshot is deliberately taken **before** normalization: it shows what yt-dlp actually returned, including fields MediaGrab currently ignores or drops. It is a diagnostic view, not a promise that every field should become a user-facing option.
 
@@ -67,7 +67,7 @@ It now reads URL key metadata, applies the same portrait/landscape resolution-to
 
 ### Exact field inventory from the captured TikTok sample
 
-The captured extraction had 65 top-level keys:
+The captured extraction had 65 top-level keys, 8 raw format entries, 25 distinct keys across the format objects, and 38 explicit null values in the complete snapshot:
 
 `id`, `formats`, `subtitles`, `http_headers`, `channel`, `channel_id`, `uploader`, `uploader_id`, `channel_url`, `uploader_url`, `track`, `artists`, `duration`, `title`, `description`, `timestamp`, `view_count`, `like_count`, `repost_count`, `comment_count`, `save_count`, `thumbnails`, `original_url`, `webpage_url`, `webpage_url_basename`, `webpage_url_domain`, `extractor`, `extractor_key`, `playlist`, `playlist_index`, `thumbnail`, `display_id`, `fulltitle`, `duration_string`, `upload_date`, `release_year`, `artist`, `requested_subtitles`, `_has_drm`, `epoch`, `requested_downloads`, `ext`, `vcodec`, `acodec`, `format_id`, `tbr`, `quality`, `format_note`, `preference`, `filesize`, `width`, `height`, `url`, `protocol`, `video_ext`, `audio_ext`, `vbr`, `abr`, `resolution`, `dynamic_range`, `aspect_ratio`, `cookies`, `format`, `_type`, `_version`.
 
