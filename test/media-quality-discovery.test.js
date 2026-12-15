@@ -57,3 +57,12 @@ test('FPS suffixes are normalized for YouTube tiers only', () => {
         quality: '1080p60', platform: 'tiktok'
     }).verificationMode, 'detected-after-download');
 });
+
+
+test('a lone YouTube H dimension remains the H-based tier for portrait fallback', () => {
+    const result = assertDetectedVideoDimensions(1920, 1080, {
+        height: 1920, platform: 'youtube'
+    });
+    assert.equal(result.qualityHeight, 1920);
+    assert.equal(result.verificationMode, 'provider-reported-dimension');
+});
