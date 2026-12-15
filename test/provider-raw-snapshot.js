@@ -1,0 +1,136 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { buildYtDlpProviderSnapshot } = require('../yt-dlp-provider-diagnostics');
+const { buildGenDownloadProviderSnapshot } = require('../gendownload-provider-diagnostics');
+
+const execFileAsync = promisify(execFile);
+const OUT = path.resolve(process.env.PROVIDER_RAW_SNAPSHOT_DIR || '/tmp/provider-raw-snapshots');
+const YTDLP = process.env.YTDLP_BINARY || 'yt-dlp';
+const CASES = [
+    ['instagram', 'instagram-1', process.env.RAW_DIAG_INSTAGRAM_1],
+    ['instagram', 'instagram-2', process.env.RAW_DIAG_INSTAGRAM_2],
+    ['facebook', 'facebook-1', process.env.RAW_DIAG_FACEBOOK_1],
+    ['facebook', 'facebook-2', process.env.RAW_DIAG_FACEBOOK_2]
+].filter(([, , url]) => String(url || '').trim());
+
+function safeUrl(value, platform) {
+    const u = new URL(String(value));
+    const host = u.hostname.toLowerCase().replace(/^www\./, '');
+    const allowed = platform === 'instagram' ? ['instagram.com'] : ['facebook.com', 'fb.watch'];
+    if (u.protocol !== 'https:' || u.username || u.password ||
+        !allowed.some(domain => host === domain || host.endsWith('.' + domain))) {
+        throw new Error('URL pública HTTPS no válida para ' + platform);
+    }
+    return u.origin + u.pathname;
+}
+
+function sanitizeError(error) {
+    return String(error?.message || error || 'unknown error')
+        .replace(/https?:\/\/[^\s"'<>]+/gi, '[URL REDACTED]')
+        .slice(0, 700);
+}
+
+async function readResponseLimited(response, maxBytes = 2 * 1024 * 1024) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('Provider response exceeded diagnostic size limit');
+    return text;
+}
+
+async function inspectGenDownload(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90000);
+    try {
+        const response = await fetch('https://gendownload.com/api/extract', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({ url }),
+            redirect: 'error',
+            signal: controller.signal
+        });
+        const body = await readResponseLimited(response);
+        if (!response.ok) throw new Error('GenDownload HTTP ' + response.status + ': ' + body.slice(0, 350));
+        let payload;
+        try { payload = JSON.parse(body); } catch { throw new Error('GenDownload returned invalid JSON'); }
+        return { status: 'success', snapshot: buildGenDownloadProviderSnapshot(payload) };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function inspectYtDlp(url) {
+    const args = [
+        '--ignore-config', '--dump-single-json', '--skip-download', '--no-warnings',
+        '--no-playlist', '--no-call-home', '--no-progress',
+        '--extractor-retries', '1', '--socket-timeout', '20', url
+    ];
+    const { stdout } = await execFileAsync(YTDLP, args, {
+        encoding: 'utf8', timeout: 90000, maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true
+    });
+    let output;
+    try { output = JSON.parse(stdout.trim()); }
+    catch { throw new Error('yt-dlp returned output that was not valid single-item JSON'); }
+    return { status: 'success', snapshot: buildYtDlpProviderSnapshot(output) };
+}
+
+async function main() {
+    fs.mkdirSync(OUT, { recursive: true });
+    const report = {
+        schemaVersion: 1,
+        generatedAt: new Date().toISOString(),
+        scope: 'provider extraction metadata only; no downloads',
+        cases: []
+    };
+
+    for (const [platform, label, suppliedUrl] of CASES) {
+        let url;
+        const item = { platform, sample: label, providers: {} };
+        try {
+            url = safeUrl(suppliedUrl, platform);
+            for (const [provider, inspect] of [
+                ['yt-dlp', inspectYtDlp],
+                ['GenDownload', inspectGenDownload]
+            ]) {
+                try {
+                    item.providers[provider] = await inspect(url);
+                } catch (error) {
+                    item.providers[provider] = { status: 'error', error: sanitizeError(error) };
+                }
+            }
+        } catch (error) {
+            item.status = 'invalid_input';
+            item.error = sanitizeError(error);
+        }
+        report.cases.push(item);
+        const filename = label + '.json';
+        fs.writeFileSync(path.join(OUT, filename), JSON.stringify(item, null, 2));
+        console.log(platform + ' ' + label + ': ' +
+            Object.entries(item.providers || {}).map(([name, value]) => name + '=' + value.status).join(', '));
+    }
+
+    fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(report, null, 2));
+    const markdown = [
+        '# Raw provider metadata snapshots',
+        '',
+        'No media downloads were performed. Signed stream URLs and credential-like fields are redacted.',
+        '',
+        ...report.cases.map(item => '## ' + item.platform + ' / ' + item.sample + '\n' +
+            Object.entries(item.providers || {}).map(([name, value]) =>
+                '- ' + name + ': ' + value.status + (value.error ? ' — ' + value.error : '') +
+                (value.snapshot ? '; formats=' + value.snapshot.formatCount +
+                    '; top-level keys=' + value.snapshot.topLevelKeys.join(', ') : '')
+            ).join('\n')
+        )
+    ].join('\n');
+    fs.writeFileSync(path.join(OUT, 'summary.md'), markdown);
+    console.log('Snapshot artifact directory: ' + OUT);
+}
+
+main().catch(error => {
+    console.error('Raw provider snapshot runner failed:', sanitizeError(error));
+    process.exitCode = 1;
+});
