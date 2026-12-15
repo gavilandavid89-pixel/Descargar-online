@@ -4220,6 +4220,8 @@ app.post('/api/download-best', async (req, res) => {
                     const refreshedFormat = refreshedCandidate &&
                         String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
                         String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
+                        Number(refreshedCandidate.providerReportedWidth || 0) === Number(providerFormat.providerReportedWidth || 0) &&
+                        Number(refreshedCandidate.providerReportedHeight || 0) === Number(providerFormat.providerReportedHeight || 0) &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
                     console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
