@@ -66,3 +66,18 @@ test('a lone YouTube H dimension remains the H-based tier for portrait fallback'
     assert.equal(result.qualityHeight, 1920);
     assert.equal(result.verificationMode, 'provider-reported-dimension');
 });
+
+
+test('YouTube post-download verification accepts 8K portrait dimensions within the pixel budget', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    const result = assertDetectedVideoDimensions(7680, 4320, {
+        width: 4320, height: 7680, platform: 'youtube'
+    });
+    assert.equal(result.qualityHeight, 4320);
+    assert.throws(
+        () => assertDetectedVideoDimensions(7680, 7680, {
+            width: 7680, height: 7680, platform: 'youtube'
+        }),
+        TypeError
+    );
+});
