@@ -68,3 +68,14 @@ test('YouTube provider parser accepts portrait 8K but rejects dimensions above t
         width: 0, height: 0
     });
 });
+
+
+test('YouTube tier-only and single-axis formats remain recognized as video choices', () => {
+    const { hasYoutubeFormatEvidence } = require('../gendownload-format-metadata');
+    assert.equal(hasYoutubeFormatEvidence({ quality: '1080p60' }), true);
+    assert.equal(hasYoutubeFormatEvidence({ label: '720p' }), true);
+    assert.equal(hasYoutubeFormatEvidence({ width: 1080 }), true);
+    assert.equal(hasYoutubeFormatEvidence({ height: 1920 }), true);
+    assert.equal(hasYoutubeFormatEvidence({ label: 'Original' }), false);
+    assert.equal(hasYoutubeFormatEvidence({ hasVideo: true }), true);
+});
