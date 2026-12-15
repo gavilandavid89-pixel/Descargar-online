@@ -58,14 +58,17 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
 function hasYoutubeFormatEvidence(format = {}, dimensions = {}) {
     if (Number(dimensions.width || 0) > 0 || Number(dimensions.height || 0) > 0 ||
         format.hasVideo === true || format.video === true || format.vcodec || format.videoCodec || format.video_codec) return true;
-    const providerText = [format.label, format.quality, format.resolution, format.format_note, format.format]
-        .map(value => String(value || '')).join(' ');
+    const providerFields = [format.label, format.quality, format.resolution, format.format_note, format.format]
+        .map(value => String(value || ''));
+    const providerText = providerFields.join(' ');
     if (/\b\d{3,4}p(?:\d{1,3}(?:fps)?)?\b|\b4k\b|\b2k\b/i.test(providerText)) return true;
-    const dimensions = /\b(\d{3,5})\s*[x×]\s*(\d{3,5})\b/i.exec(providerText);
-    if (!dimensions) return false;
-    const width = positiveDimension(dimensions[1], 7680);
-    const height = positiveDimension(dimensions[2], 7680);
-    return width > 0 && height > 0 && width * height <= 7680 * 4320;
+    return providerFields.some(value => {
+        const dimensions = /\b(\d{3,5})\s*[x×]\s*(\d{3,5})\b/i.exec(value);
+        if (!dimensions) return false;
+        const width = positiveDimension(dimensions[1], 7680);
+        const height = positiveDimension(dimensions[2], 7680);
+        return width > 0 && height > 0 && width * height <= 7680 * 4320;
+    });
 }
 
 module.exports = { getGenDownloadReportedDimensions, hasYoutubeFormatEvidence };
