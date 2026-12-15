@@ -37,27 +37,42 @@ function getVideoResolutionAxis(format = {}, platform = '') {
 
 function getVideoResolutionScore(format = {}, platform = '') {
     const { width, height, quality } = getVideoDimensions(format);
-    let resolution = 0;
+    const isYoutube = String(platform).toLowerCase() === 'youtube';
+    let resolutionScore = 0;
 
-    if (String(platform).toLowerCase() === 'youtube' && width > 0 && height > 0) {
-        const axis = getYoutubeResolutionAxis(format);
-        resolution = axis === 'W' ? width : height;
-    } else if (width > 0 && height > 0) {
-        // Las demás plataformas mantienen su regla anterior de lado corto.
-        resolution = Math.min(width, height);
-    } else if (height > 0) {
-        resolution = height;
-    } else if (width > 0) {
-        resolution = width;
+    if (isYoutube) {
+        // YouTube ordena por el eje que define la categoría visible:
+        // H en horizontal, W en vertical; con un solo eje usa el disponible.
+        let resolution = 0;
+        if (width > 0 && height > 0) {
+            const axis = getYoutubeResolutionAxis(format);
+            resolution = axis === 'W' ? width : height;
+        } else if (width > 0) {
+            resolution = width;
+        } else if (height > 0) {
+            resolution = height;
+        } else {
+            const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+            const tier = quality.match(/\b(\d{3,4})p\b/i);
+            resolution = dimensions
+                ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
+                : (tier ? Number(tier[1]) : 0);
+        }
+        resolutionScore = resolution > 0 ? resolution ** 2 : 0;
     } else {
-        const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
-        const tier = quality.match(/\b(\d{3,4})p\b/i);
-        resolution = dimensions
-            ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
-            : (tier ? Number(tier[1]) : 0);
+        // No-YouTube: conserva exactamente el orden anterior por área de píxeles.
+        if (width > 0 && height > 0) {
+            resolutionScore = width * height;
+        } else {
+            const dimensions = quality.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+            const tier = quality.match(/\b(\d{3,4})p\b/i);
+            if (dimensions) resolutionScore = Number(dimensions[1]) * Number(dimensions[2]);
+            else if (tier) resolutionScore = Number(tier[1]) ** 2;
+            else resolutionScore = Math.max(width, height);
+        }
     }
 
-    return resolution > 0 ? resolution ** 2 : 0;
+    return resolutionScore;
 }
 
 function getVideoResolutionLabel(format = {}, platform = '') {
