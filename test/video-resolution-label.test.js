@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
+const { getVideoResolutionLabel, getVideoResolutionAxis, getVideoResolutionScore } = require('../public/video-resolution');
 
 test('YouTube usa H en horizontal y W en vertical', () => {
     assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
@@ -52,4 +52,22 @@ test('las demás plataformas conservan la política anterior del lado corto', ()
 test('las dimensiones verificadas prevalecen sobre etiquetas contradictorias', () => {
     assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920, quality: '720p' }, 'youtube'), '1080p');
     assert.equal(getVideoResolutionLabel({ width: 1920, height: 720, quality: '1080p' }, 'youtube'), '720p');
+});
+
+
+test('el orden usa la misma calidad normalizada que la etiqueta', () => {
+    assert.equal(getVideoResolutionScore({ width: 1080, height: 1920 }, 'youtube'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ width: 1920, height: 1080 }, 'youtube'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ width: 1080, height: 1920 }, 'tiktok'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ providerReportedWidth: 720 }, 'youtube'), 720 ** 2);
+    assert.equal(getVideoResolutionScore({ providerReportedHeight: 1080 }, 'youtube'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ quality: '1920x1080' }, 'youtube'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({ quality: '1080p' }, 'youtube'), 1080 ** 2);
+    assert.equal(getVideoResolutionScore({}, 'youtube'), 0);
+});
+
+test('el helper respeta los límites de dimensiones que acepta FFprobe', () => {
+    assert.equal(getVideoResolutionLabel({ width: 8000, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 8000, height: 1080 }, 'youtube'), 'H');
+    assert.equal(getVideoResolutionScore({ width: 8000, height: 1080 }, 'youtube'), 1080 ** 2);
 });
