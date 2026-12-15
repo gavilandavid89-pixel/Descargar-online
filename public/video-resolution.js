@@ -6,7 +6,11 @@ function positiveDimension(value) {
 }
 
 function getVideoResolutionAxis(format = {}) {
-    const height = positiveDimension(format.height) || positiveDimension(format.providerReportedHeight);
+    const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
+    const dimensions = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
+    const height = positiveDimension(format.height) ||
+        positiveDimension(format.providerReportedHeight) ||
+        (dimensions ? positiveDimension(dimensions[2]) : 0);
     if (height > 0) return '';
     const width = positiveDimension(format.width) || positiveDimension(format.providerReportedWidth);
     return width > 0 ? 'W' : '';
