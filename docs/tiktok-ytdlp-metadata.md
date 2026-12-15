@@ -30,6 +30,16 @@ The top-level JSON can contain identifiers, title and description, duration and 
 
 Other fields may appear as yt-dlp evolves. The diagnostic snapshot is schema-dynamic and captures every returned key/value within safe limits.
 
+## What MediaGrab currently reads and what it does not retain
+
+At the top level, MediaGrab currently maps the title, thumbnail, duration, view count, like count, uploader, creator/channel ID, and creator URL into its public analysis response. Other yt-dlp metadata (for example description, timestamp, repost/comment/save counts, channel display name, music track/album/artists, subtitles, availability labels, and extra thumbnail variants) is not currently forwarded by the video analysis response. It is still visible in the sanitized provider snapshot.
+
+For video formats, the normalizer reads `format_id`, `width`, `height`, `fps`, `ext`, `vcodec`, `acodec`, `filesize`, `filesize_approx`, `tbr`, `vbr`, `abr`, `dynamic_range`, `format_note`, and `quality`. It converts these into MediaGrab fields, then the public response keeps only a subset needed by the current interface and download validation.
+
+Fields that may be returned by yt-dlp but are not currently mapped into the public video-format object include `format`, `resolution`, `aspect_ratio`, `protocol`, `preference`, `source_preference`, `source`, `format_index`, `container`, and other extractor-specific fields. Audio-only formats have a separate normalizer and can retain audio codec, bitrate, sample rate, bit depth, channel count, and size.
+
+This is why the provider snapshot is deliberately taken **before** normalization: it shows what yt-dlp actually returned, including fields MediaGrab currently ignores or drops. It is a diagnostic view, not a promise that every field should become a user-facing option.
+
 ## TikTok-specific extraction paths
 
 - App/API data: yt-dlp can build formats from `play_addr`, `download_addr`, `play_addr_h264`, `play_addr_bytevc1`, and each `bit_rate[].play_addr`. It reads URL key, URL list, declared size, dimensions, codec, bitrate, and FPS where present.
