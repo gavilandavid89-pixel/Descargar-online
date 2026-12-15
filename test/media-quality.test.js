@@ -40,7 +40,7 @@ test('rejects invalid selected heights', () => {
 
 test('YouTube validates a lone physical H as H instead of treating it as the short edge', () => {
     const { assertDeliveredVideoHeight } = require('../media-quality');
-    assert.equal(assertDeliveredVideoHeight(1920, 1920, 0, 1080, 'youtube').qualityHeight, 1080);
+    assert.equal(assertDeliveredVideoHeight(1080, 1080, 0, 1920, 'youtube').qualityHeight, 1080);\n    assert.throws(() => assertDeliveredVideoHeight(1920, 1920, 0, 1080, 'youtube'), error => error.code === 'PROVIDER_QUALITY_MISMATCH');
     assert.throws(
         () => assertDeliveredVideoHeight(1920, 1280, 0, 720, 'youtube'),
         error => error.code === 'PROVIDER_QUALITY_MISMATCH'
