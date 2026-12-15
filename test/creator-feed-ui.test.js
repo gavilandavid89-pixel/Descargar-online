@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const vm = require('node:vm');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
@@ -37,7 +36,8 @@ test('TikTok preserves provider order even when bitrate fields disagree', async 
         { formatId: '720-high', width: 720, height: 1280, rateBps: 2200000, providerIndex: 2 }
     ];
     const result = sortVideoFormatsByQuality(input, 'tiktok');
-    assert.deepEqual(Array.from(result, item => item.formatId), [        '1080-high', '720-high', '1080-low', '720-low'
+    assert.deepEqual(Array.from(result, item => item.formatId), [
+        '1080-high', '720-high', '1080-low', '720-low'
     ]);
 });
 
