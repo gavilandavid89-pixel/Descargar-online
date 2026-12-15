@@ -25,7 +25,13 @@ function getVideoDimensions(format = {}, platform = '') {
 
     const dimensionText = [format.quality, format.resolution, format.formatNote]
         .map(value => String(value || ''))
-        .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || quality;
+        .find(value => {
+            const dimensions = /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.exec(value);
+            if (!dimensions) return false;
+            const width = positiveDimension(dimensions[1], 7680);
+            const height = positiveDimension(dimensions[2], 7680);
+            return width > 0 && height > 0 && width * height <= 7680 * 4320;
+        }) || quality;
     const match = dimensionText.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = positiveDimension(format.width, 7680) || positiveDimension(format.providerReportedWidth, 7680);
     const explicitHeight = positiveDimension(format.height, 7680) || positiveDimension(format.providerReportedHeight, 7680);
