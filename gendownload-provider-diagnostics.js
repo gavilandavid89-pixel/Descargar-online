@@ -32,7 +32,7 @@ function buildGenDownloadProviderSnapshot(payload) {
     const rawFormats = Array.isArray(source.formats) ? source.formats : [];
     const metadata = {};
     for (const [key, value] of Object.entries(source)) {
-        if (key !== 'formats') metadata[key] = sanitizeGenDownloadValue(value, key);
+        if (key !== 'formats' || !Array.isArray(value)) metadata[key] = sanitizeGenDownloadValue(value, key);
     }
     return {
         topLevelKeys: Object.keys(source),
