@@ -21,9 +21,9 @@ function getGenDownloadReportedDimensions(format = {}, platform = '') {
         .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || '';
     const match = dimensionLabel.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     const explicitWidth = firstDimension(format, ['width', 'resolutionWidth', 'videoWidth'], 7680);
-    const explicitHeight = firstDimension(format, ['height', 'resolutionHeight', 'videoHeight'], 4320);
+    const explicitHeight = firstDimension(format, ['height', 'resolutionHeight', 'videoHeight'], isYoutube ? 7680 : 4320);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
-    const parsedHeight = match ? positiveDimension(match[2], 4320) : 0;
+    const parsedHeight = match ? positiveDimension(match[2], isYoutube ? 7680 : 4320) : 0;
 
     if (!isYoutube) {
         // Legacy parsing for other GenDownload fallbacks remains unchanged.
