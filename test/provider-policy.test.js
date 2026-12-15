@@ -966,7 +966,7 @@ test('download filename keeps normalized quality and extension when the title is
     assert.ok(start >= 0 && end > start);
     const helpers = server.slice(start, end);
     const context = { result: null, longTitle: 'Long video title '.repeat(20) };
-    vm.runInNewContext(helpers + "\\nresult = contentDisposition(longTitle, 1920, 'mp4');", context);
+    vm.runInNewContext(helpers + "\nresult = contentDisposition(longTitle, 1920, 'mp4');", context);
     const match = /filename="([^"]+)"/.exec(context.result);
     assert.ok(match, 'Content-Disposition must contain an ASCII filename');
     assert.match(match[1], /_1920p\\.mp4$/);
