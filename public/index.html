@@ -925,31 +925,6 @@
 
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
-            if (data.metadataVerificationPending) {
-                const note = document.createElement('div');
-                note.dataset.remoteProbeNote = 'true';
-                note.className = 'flex items-center gap-3 text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
-                note.setAttribute('role', 'status');
-                note.setAttribute('aria-live', 'polite');
-                const spinner = document.createElement('i');
-                spinner.className = 'fa-solid fa-circle-notch fa-spin shrink-0 text-base text-amber-200';
-                spinner.setAttribute('aria-hidden', 'true');
-                const message = document.createElement('span');
-                message.textContent = data.infoOnly
-                    ? 'Estamos preparando los formatos de descarga…'
-                    : 'Estamos comprobando las resoluciones reales de las opciones disponibles…';
-                note.append(spinner, message);
-                formatsList.appendChild(note);
-            } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
-                const note = document.createElement('p');
-                note.dataset.remoteProbeNote = 'true';
-                note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
-                note.textContent = Number(data.remoteProbe?.probed || 0) > 0
-                    ? 'Algunas resoluciones no pudieron verificarse todavía y se comprobarán al descargar.'
-                    : 'Algunas resoluciones no pudieron verificarse todavía y se comprobarán al descargar.';
-                formatsList.appendChild(note);
-            }
-
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
             const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
