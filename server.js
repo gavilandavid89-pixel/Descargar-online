@@ -1626,7 +1626,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 infoOnly: false,
                 notice: undefined
             } : providerData;
-            if (Array.isArray(data.formats)) data.formats = data.formats.map(format => ({ ...format, sourceLabel: 'GenDownload' }));
             const cacheEntry = {
                 time: Date.now(),
                 data,
@@ -4202,9 +4201,6 @@ app.post('/api/download-best', async (req, res) => {
                     const refreshedData = refreshedExternal?.data;
                     if (!refreshedData || !Array.isArray(refreshedExternal?.providerFormats)) {
                         throw new Error('GenDownload no devolvió formatos válidos al renovar el enlace firmado.');
-                    }
-                    if (Array.isArray(refreshedData.formats)) {
-                        refreshedData.formats = refreshedData.formats.map(format => ({ ...format, sourceLabel: 'GenDownload' }));
                     }
                     const refreshedEntry = {
                         time: Date.now(),
