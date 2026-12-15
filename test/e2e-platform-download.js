@@ -199,6 +199,16 @@ async function testPlatform(platform,rawUrl,hosts){
    const rawSnapshot=p.providerSnapshot;
    if(!rawSnapshot)throw new Error('No se capturó el snapshot completo de yt-dlp para TikTok');
    if(rawSnapshot.omittedFormats!==0||rawSnapshot.formats.length!==rawSnapshot.formatCount)throw new Error('El snapshot de yt-dlp omitió formatos');
+   const countNulls=value=>{
+    if(value===null)return 1;
+    if(Array.isArray(value))return value.reduce((sum,item)=>sum+countNulls(item),0);
+    if(value&&typeof value==='object')return Object.values(value).reduce((sum,item)=>sum+countNulls(item),0);
+    return 0;
+   };
+   const nullValueCount=countNulls(rawSnapshot);
+   if(!rawSnapshot.formats.some(item=>countNulls(item.fields)>0))throw new Error('El snapshot no conservó los campos null de los formatos reales de yt-dlp');
+   const snapshotText=JSON.stringify(rawSnapshot);
+   if(snapshotText.includes('[MAX_DEPTH]')||snapshotText.includes('[TRUNCATED]')||snapshotText.includes('__truncatedKeys'))throw new Error('El snapshot contiene marcadores de truncamiento');
    const indices=info.formats.map(format=>format.providerIndex);
    if(indices.some(index=>!Number.isInteger(index)))throw new Error('TikTok perdió providerIndex antes de llegar a /api/formats');
    if(new Set(indices).size!==indices.length)throw new Error('TikTok contiene providerIndex duplicados');
@@ -224,7 +234,7 @@ async function testPlatform(platform,rawUrl,hosts){
     formatNote:item.fields.format_note??null,vcodec:item.fields.vcodec??null,
     width:item.fields.width??null,height:item.fields.height??null
    }));
-   p.tiktokPriorityAudit={orientation:Number(info.formats[0]?.width||0)>Number(info.formats[0]?.height||0)?'landscape':(Number(info.formats[0]?.width||0)<Number(info.formats[0]?.height||0)?'portrait':'square-or-unknown'),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
+   p.tiktokPriorityAudit={nullValueCount,orientation:Number(info.formats[0]?.width||0)>Number(info.formats[0]?.height||0)?'landscape':(Number(info.formats[0]?.width||0)<Number(info.formats[0]?.height||0)?'portrait':'square-or-unknown'),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
     apiProviderIndices:indices,uiProviderIndices:uiOrder,droppedVideoFormats:dropped,
     selectedHighestPriorityIndex:Math.max(...indices)};
   }
