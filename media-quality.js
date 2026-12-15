@@ -35,7 +35,7 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {})
     }
 
     const qualityHeight = Math.min(width, height);
-    const tierMatch = /\b(\d{3,4})p\b/i.exec(String(reported.quality || ''));
+    const tierMatch = /\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i.exec(String(reported.quality || ''));
     const expectedTier = tierMatch ? Number(tierMatch[1]) : 0;
     let matches = true;
     let verificationMode = 'detected-after-download';
