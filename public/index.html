@@ -981,6 +981,14 @@
                 if (data.platform === 'youtube' && originalQualityLabel && originalQualityLabel !== resolutionLabel) {
                     details.push('Original: ' + originalQualityLabel);
                 }
+                const providerQuality = String(f.providerQuality || '').trim();
+                if (data.platform === 'youtube' && providerQuality && providerQuality !== originalQualityLabel && providerQuality !== resolutionLabel) {
+                    details.push('Calidad reportada: ' + providerQuality);
+                }
+                const providerFormatNote = String(f.providerFormatNote || '').trim();
+                if (data.platform === 'youtube' && providerFormatNote && providerFormatNote !== originalQualityLabel && providerFormatNote !== providerQuality && providerFormatNote !== f.providerResolution) {
+                    details.push('Nota: ' + providerFormatNote);
+                }
                 const providerResolution = String(f.providerResolution || '').trim();
                 if (data.platform === 'youtube' && providerResolution && providerResolution !== originalQualityLabel && /\d{3,5}\s*[x×]\s*\d{3,5}/i.test(providerResolution)) {
                     details.push('Dimensiones: ' + providerResolution);
