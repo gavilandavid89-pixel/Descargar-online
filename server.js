@@ -4196,10 +4196,25 @@ app.post('/api/download-best', async (req, res) => {
                         timeoutMs: 60000, deferCache: true, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
                     });
                     const refreshedEntry = refreshed?.cacheEntry;
-                    const refreshedFormat = refreshedEntry?.providerFormats?.find(item =>
-                        item.formatId === selected.formatId && item.label === providerFormat.label &&
-                        item.ext === providerFormat.ext && isAllowedGenDownloadStreamUrl(item.url)
+                    const refreshedCandidate = refreshedEntry?.providerFormats?.find(item =>
+                        String(item.formatId) === String(selected.formatId)
                     );
+                    const refreshedFormat = refreshedCandidate &&
+                        String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
+                        String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
+                        isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
+                        ? refreshedCandidate : null;
+                    console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
+                        cacheEntryAvailable: Boolean(refreshedEntry),
+                        providerFormatCount: refreshedEntry?.providerFormats?.length || 0,
+                        selectedFormatId: selected.formatId,
+                        candidateFound: Boolean(refreshedCandidate),
+                        expectedLabel: String(providerFormat.label || '').slice(0, 40),
+                        candidateLabel: String(refreshedCandidate?.label || '').slice(0, 40),
+                        expectedExt: String(providerFormat.ext || '').slice(0, 12),
+                        candidateExt: String(refreshedCandidate?.ext || '').slice(0, 12),
+                        candidateUrlAllowed: Boolean(refreshedCandidate && isAllowedGenDownloadStreamUrl(refreshedCandidate.url))
+                    }));
                     if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
                     providerFormat = refreshedFormat;
                     cacheInfoEntry(url, refreshedEntry);
