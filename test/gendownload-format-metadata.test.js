@@ -44,3 +44,10 @@ test('does not combine a partial explicit dimension with a conflicting label', (
         width: 0, height: 1080
     });
 });
+
+
+test('reads physical dimensions from a separate resolution field even when quality is only 1080p', () => {
+    assert.deepEqual(getGenDownloadReportedDimensions({ quality: '1080p', resolution: '1080x1920' }), {
+        width: 1080, height: 1920
+    });
+});
