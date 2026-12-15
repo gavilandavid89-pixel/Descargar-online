@@ -6,7 +6,7 @@ This document records the data contract observed in yt-dlp's TikTok extractor an
 
 ## What yt-dlp returns
 
-The top-level JSON can contain identifiers, title and description, duration and timestamp, view/like/share/comment/save counts, uploader and channel identity, music/track metadata, thumbnails, subtitles, availability, and a `formats` array. Exact keys vary by extraction path, post type, access state, and yt-dlp version. The runtime snapshot records the actual keys and values returned for each extraction rather than assuming every field exists.
+The top-level JSON can contain identifiers, title and description, duration and timestamp, view/like/share/comment/save counts, uploader and channel identity, music/track metadata, thumbnails, subtitles, availability, and a `formats` array. Exact keys vary by extraction path, post type, access state, and yt-dlp version. The runtime snapshot records every actual top-level key and every format field returned by each extraction, including explicit `null` values. It does not impose a depth, key-count, array-length, string-length, or format-count cap. JSON values are preserved recursively; transport URLs, signed URLs, cookies, headers, and credentials are redacted before diagnostics are emitted.
 
 ## Format fields to inspect
 
@@ -28,7 +28,7 @@ The top-level JSON can contain identifiers, title and description, duration and 
 | `audio_channels`, `asr`, `bits_per_sample` | Audio properties when available. |
 | `http_headers`, `cookies`, `fragments`, URL fields | Transport details; sensitive values are redacted. |
 
-Other fields may appear as yt-dlp evolves. The diagnostic snapshot is schema-dynamic and captures every returned key/value within safe limits.
+Other fields may appear as yt-dlp evolves. The diagnostic snapshot is schema-dynamic and captures every returned key/value, including nulls and nested arrays/objects. `webpage_url_domain` and `webpage_url_basename` remain visible as non-secret identifiers; actual URL values and transport/authentication fields remain redacted.
 
 ## What MediaGrab currently reads and what it does not retain
 
@@ -66,6 +66,19 @@ It now reads URL key metadata, applies the same portrait/landscape resolution-to
 
 ## Runtime diagnostics and safety
 
-Every successful yt-dlp extraction emits a `[yt-dlp provider snapshot]` structured log record with all top-level keys and sanitized metadata, raw format count, each format's provider index and sanitized fields, and the count of omitted formats if the response exceeds the cap.
+Every successful yt-dlp extraction emits a `[yt-dlp provider snapshot]` structured log record with all top-level keys and sanitized metadata, raw format count, every raw format in provider order, its exact `providerIndex`, and every field including explicit nulls. No diagnostic truncation limits are applied to format count, object keys, array items, nesting depth, or string length. The E2E provider report also embeds this snapshot so tests can compare the provider response with normalized/API/UI formats.
 
-URLs, URI values, cookies, headers, authorization data, tokens, signatures, secrets, passwords, file paths, and filenames are redacted. Nested arrays/objects and strings have safety limits to avoid unbounded logs. This diagnostic snapshot is not part of the public API response.
+Actual media URLs, URL values, cookies, headers, authorization data, tokens, signatures, secrets, passwords, local file paths, and filenames are redacted. Public webpage domain/basename identifiers and the opaque TikTok `url_key` descriptor remain visible. This diagnostic snapshot is not part of the public API response.
+
+## Real TikTok extraction audit
+
+The captured public TikTok sample returned 65 top-level keys and 8 raw format entries. The snapshot retained all 65 metadata keys, all 8 formats, nested fields, and explicit null values. The 8 formats included one audio-only entry, one watermarked video entry without a usable height, and six video variants with usable dimensions. The video normalizer exposed provider indices 2 through 7; the audio-only entry is handled separately, and the watermarked entry remains in the raw snapshot but is not advertised as a selectable resolution because yt-dlp did not provide a usable height for it.
+
+The live E2E test now checks that:
+- the full snapshot is present and reports zero omitted formats;
+- each normalized TikTok video format retains its integer provider index;
+- API format order remains ascending by original provider index (the provider's raw order);
+- the UI sorter presents those same formats in descending provider index (best provider-ranked format first);
+- the E2E download selects the first UI-ranked TikTok option rather than re-ranking by resolution or bitrate.
+
+The raw snapshot is the authoritative record of what yt-dlp returned. The normalized list is intentionally a subset of selectable video variants, not a replacement for the raw inventory.
