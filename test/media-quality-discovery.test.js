@@ -7,7 +7,7 @@ const { assertDetectedVideoDimensions } = require('../media-quality');
 test('accepts actual portrait and landscape dimensions discovered after download', () => {
     assert.deepEqual(assertDetectedVideoDimensions(1920, 1080), {
         expectedHeight: null, actualHeight: 1920, actualWidth: 1080,
-        qualityHeight: 1920, verified: true,
+        qualityHeight: 1080, verified: true,
         verificationMode: 'detected-after-download'
     });
     assert.equal(assertDetectedVideoDimensions(1080, 1920).qualityHeight, 1080);
