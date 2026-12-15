@@ -21,14 +21,14 @@ function getVideoResolutionLabel(format = {}) {
     const width = positiveDimension(format.width) || positiveDimension(format.providerReportedWidth);
     const quality = String(format.quality || format.resolution || format.formatNote || '').trim();
 
-    // YouTube y el resto de las etiquetas priorizan siempre la altura (H).
+    // La altura (H) es siempre la referencia principal.
     if (height > 0) return height + 'p';
 
     // Una cadena "ancho x alto" también contiene una altura explícita (segundo valor).
     const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
     if (dimensions) return Number(dimensions[2]) + 'p';
 
-    // Solo si falta H usamos la anchura (W), identificándola explícitamente en UI.
+    // Solo si falta H usamos la anchura (W); la interfaz la identifica en dorado.
     if (width > 0) return width + 'p';
 
     // Si el proveedor ya entrega una categoría, se conserva sin reinterpretarla.
