@@ -195,7 +195,7 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.match(source, /String\(item\.formatId\) === String\(selected\.formatId\)/);
     assert.match(source, /refreshedCandidate\.label.*providerFormat\.label/);
     assert.match(source, /firstByteTimeoutMs: 60000/);
-    assert.match(source, /yt-dlp no encontró la altura exacta solicitada/);
+    assert.match(source, /yt-dlp no encontró una pista que conserve exactamente la dimensión, categoría y estado de audio seleccionados/);
     assert.match(source, /https\.request\(parsed, \{/);
     assert.match(source, /lookup: \(_hostname, lookupOptions, callback\)/);
     assert.match(source, /transport: 'https_pinned_ipv4'/);
@@ -492,7 +492,7 @@ test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor
     const source = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
     assert.match(source, /verifiedByFfprobe:\s*true/);
     assert.match(source, /qualityTier:\s*String\(selected\.quality\s*\|\|\s*''\)/);
-    assert.match(source, /FFprobe verificó/);
+    assert.match(source, /FFprobe confirmó/);
     assert.match(source, /no pudo verificar las dimensiones reales/);
 });
 
@@ -784,21 +784,18 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
     assert.ok(e2e.includes('qualityUnverified===true'));
-    assert.ok(e2e.includes('selectedHeight===0?qualityHeight>0'));
+    assert.ok(e2e.includes('else heightMatches=qualityHeight>0;'));
     assert.ok(e2e.includes('VIDEO_ONLY_FORMATS_SUPPORTED'));
 });
 
 test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const start = ui.indexOf('function sortVideoFormatsByQuality(');
-    const end = ui.indexOf('function setTranscriptionMode(', start);
-    assert.ok(start >= 0 && end > start);
-    const helper = ui.slice(start, end);
-    const sorted = vm.runInNewContext(helper + `; sortVideoFormatsByQuality([
+    const { sortVideoFormatsByQuality } = require('../public/video-resolution');
+    const sorted = sortVideoFormatsByQuality([
         { formatId: 'low', quality: '720p' },
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
-    ], 'tiktok').map(format => format.formatId)`, { getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore });
+    ], 'youtube').map(format => format.formatId);
     assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
@@ -872,7 +869,7 @@ test('GenDownload separates a p-tier from physical dimensions throughout the dow
     assert.match(genBlock, /qualityUnverified: platform === 'youtube' \? !\(height > 0 && width > 0\) : !height/);
     assert.match(server, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width, platform === 'youtube' \? \{[\s\S]*?width: selected\.providerReportedWidth,[\s\S]*?height: selected\.providerReportedHeight,[\s\S]*?quality: selected\.quality/);
     const metadata = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-metadata.js'), 'utf8');
-    assert.match(metadata, /A provider's "1080p" is a quality tier, not a physical height/);
+    assert.match(metadata, /For YouTube, a "1080p" tier is not a physical H dimension/);
 });
 
 
