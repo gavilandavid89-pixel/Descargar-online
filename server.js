@@ -1231,7 +1231,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             return {
                 quality: label,
                 height: height || 0,
-                qualityUnverified: !height,
+                qualityUnverified: !(height > 0 && width > 0),
                 width,
                 fps,
                 ext,
