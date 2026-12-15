@@ -93,7 +93,7 @@
         .quality-loading-slash { position:absolute; left:0; top:50%; color:rgba(232,205,131,.30); font-size:clamp(28px, 5vw, 38px); line-height:1; font-weight:900; white-space:nowrap; text-shadow:0 0 8px rgba(214,182,106,.12); animation:qualitySlashSweep 2.1s linear infinite; }
         .quality-loading-slash::after { content:"/"; display:inline-block; margin-left:3px; opacity:0; animation:qualitySlashSecond 2.1s linear infinite; }
         .quality-row-label, .quality-row-action { position:relative; z-index:2; }
-        .quality-row-label-group, .quality-row-reported-dimension { position:relative; z-index:2; }
+        .quality-row-label-group, .quality-row-fallback-axis { position:relative; z-index:2; }
         @media (prefers-reduced-motion: reduce) { .quality-loading-slash, .quality-loading-slash::after { animation:none; } .quality-loading-slash { left:50%; transform:translate(-50%, -50%); } .quality-loading-slash::after { opacity:1; } }
 
         /* Ajustes de la portada MediaGrab Pro */
@@ -978,7 +978,7 @@
                 let fallbackAxisLabel = null;
                 if (resolutionAxis === 'W') {
                     fallbackAxisLabel = document.createElement('span');
-                    fallbackAxisLabel.className = 'quality-row-reported-dimension ml-1 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
+                    fallbackAxisLabel.className = 'quality-row-fallback-axis ml-1 inline-flex items-center rounded-md border border-amber-300/80 px-1.5 py-0.5 text-xs font-semibold text-amber-200';
                     fallbackAxisLabel.textContent = 'W';
                     fallbackAxisLabel.title = 'Calidad basada en anchura: no se informó la altura (H)';
                 }
