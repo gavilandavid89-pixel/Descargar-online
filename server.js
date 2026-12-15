@@ -15,7 +15,7 @@ const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('.
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { getGenDownloadReportedDimensions } = require('./gendownload-format-metadata');
-const { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat } = require('./youtube-format-policy');
+const { getYoutubeFallbackCriteria, selectYoutubeFallbackFormat } = require('./youtube-format-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -3172,9 +3172,8 @@ async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate,
     }));
     const extraction = await runYtDlp(args, { timeoutMs:45000, signal, killGraceMs:250 });
     const output = JSON.parse(extraction.stdout);
-    const candidates = normalizeFormats(output, 'youtube').filter(format => matchesYoutubeFallbackFormat(selected, format));
-    if (!candidates.length) throw new Error('yt-dlp no encontró una pista que conserve exactamente la dimensión o categoría seleccionada ('+criteria.value+'p); no se reducirá la calidad.');
-    const fallbackSelected = candidates.find(format => format.hasAudio === true) || candidates[0];
+    const fallbackSelected = selectYoutubeFallbackFormat(selected, normalizeFormats(output, 'youtube'));
+    if (!fallbackSelected) throw new Error('yt-dlp no encontró una pista que conserve exactamente la dimensión, categoría y estado de audio seleccionados ('+criteria.value+'p); no se reducirá la calidad.');
     const downloadResult = await downloadWithHeight(url, 'youtube', fallbackSelected, outputTemplate, signal);
     console.info('[youtube download fallback success]', JSON.stringify({
         provider:'yt-dlp', requestedQuality:criteria.value,
