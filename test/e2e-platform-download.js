@@ -226,16 +226,31 @@ async function testPlatform(platform,rawUrl,hosts){
    const uiOrder=sortVideoFormatsByQuality(uiDeduplicated,'tiktok').map(format=>format.providerIndex);
    const expectedUiOrder=[...indices].sort((a,b)=>b-a);
    if(JSON.stringify(uiOrder)!==JSON.stringify(expectedUiOrder))throw new Error('La interfaz no respeta el orden descendente de prioridad de yt-dlp');
-   const rawVideo=rawSnapshot.formats.filter(item=>item.fields&&item.fields.format_id&&String(item.fields.vcodec||'')!=='none');
    const normalizedSet=new Set(indices);
-   const dropped=rawVideo.filter(item=>!normalizedSet.has(item.providerIndex)).map(item=>({
-    providerIndex:item.providerIndex,formatId:item.fields.format_id,
-    reason:Number(item.fields.height||0)>0?'normalization_filter':'missing_usable_height',
-    formatNote:item.fields.format_note??null,vcodec:item.fields.vcodec??null,
-    width:item.fields.width??null,height:item.fields.height??null
-   }));
+   const rawFormatAudit=rawSnapshot.formats.map(item=>{
+    const fields=item.fields||{};
+    const formatId=fields.format_id==null?'':String(fields.format_id);
+    const vcodec=String(fields.vcodec||'');
+    const width=Number(fields.width||0),height=Number(fields.height||0);
+    const hasVideoEvidence=vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0));
+    const label=[fields.format_note,fields.resolution,fields.format,fields.format_id].filter(Boolean).join(' ');
+    const dimensions=/\d{3,4}\s*[x×]\s*\d{3,4}/i.test(label);
+    const tier=/\d{3,4}p\b/i.test(label);
+    const hasUsableHeight=height>0||dimensions||tier||/\b(?:4k|2k)\b/i.test(label);
+    const dropReasons=[];
+    if(!formatId)dropReasons.push('missing_format_id');
+    if(vcodec==='none')dropReasons.push('audio_only');
+    else if(!hasVideoEvidence)dropReasons.push('no_video_evidence');
+    if(hasVideoEvidence&&!hasUsableHeight)dropReasons.push('missing_usable_height');
+    return {providerIndex:item.providerIndex,formatId:formatId||null,vcodec:vcodec||null,
+     width:fields.width??null,height:fields.height??null,formatNote:fields.format_note??null,
+     hasVideoEvidence,hasUsableHeight,normalized:normalizedSet.has(item.providerIndex),dropReasons};
+   });
+   if(rawFormatAudit.length!==rawSnapshot.formatCount)throw new Error('La auditoría de filtros no clasificó todos los formatos crudos');
+   const rawVideo=rawFormatAudit.filter(item=>item.hasVideoEvidence);
+   const dropped=rawVideo.filter(item=>!item.normalized);
    p.tiktokPriorityAudit={nullValueCount,orientation:Number(info.formats[0]?.width||0)>Number(info.formats[0]?.height||0)?'landscape':(Number(info.formats[0]?.width||0)<Number(info.formats[0]?.height||0)?'portrait':'square-or-unknown'),rawFormatCount:rawSnapshot.formatCount,rawVideoFormatIndices:rawVideo.map(item=>item.providerIndex),
-    apiProviderIndices:indices,uiProviderIndices:uiOrder,droppedVideoFormats:dropped,
+    apiProviderIndices:indices,uiProviderIndices:uiOrder,rawFormatAudit,droppedVideoFormats:dropped,
     selectedHighestPriorityIndex:Math.max(...indices)};
   }
   collectProviderDiagnostics(p,info.diagnosticId,platform);
