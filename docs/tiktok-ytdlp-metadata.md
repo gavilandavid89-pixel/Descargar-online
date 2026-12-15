@@ -6,7 +6,7 @@ This document records the data contract observed in yt-dlp's TikTok extractor an
 
 ## What yt-dlp returns
 
-The top-level JSON can contain identifiers, title and description, duration and timestamp, view/like/share/comment/save counts, uploader and channel identity, music/track metadata, thumbnails, subtitles, availability, and a `formats` array. Exact keys vary by extraction path, post type, access state, and yt-dlp version. The runtime snapshot records every actual top-level key and every format field returned by each extraction, including explicit `null` values. It does not impose a depth, key-count, array-length, string-length, or format-count cap. JSON values are preserved recursively; transport URLs, signed URLs, cookies, headers, and credentials are redacted before diagnostics are emitted.
+The top-level JSON can contain identifiers, title and description, duration and timestamp, view/like/share/comment/save counts, uploader and channel identity, music/track metadata, thumbnails, subtitles, availability, and a `formats` array. Exact keys vary by extraction path, post type, access state, and yt-dlp version. The runtime snapshot records every actual top-level key and every format field returned by each extraction, including explicit `null` values. It does not impose a depth, key-count, array-length, string-length, or format-count cap. JSON values are preserved recursively; explicit `null` remains `null` even when its field name is sensitive. Non-null transport URLs, signed URLs, cookies, headers, and credentials are redacted before diagnostics are emitted.
 
 ## Format fields to inspect
 
@@ -75,7 +75,7 @@ Across the eight raw format objects, the observed field union had 25 keys:
 
 `format_id`, `url`, `ext`, `acodec`, `vcodec`, `protocol`, `audio_ext`, `video_ext`, `vbr`, `abr`, `tbr`, `resolution`, `aspect_ratio`, `filesize_approx`, `http_headers`, `format`, `format_note`, `preference`, `__needs_testing`, `dynamic_range`, `cookies`, `quality`, `filesize`, `width`, `height`.
 
-The sample explicitly contained nulls at top level (`playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm`, and flattened format properties) and inside format objects (`abr`, `tbr`, `aspect_ratio`, `filesize_approx`, `vbr`, `resolution`, and `format_note`, depending on the entry). Nested `_version` metadata also contained null Git-head values. These nulls are retained as JSON nulls; they are not converted to zero, empty strings, or omitted by the snapshot builder.
+The sample explicitly contained nulls at top level (`playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm`, and flattened format properties) and inside format objects (`abr`, `tbr`, `aspect_ratio`, `filesize_approx`, `vbr`, `resolution`, and `format_note`, depending on the entry). Nested `_version` metadata also contained null Git-head values. These nulls are retained as JSON nulls; they are not converted to zero, empty strings, or omitted by the snapshot builder, including nulls in sensitive URL/header/cookie fields.
 
 The live E2E accepts `TEST_TIKTOK_LANDSCAPE_URL` in addition to `TEST_TIKTOK_URL`, and the manual provider workflow exposes a separate landscape URL input. The same provider-index assertions run for either orientation. A live landscape run is only claimed when that optional URL is actually supplied to the workflow.
 
