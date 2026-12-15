@@ -32,7 +32,9 @@ function getVideoDimensions(format = {}, platform = '') {
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
     const parsedHeight = match ? positiveDimension(match[2], 7680) : 0;
     const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
-        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight);
+        (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight) &&
+        (!explicitWidth || !explicitHeight || explicitWidth * explicitHeight <= 7680 * 4320) &&
+        (!parsedWidth || !parsedHeight || parsedWidth * parsedHeight <= 7680 * 4320);
     return {
         width: explicitWidth || (dimensionsAgree ? parsedWidth : 0),
         height: explicitHeight || (dimensionsAgree ? parsedHeight : 0),
