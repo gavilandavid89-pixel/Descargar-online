@@ -1218,12 +1218,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';
             const label = String(providerLabel || (platform === 'youtube' ? '' : (height + 'p'))).slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
+            const providerResolution = platform === 'youtube' ? String(format?.resolution || '').slice(0, 80) : '';
             const vcodec = platform === 'youtube' ? String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80) : '';
             const acodec = platform === 'youtube' ? String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80) : '';
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height: height || 0, width, fps, vcodec, acodec, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, height: height || 0, width, fps, providerResolution, vcodec, acodec, bitrateKbps, estimatedBitrateKbps: 0,
                 qualityUnverified: platform === 'youtube' ? !(height > 0 && width > 0) : !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
@@ -1243,6 +1244,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
+                providerResolution,
                 vcodec,
                 acodec: acodec || null,
                 estimatedBitrateKbps: 0,
