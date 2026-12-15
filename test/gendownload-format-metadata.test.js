@@ -58,3 +58,13 @@ test('other platforms keep the legacy GenDownload p-tier height interpretation',
         width: 0, height: 1080
     });
 });
+
+
+test('YouTube provider parser accepts portrait 8K but rejects dimensions above the pixel budget', () => {
+    assert.deepEqual(getGenDownloadReportedDimensions({ resolution: '4320x7680' }, 'youtube'), {
+        width: 4320, height: 7680
+    });
+    assert.deepEqual(getGenDownloadReportedDimensions({ resolution: '7680x7680' }, 'youtube'), {
+        width: 0, height: 0
+    });
+});
