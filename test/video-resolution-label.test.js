@@ -93,3 +93,9 @@ test('non-YouTube keeps FPS-suffixed provider labels unchanged', () => {
     assert.equal(getVideoResolutionLabel({ quality: '1080p60' }, 'tiktok'), '1080p60');
     assert.equal(getVideoResolutionScore({ quality: '1080p60' }, 'tiktok'), 0);
 });
+
+
+test('uses a separate resolution field when the provider quality label is only a p-tier', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '1080p', resolution: '1080x1920' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ quality: '1080p', resolution: '1080x1920' }, 'youtube'), '');
+});
