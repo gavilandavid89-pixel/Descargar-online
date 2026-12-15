@@ -87,12 +87,13 @@
         }
 
 
-        @keyframes qualitySlashSweep { 0% { transform:translateX(-130%); } 82%, 100% { transform:translateX(calc(100% + 14px)); } }
-        @keyframes qualitySlashSecond { 0%, 34%, 82%, 100% { opacity:0; } 48%, 68% { opacity:1; } }
-        .quality-loading-track { position:absolute; left:10px; right:10px; bottom:3px; height:13px; overflow:hidden; pointer-events:none; z-index:1; }
-        .quality-loading-slash { position:absolute; left:0; top:-2px; color:#e8cd83; font-size:12px; line-height:13px; font-weight:800; text-shadow:0 0 5px #d6b66a70; animation:qualitySlashSweep 1.45s linear infinite; }
-        .quality-loading-slash::after { content:"/"; display:inline-block; margin-left:2px; opacity:0; animation:qualitySlashSecond 1.45s linear infinite; }
-        @media (prefers-reduced-motion: reduce) { .quality-loading-slash, .quality-loading-slash::after { animation:none; } .quality-loading-slash { left:50%; transform:translateX(-50%); } .quality-loading-slash::after { opacity:1; } }
+        @keyframes qualitySlashSweep { 0% { transform:translate(-120%, -50%); } 100% { transform:translate(calc(100vw + 120%), -50%); } }
+        @keyframes qualitySlashSecond { 0%, 28%, 78%, 100% { opacity:0; } 40%, 66% { opacity:1; } }
+        .quality-loading-track { position:absolute; inset:0; overflow:hidden; pointer-events:none; z-index:0; border-radius:inherit; }
+        .quality-loading-slash { position:absolute; left:0; top:50%; color:rgba(232,205,131,.30); font-size:clamp(28px, 5vw, 38px); line-height:1; font-weight:900; white-space:nowrap; text-shadow:0 0 8px rgba(214,182,106,.12); animation:qualitySlashSweep 2.1s linear infinite; }
+        .quality-loading-slash::after { content:"/"; display:inline-block; margin-left:3px; opacity:0; animation:qualitySlashSecond 2.1s linear infinite; }
+        .quality-row-label, .quality-row-action { position:relative; z-index:2; }
+        @media (prefers-reduced-motion: reduce) { .quality-loading-slash, .quality-loading-slash::after { animation:none; } .quality-loading-slash { left:50%; transform:translate(-50%, -50%); } .quality-loading-slash::after { opacity:1; } }
 
         /* Ajustes de la portada MediaGrab Pro */
         body > main .metallic-title { text-shadow:none !important; }
@@ -540,13 +541,14 @@
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
-            const fresh = Number(status?.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
             if (!status || status.status === 'starting' || status.status === 'running') {
-                element.textContent = 'Buscando enlaces de descarga…' + (fresh ? ' · Estado actualizado recientemente' : '');
+                element.className = 'flex items-center justify-center py-2';
+                element.setAttribute('aria-label', 'Buscando enlaces de descarga');
+                element.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-2xl text-amber-200" aria-hidden="true"></i>';
                 return;
             }
             if (status.status === 'completed') {
-                element.textContent = 'Enlaces encontrados. Preparando las calidades…';
+                element.replaceChildren();
                 return;
             }
             if (status.status === 'timeout') {
@@ -557,7 +559,7 @@
                 element.textContent = 'No se pudieron obtener los enlaces. Puedes volver a intentarlo.';
                 return;
             }
-            element.textContent = 'Preparando las opciones de descarga…';
+            element.replaceChildren();
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
             if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || '')) || formatsController.signal.aborted) return;
@@ -959,10 +961,10 @@
             availableFormats.forEach((f, index) => {
 
                 const btn = document.createElement('div');
-                btn.className = 'relative flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition' + (data.metadataVerificationPending ? ' pb-6' : '');
+                btn.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
 
                 const label = document.createElement('span');
-                label.className = 'font-semibold text-slate-200';
+                label.className = 'quality-row-label font-semibold text-slate-200';
                 const details = [];
                 const formatId = String(f.formatId || '');
                 const isProviderFormat = Boolean(f.directDownload) ||
@@ -997,7 +999,7 @@
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
-                actionBtn.className = 'bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
+                actionBtn.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
                 actionBtn.innerText = 'Descargar';
                 actionBtn.onclick = () => {
                     if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
