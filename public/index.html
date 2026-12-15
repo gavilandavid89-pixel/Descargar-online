@@ -982,7 +982,7 @@
                     details.push('Original: ' + originalQualityLabel);
                 }
                 const providerResolution = String(f.providerResolution || '').trim();
-                if (data.platform === 'youtube' && providerResolution && /\d{3,5}\s*[x×]\s*\d{3,5}/i.test(providerResolution)) {
+                if (data.platform === 'youtube' && providerResolution && providerResolution !== originalQualityLabel && /\d{3,5}\s*[x×]\s*\d{3,5}/i.test(providerResolution)) {
                     details.push('Dimensiones: ' + providerResolution);
                 }
                 const formatId = String(f.formatId || '');
