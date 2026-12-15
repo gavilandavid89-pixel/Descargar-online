@@ -823,21 +823,9 @@
                 return true;
             });
         }
-        function sortVideoFormatsByQuality(formats) {
+        function sortVideoFormatsByQuality(formats, platform = '') {
             const ordered = Array.isArray(formats) ? formats.slice() : [];
-            const resolutionScore = format => {
-                const height = Number(format.height || format.providerReportedHeight || 0);
-                const width = Number(format.width || format.providerReportedWidth || 0);
-                const raw = String(format.quality || format.resolution || format.formatNote || '');
-                const dimensions = raw.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
-                // Conserva el orden previo por lado corto para todas las plataformas.
-                if (width > 0 && height > 0) return Math.min(width, height) ** 2;
-                if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) ** 2;
-                if (height > 0) return height ** 2;
-                if (width > 0) return width ** 2;
-                const tier = raw.match(/\b(\d{3,4})p\b/i);
-                return tier ? Number(tier[1]) ** 2 : 0;
-            };
+            const resolutionScore = format => globalThis.getVideoResolutionScore(format, platform);
             const videoRate = format => {
                 const directKbps = Number(format.videoBitrateKbps || format.bitrateKbps || 0);
                 if (directKbps > 0) return directKbps;
@@ -957,7 +945,7 @@
             // Todas las plataformas presentan primero la mejor resolución.
             // También ordenamos etiquetas provisionales mientras FFprobe completa dimensiones.
             if (!isImage) {
-                const ordered = sortVideoFormatsByQuality(availableFormats);
+                const ordered = sortVideoFormatsByQuality(availableFormats, data.platform);
                 availableFormats.splice(0, availableFormats.length, ...ordered);
             }
             availableFormats.forEach((f, index) => {
