@@ -250,7 +250,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const unverified=selected.qualityUnverified===true||selectedHeight===0;
   const reportedWidth=Number(unverified?selected.providerReportedWidth||0:selected.width||0);
   const reportedHeight=Number(unverified?selected.providerReportedHeight||0:selectedHeight||0);
-  const tierMatch=unverified?String(selected.quality||'').match(/\\b(\\d{3,4})p\\b/i):null;
+  const tierPattern=platform==='youtube'?/\b(\d{3,4})p(?:\d{1,3}(?:fps)?)?\b/i:/\b(\d{3,4})p\b/i;
+  const tierMatch=unverified?String(selected.quality||'').match(tierPattern):null;
   let heightMatches=true,widthMatches=true,verificationMode='exact-selected-dimensions';
   if(unverified){
    verificationMode='dimensions-only';
