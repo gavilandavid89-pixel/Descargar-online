@@ -971,3 +971,23 @@ test('download filename keeps normalized quality and extension when the title is
     assert.match(match[1], /_1920p\.mp4$/);
     assert.ok(match[1].length <= 120);
 });
+
+test('TikTok presenta primero el formato de mayor prioridad entregado por yt-dlp', () => {
+    const { sortVideoFormatsByQuality } = require('../public/video-resolution');
+    const formats = [
+        { formatId: 'provider-low', providerIndex: 1, height: 1920, width: 1080, bitrateKbps: 9000 },
+        { formatId: 'provider-mid', providerIndex: 4, height: 1280, width: 720, bitrateKbps: 2000 },
+        { formatId: 'provider-best', providerIndex: 7, height: 360, width: 640, bitrateKbps: 200 }
+    ];
+    const ordered = sortVideoFormatsByQuality(formats, 'tiktok');
+    assert.deepEqual(ordered.map(format => format.providerIndex), [7, 4, 1]);
+    assert.deepEqual(ordered.map(format => format.formatId), ['provider-best', 'provider-mid', 'provider-low']);
+});
+
+test('el endpoint público conserva providerIndex únicamente para TikTok', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /\.\.\.\(platform === 'tiktok' \? \{ providerIndex: f\.providerIndex \} : \{\}\)/);
+    assert.match(source, /platform === 'tiktok'\)\),\s*audioFormats:/);
+    assert.match(source, /if \(!includeProviderIndex\) delete publicFormat\.providerIndex/);
+    assert.match(source, /data\.platform === 'tiktok'\)/);
+});
