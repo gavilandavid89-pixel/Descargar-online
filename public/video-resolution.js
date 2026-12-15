@@ -19,9 +19,8 @@ function getVideoResolutionLabel(format = {}) {
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2])) + 'p';
     if (quality) return quality;
 
-    // Con una sola dimensión no podemos saber la orientación ni el lado corto.
-    if (Number.isFinite(height) && height > 0) return 'Alto: ' + height + ' px';
-    if (Number.isFinite(width) && width > 0) return 'Ancho: ' + width + ' px';
+    // Una sola dimensión no permite determinar la categoría de calidad.
+    // No mostramos medidas sueltas en la barra: esperamos una etiqueta de calidad.
     return '';
 }
 
