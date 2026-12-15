@@ -247,8 +247,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const selectedHeight=Number(selected.height);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
   const widthKnown=Number(selected.width)>0;
-  const qualityHeight=actualHeight;
-  const heightMatches=selectedHeight===0?qualityHeight>0:actualHeight===selectedHeight;
+  const qualityHeight=Math.min(actualWidth,actualHeight);
+  const heightMatches=selectedHeight===0?qualityHeight>0:(widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight);
   const headerMatches=actualHeightHeader===actualHeight;
   const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
