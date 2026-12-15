@@ -4,37 +4,52 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
 
-test('uses height as the primary resolution dimension in portrait and landscape', () => {
-    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }), '1920p');
-    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }), '1080p');
-    assert.equal(getVideoResolutionLabel({ width: 720, height: 1280 }), '1280p');
-    assert.equal(getVideoResolutionLabel({ width: 1280, height: 720 }), '720p');
-    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }), '');
+test('YouTube usa H en horizontal y W en vertical', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1920, height: 1080 }, 'youtube'), '');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }, 'youtube'), '');
+    assert.equal(getVideoResolutionLabel({ width: 1280, height: 720 }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionLabel({ width: 720, height: 1280 }, 'youtube'), '720p');
 });
 
-test('uses width only when height is missing and marks the fallback axis', () => {
-    assert.equal(getVideoResolutionLabel({ width: 1080 }), '1080p');
-    assert.equal(getVideoResolutionAxis({ width: 1080 }), 'W');
-    assert.equal(getVideoResolutionLabel({ providerReportedWidth: 1280 }), '1280p');
-    assert.equal(getVideoResolutionAxis({ providerReportedWidth: 1280 }), 'W');
-    assert.equal(getVideoResolutionLabel({ providerReportedHeight: 720, providerReportedWidth: 1280 }), '720p');
-    assert.equal(getVideoResolutionAxis({ providerReportedHeight: 720, providerReportedWidth: 1280 }), '');
+test('YouTube cuadrado puede usar cualquiera de los dos ejes sin insignia', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1080 }, 'youtube'), '');
 });
 
-test('uses the height encoded in provider dimension strings', () => {
-    assert.equal(getVideoResolutionLabel({ quality: '1920×1080' }), '1080p');
-    assert.equal(getVideoResolutionLabel({ quality: '720x1280' }), '1280p');
-    assert.equal(getVideoResolutionAxis({ width: 1920, quality: '1920x1080' }), '');
+test('YouTube usa la dimensión disponible y la identifica como respaldo', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1920 }, 'youtube'), '1920p');
+    assert.equal(getVideoResolutionAxis({ width: 1920 }, 'youtube'), 'W');
+    assert.equal(getVideoResolutionLabel({ height: 1920 }, 'youtube'), '1920p');
+    assert.equal(getVideoResolutionAxis({ height: 1920 }, 'youtube'), 'H');
+    assert.equal(getVideoResolutionLabel({ providerReportedWidth: 1280 }, 'youtube'), '1280p');
+    assert.equal(getVideoResolutionAxis({ providerReportedWidth: 1280 }, 'youtube'), 'W');
+    assert.equal(getVideoResolutionLabel({ providerReportedHeight: 720 }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionAxis({ providerReportedHeight: 720 }, 'youtube'), 'H');
 });
 
-test('uses provider quality tiers or text when dimensions are unavailable', () => {
-    assert.equal(getVideoResolutionLabel({ quality: '1080p' }), '1080p');
-    assert.equal(getVideoResolutionLabel({ quality: '1080p · MP4 · 4.5 Mbps' }), '1080p');
-    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt' }), 'Archivo original · Cobalt');
-    assert.equal(getVideoResolutionLabel({}), '');
+test('YouTube interpreta las dimensiones de texto en el mismo orden ancho × alto', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '1920×1080' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: '720x1280' }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionAxis({ quality: '720x1280' }, 'youtube'), '');
 });
 
-test('verified or provider-reported height takes precedence over width and provider text', () => {
-    assert.equal(getVideoResolutionLabel({ width: 1920, height: 720, quality: '1080p' }), '720p');
-    assert.equal(getVideoResolutionLabel({ providerReportedWidth: 1920, providerReportedHeight: 720, quality: '1080p' }), '720p');
+test('YouTube conserva una etiqueta explícita cuando no hay dimensiones', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '1080p' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original' }, 'youtube'), 'Archivo original');
+    assert.equal(getVideoResolutionLabel({}, 'youtube'), '');
+});
+
+test('las demás plataformas conservan la política anterior del lado corto', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'tiktok'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'instagram'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }, 'tiktok'), '');
+    assert.equal(getVideoResolutionLabel({ height: 1920 }, 'tiktok'), 'Alto: 1920 px');
+    assert.equal(getVideoResolutionLabel({ width: 1080 }, 'instagram'), 'Ancho: 1080 px');
+});
+
+test('las dimensiones verificadas prevalecen sobre etiquetas contradictorias', () => {
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920, quality: '720p' }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 720, quality: '1080p' }, 'youtube'), '720p');
 });
