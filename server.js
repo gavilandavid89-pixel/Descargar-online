@@ -4412,7 +4412,7 @@ app.post('/api/download-best', async (req, res) => {
                 quality: selected.quality,
                 platform
             } : undefined)
-            : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
+            : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0), platform);
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
             actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
@@ -4431,7 +4431,7 @@ app.post('/api/download-best', async (req, res) => {
         res.setHeader('Content-Type', mimeByExtension[finalExtension] || 'application/octet-stream');
         res.setHeader(
             'Content-Disposition',
-            contentDisposition(info.title, finalProbe.height, finalExtension)
+            contentDisposition(info.title, platform === 'youtube' ? qualityVerification.qualityHeight : finalProbe.height, finalExtension)
         );
         res.setHeader('X-Requested-Height', selected.qualityUnverified === true ? 'unreported' : String(height));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
