@@ -59,12 +59,27 @@ test('FPS suffixes are normalized for YouTube tiers only', () => {
 });
 
 
-test('a lone YouTube H dimension remains the H-based tier for portrait fallback', () => {
-    const result = assertDetectedVideoDimensions(1920, 1080, {
-        height: 1920, platform: 'youtube'
+test('a lone YouTube H dimension is accepted only when final orientation is horizontal or square', () => {
+    const result = assertDetectedVideoDimensions(1080, 1920, {
+        height: 1080, platform: 'youtube'
     });
-    assert.equal(result.qualityHeight, 1920);
+    assert.equal(result.qualityHeight, 1080);
     assert.equal(result.verificationMode, 'provider-reported-dimension');
+    assert.throws(
+        () => assertDetectedVideoDimensions(1920, 1080, { height: 1920, platform: 'youtube' }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
+
+test('a lone YouTube W dimension is accepted only when final orientation is vertical or square', () => {
+    const result = assertDetectedVideoDimensions(1920, 1080, {
+        width: 1080, platform: 'youtube'
+    });
+    assert.equal(result.qualityHeight, 1080);
+    assert.throws(
+        () => assertDetectedVideoDimensions(720, 1080, { width: 1080, platform: 'youtube' }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
 });
 
 
