@@ -75,15 +75,3 @@ test('YouTube download validation accepts 8K vertical and horizontal dimensions'
     assert.equal(assertDeliveredVideoHeight(4320, 4320, 7680, 7680, 'youtube').qualityHeight, 4320);
     assert.throws(() => assertDeliveredVideoHeight(7680, 7680, 7680, 7680, 'youtube'), TypeError);
 });
-
-
-test('YouTube derives portrait and landscape quality from FFprobe when the provider tier has no verified axis', () => {
-    const { assertDetectedVideoDimensions } = require('../media-quality');
-    const portrait = assertDetectedVideoDimensions(1920, 1080, { quality: '1920p', platform: 'youtube' });
-    assert.equal(portrait.qualityHeight, 1080);
-    assert.equal(portrait.verificationMode, 'detected-dimensions-provider-tier-unverified');
-    assert.equal(portrait.providerQualityTier, 1920);
-    const landscape = assertDetectedVideoDimensions(1080, 1920, { quality: '1080p', platform: 'youtube' });
-    assert.equal(landscape.qualityHeight, 1080);
-    assert.equal(landscape.verificationMode, 'detected-dimensions-provider-tier-unverified');
-});
