@@ -4,6 +4,7 @@ const SENSITIVE_FIELD = /(?:^|_)(?:url|uri|cookie|cookies|headers?|authorization
 
 function isSensitiveField(key) {
     const normalized = String(key).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+    if (normalized === 'url_key') return false;
     return SENSITIVE_FIELD.test(normalized);
 }
 
