@@ -50,8 +50,8 @@ function getVideoResolutionScore(format = {}, platform = '') {
     } else if (width > 0) {
         resolution = width;
     } else {
-        const dimensions = quality.match(/(\\d{3,5})\\s*[x×]\\s*(\\d{3,5})/i);
-        const tier = quality.match(/\\b(\\d{3,4})p\\b/i);
+        const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+        const tier = quality.match(/\b(\d{3,4})p\b/i);
         resolution = dimensions
             ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
             : (tier ? Number(tier[1]) : 0);
