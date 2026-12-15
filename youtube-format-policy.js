@@ -36,4 +36,23 @@ function matchesYoutubeFallbackFormat(selected, candidate) {
     return false;
 }
 
-module.exports = { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat };
+function selectYoutubeFallbackFormat(selected, candidates = []) {
+    let matching = candidates.filter(candidate => matchesYoutubeFallbackFormat(selected, candidate));
+    if (selected?.hasAudio === true) matching = matching.filter(candidate => candidate.hasAudio === true);
+    else if (selected?.hasAudio === false) matching = matching.filter(candidate => candidate.hasAudio === false);
+
+    matching.sort((a, b) =>
+        Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0) ||
+        Number(b.fps || 0) - Number(a.fps || 0) ||
+        Number(b.filesize || 0) - Number(a.filesize || 0)
+    );
+    if (!matching.length) return null;
+
+    const chosen = { ...matching[0] };
+    if (selected?.hasAudio === false) {
+        chosen.canCombineAudio = selected.canCombineAudio === true && chosen.canCombineAudio === true;
+    }
+    return chosen;
+}
+
+module.exports = { getYoutubeFallbackCriteria, matchesYoutubeFallbackFormat, selectYoutubeFallbackFormat };
