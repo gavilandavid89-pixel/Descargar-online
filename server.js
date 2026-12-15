@@ -950,6 +950,7 @@ function normalizeFormats(output, platform = '') {
         f._hasVideoEvidence && f._normalizedHeight > 0
     ).map(f => ({
         formatId: String(f.format_id),
+        providerIndex: Number.isInteger(f._providerIndex) ? f._providerIndex : null,
         height: Number(f._normalizedHeight),
         width: Number(f._normalizedWidth || 0),
         fps: Number(f.fps || 0),
@@ -998,7 +999,8 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false,
         vcodec: f.vcodec && f.vcodec !== 'unknown' ? f.vcodec : '',
         acodec: f.acodec || null,
-        formatId: f.formatId
+        formatId: f.formatId,
+        providerIndex: f.providerIndex
     }));
 }
 
@@ -1016,7 +1018,6 @@ function normalizeAudioFormats(output) {
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
         formatId: String(f.format_id),
-        providerIndex: Number.isInteger(f._providerIndex) ? f._providerIndex : null
     }));
 }
 

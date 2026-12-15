@@ -1,9 +1,16 @@
 'use strict';
 
-const SENSITIVE_FIELD = /(?:url|uri|cookie|header|authorization|token|signature|secret|password|filepath|filename)/i;
+const SENSITIVE_FIELD = /(?:^|_)(?:url|uri|cookie|cookies|headers?|authorization|token|signature|secret|password|filepath|filename)(?:$|_)/i;
+
+function isSensitiveDiagnosticField(key) {
+    const normalized = String(key).replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
+    // UrlKey is an opaque quality/codec/bitrate descriptor, not a media URL.
+    if (normalized === 'url_key') return false;
+    return SENSITIVE_FIELD.test(normalized);
+}
 
 function sanitizeYtDlpDiagnosticValue(value, key = '', depth = 0) {
-    if (SENSITIVE_FIELD.test(String(key))) return '[REDACTED]';
+    if (isSensitiveDiagnosticField(key)) return '[REDACTED]';
     if (depth > 5) return '[MAX_DEPTH]';
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
     if (typeof value === 'string') {

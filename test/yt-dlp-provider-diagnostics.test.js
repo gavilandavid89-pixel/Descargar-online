@@ -19,11 +19,12 @@ test('snapshot redacts URLs, cookies, headers, and signed credentials', () => {
     const snapshot = buildYtDlpProviderSnapshot({
         thumbnail: 'https://cdn.example/thumb.jpg?token=secret',
         http_headers: { Cookie: 'session=secret', Authorization: 'Bearer secret' },
-        formats: [{ url: 'https://cdn.example/video.mp4?sig=secret', format_id: 'x', cookie: 'session=secret' }]
+        formats: [{ url: 'https://cdn.example/video.mp4?sig=secret', url_key: 'v0900_h264_720p_1500000', format_id: 'x', cookie: 'session=secret' }]
     });
     assert.equal(snapshot.metadata.thumbnail, '[URL REDACTED]');
     assert.equal(snapshot.metadata.http_headers, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.url, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.cookie, '[REDACTED]');
+    assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
     assert.equal(JSON.stringify(snapshot).includes('secret'), false);
 });
