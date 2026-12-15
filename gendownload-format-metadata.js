@@ -13,9 +13,9 @@ function firstDimension(format, keys, maximum) {
     return 0;
 }
 
-// A provider's "1080p" is a quality tier, not a physical height.
-// Only explicit W/H fields or a full "width x height" string are dimensions.
-function getGenDownloadReportedDimensions(format = {}) {
+function getGenDownloadReportedDimensions(format = {}, platform = '') {
+    const isYoutube = String(platform).toLowerCase() === 'youtube';
+    const label = String(format.label || format.quality || format.resolution || format.format_note || format.format || '');
     const dimensionLabel = [format.label, format.quality, format.resolution, format.format_note, format.format]
         .map(value => String(value || ''))
         .find(value => /(\d{3,5})\s*[x×]\s*(\d{3,5})/i.test(value)) || '';
@@ -24,6 +24,18 @@ function getGenDownloadReportedDimensions(format = {}) {
     const explicitHeight = firstDimension(format, ['height', 'resolutionHeight', 'videoHeight'], 4320);
     const parsedWidth = match ? positiveDimension(match[1], 7680) : 0;
     const parsedHeight = match ? positiveDimension(match[2], 4320) : 0;
+
+    if (!isYoutube) {
+        // Legacy parsing for other GenDownload fallbacks remains unchanged.
+        const tier = /(\d{3,4})\s*p\b/i.exec(label);
+        const heightFromLabel = /\b4k\b/i.test(label) ? 2160 : (/\b2k\b/i.test(label) ? 1440 : (tier ? Number(tier[1]) : 0));
+        return {
+            width: explicitWidth || parsedWidth,
+            height: explicitHeight || parsedHeight || heightFromLabel
+        };
+    }
+
+    // For YouTube, a "1080p" tier is not a physical H dimension.
     const dimensionsAgree = (!explicitWidth || !parsedWidth || explicitWidth === parsedWidth) &&
         (!explicitHeight || !parsedHeight || explicitHeight === parsedHeight);
     return {
