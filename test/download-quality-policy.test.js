@@ -52,6 +52,9 @@ test('YouTube portrait 8K is advertisable and selectable within the pixel budget
     const portrait8k = { formatId: 'yt-portrait-8k', width: 4320, height: 7680 };
     assert.equal(isAdvertisableVideoFormat(portrait8k, 'youtube'), true);
     assert.equal(selectExactVideoFormat([portrait8k], 7680, 'yt-portrait-8k', 'youtube').formatId, 'yt-portrait-8k');
+    const landscape8k = { formatId: 'yt-landscape-8k', width: 7680, height: 4320 };
+    assert.equal(isAdvertisableVideoFormat(landscape8k, 'youtube'), true);
+    assert.equal(selectExactVideoFormat([landscape8k], 4320, 'yt-landscape-8k', 'youtube').formatId, 'yt-landscape-8k');
     assert.equal(isAdvertisableVideoFormat(portrait8k, 'tiktok'), false);
 });
 
