@@ -116,8 +116,9 @@ async function post(path,payload,timeout){
 }
 async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
  const started=Date.now();
+ let extraction=null;
  try{
-  const extraction=await post('/api/formats',{url:rawUrl},150000);
+  extraction=await post('/api/formats',{url:rawUrl},150000);
   reportPlatform.remoteAnalysis={initialFormatsMs:extraction.elapsedMs,httpStatus:extraction.response.status};
   if(!extraction.response.ok||!extraction.data.analysisId){
    reportPlatform.remoteAnalysis.status='not_started';
@@ -166,7 +167,7 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
   return extraction;
  }catch(error){
   reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
-  return null;
+  return extraction;
  }
 }
 
