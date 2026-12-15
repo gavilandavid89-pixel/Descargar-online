@@ -540,8 +540,9 @@
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
+            const fresh = Number(status?.tickAt || 0) > 0 && Date.now() - Number(status.tickAt) < 10000;
             if (!status || status.status === 'starting' || status.status === 'running') {
-                element.textContent = 'Buscando enlaces de descarga…';
+                element.textContent = 'Buscando enlaces de descarga…' + (fresh ? ' · Estado actualizado recientemente' : '');
                 return;
             }
             if (status.status === 'completed') {
