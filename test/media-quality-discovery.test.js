@@ -18,3 +18,32 @@ test('rejects files whose dimensions remain unavailable or invalid', () => {
         assert.throws(() => assertDetectedVideoDimensions(height, width), TypeError);
     }
 });
+
+
+test('verifies an unprobed provider tier against the short edge after download', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    assert.equal(assertDetectedVideoDimensions(1920, 1080, { quality: '1080p' }).qualityHeight, 1080);
+    assert.throws(
+        () => assertDetectedVideoDimensions(1280, 720, { quality: '1080p' }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
+
+test('verifies one reported physical axis against the matching FFprobe dimension', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    assert.equal(assertDetectedVideoDimensions(1920, 1080, { width: 1080 }).verificationMode, 'provider-reported-dimension');
+    assert.equal(assertDetectedVideoDimensions(1080, 1920, { height: 1080 }).actualHeight, 1080);
+    assert.throws(
+        () => assertDetectedVideoDimensions(1920, 1080, { height: 1080 }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
+
+test('verifies both provider dimensions exactly and rejects a mismatched format', () => {
+    const { assertDetectedVideoDimensions } = require('../media-quality');
+    assert.equal(assertDetectedVideoDimensions(1920, 1080, { width: 1080, height: 1920 }).verified, true);
+    assert.throws(
+        () => assertDetectedVideoDimensions(1280, 720, { width: 1080, height: 1920 }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
+});
