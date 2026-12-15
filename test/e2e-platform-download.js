@@ -274,13 +274,7 @@ async function testPlatform(platform,rawUrl,hosts){
     heightMatches=actualHeight===reportedHeight&&actualHeight<=actualWidth;verificationMode='provider-reported-height';
     widthMatches=heightMatches;
    }else if(expectedTier>0){
-    if(platform==='youtube'){
-     // The provider's tier has no verified W/H axis. FFprobe dimensions are
-     // authoritative; the displayed YouTube tier is normalized after orientation is known.
-     heightMatches=qualityHeight>0;verificationMode='dimensions-only-provider-tier-unverified';
-    }else{
-     heightMatches=qualityHeight===expectedTier;verificationMode='provider-quality-tier';
-    }
+    heightMatches=qualityHeight===expectedTier;verificationMode='provider-quality-tier';
    }else heightMatches=qualityHeight>0;
   }else if(platform==='youtube'){
    widthMatches=reportedWidth===0||actualWidth===reportedWidth;
