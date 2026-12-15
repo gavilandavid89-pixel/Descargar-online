@@ -234,12 +234,16 @@ async function testPlatform(platform,rawUrl,hosts){
     const formatId=fields.format_id==null?'':String(fields.format_id);
     const vcodec=String(fields.vcodec||'');
     const width=Number(fields.width||0),height=Number(fields.height||0);
-    const invalidDimensions=(width>0&&!Number.isInteger(width))||(height>0&&!Number.isInteger(height))||width>7680||height>4320||(width>0&&height>0&&width*height>7680*4320);
-    const hasVideoEvidence=vcodec==='none'?false:(Boolean(vcodec)||(width>0&&height>0));
     const label=[fields.format_note,fields.resolution,fields.format,fields.format_id].filter(Boolean).join(' ');
-    const dimensions=/\d{3,4}\s*[x×]\s*\d{3,4}/i.test(label);
-    const tier=/\d{3,4}p\b/i.test(label);
-    const hasUsableHeight=height>0||dimensions||tier||/\b(?:4k|2k)\b/i.test(label);
+    const dimensions=/\d{3,5}\s*[x×]\s*\d{3,5}/i.exec(label);
+    const tier=/\b(\d{3,4})p\b/i.exec(label);
+    const inferredWidth=dimensions?Number(dimensions[1]):0;
+    const inferredHeight=dimensions?Number(dimensions[2]):(tier?Number(tier[1]):(/\b4k\b/i.test(label)?2160:(/\b2k\b/i.test(label)?1440:0)));
+    const effectiveWidth=width||inferredWidth,effectiveHeight=height||inferredHeight;
+    const invalidDimensions=(width>0&&!Number.isInteger(width))||(height>0&&!Number.isInteger(height))||width>7680||height>4320||
+     effectiveWidth>7680||effectiveHeight>4320||(effectiveWidth>0&&effectiveHeight>0&&effectiveWidth*effectiveHeight>7680*4320);
+    const hasVideoEvidence=vcodec==='none'?false:(Boolean(vcodec)||(effectiveWidth>0&&effectiveHeight>0));
+    const hasUsableHeight=effectiveHeight>0;
     const dropReasons=[];
     if(!formatId)dropReasons.push('missing_format_id');
     if(invalidDimensions)dropReasons.push('invalid_dimensions');
