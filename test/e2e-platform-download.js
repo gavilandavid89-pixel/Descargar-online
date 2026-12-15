@@ -302,6 +302,14 @@ async function testPlatform(platform,rawUrl,hosts){
   const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
+  if(platform==='tiktok'){
+   const selectedOrientation=Number(selected.width||0)>Number(selected.height||0)?'landscape':(Number(selected.width||0)<Number(selected.height||0)?'portrait':'square-or-unknown');
+   const actualOrientation=actualWidth>actualHeight?'landscape':(actualWidth<actualHeight?'portrait':'square-or-unknown');
+   if(selectedOrientation!==actualOrientation)throw new Error('TikTok descargó una orientación distinta a la variante seleccionada: '+selectedOrientation+' -> '+actualOrientation);
+   p.tiktokPriorityAudit.selectedOrientation=selectedOrientation;
+   p.tiktokPriorityAudit.actualOrientation=actualOrientation;
+   p.tiktokPriorityAudit.actualDimensions={width:actualWidth,height:actualHeight};
+  }
   const selectedHeight=Number(selected.height);
   const actualWidthHeader=Number(response.headers.get('x-actual-width')||0);
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
