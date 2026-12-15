@@ -66,6 +66,9 @@ test('snapshot retains safe URL-related metadata while redacting actual URLs and
     assert.equal(snapshot.metadata.webpage_url_domain, 'www.tiktok.com');
     assert.equal(snapshot.metadata.webpage_url_basename, 'video/123456');
     assert.equal(snapshot.metadata.channel_url, '[REDACTED]');
+    const withInlineUrl = buildYtDlpProviderSnapshot({ description: 'caption before https://cdn.example/signed?token=secret after caption' });
+    assert.equal(withInlineUrl.metadata.description, 'caption before [URL REDACTED] after caption');
+
     assert.equal(snapshot.formats[0].fields.url, '[REDACTED]');
     assert.equal(snapshot.formats[0].fields.url_key, 'v0900_h264_720p_1500000');
 });
