@@ -71,9 +71,15 @@ function getVideoResolutionScore(format = {}, platform = '') {
         } else {
             const dimensions = quality.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
             const tier = getQualityTier(quality);
-            resolution = dimensions
-                ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
-                : tier;
+            if (dimensions) {
+                const dimensionWidth = positiveDimension(dimensions[1], 7680);
+                const dimensionHeight = positiveDimension(dimensions[2], 7680);
+                resolution = dimensionWidth > 0 && dimensionHeight > 0 && dimensionWidth * dimensionHeight <= 7680 * 4320
+                    ? Math.min(dimensionWidth, dimensionHeight)
+                    : 0;
+            } else {
+                resolution = tier;
+            }
         }
         return resolution > 0 ? resolution ** 2 : 0;
     }
