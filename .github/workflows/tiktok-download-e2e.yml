@@ -10,14 +10,6 @@ on:
       - test/e2e-platform-download.js
       - test/format-dedup.test.js
       - public/index.html
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/workflows/tiktok-download-e2e.yml
-      - test/e2e-platform-download.js
-      - test/format-dedup.test.js
-      - public/index.html
 
 permissions:
   contents: read
@@ -31,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
+      DOWNLOADER_BASE_URL: https://descargar-online-instagram-test.onrender.com
       TEST_TIKTOK_URL: https://vt.tiktok.com/ZSG1kJyxA/
     steps:
       - name: Checkout
@@ -52,6 +44,24 @@ jobs:
 
       - name: Run frontend format deduplication tests
         run: npm test
+
+      - name: Wait for staging to run this exact commit
+        env:
+          BASE_URL: https://descargar-online-instagram-test.onrender.com
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          for attempt in $(seq 1 60); do
+            code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 20 "$BASE_URL/api/health" || true)
+            commit=$(jq -r '.commit // empty' /tmp/health.json 2>/dev/null || true)
+            if [ "$code" = "200" ] && grep -q '"ok":true' /tmp/health.json && [ "$commit" = "$EXPECTED_COMMIT" ]; then
+              echo "Staging is healthy on expected commit $commit."
+              exit 0
+            fi
+            echo "Waiting for staging commit ($attempt/60, HTTP $code, commit ${commit:-unknown})."
+            sleep 5
+          done
+          cat /tmp/health.json || true
+          exit 1
 
       - name: Run TikTok end-to-end test
         run: node test/e2e-platform-download.js

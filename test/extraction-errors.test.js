@@ -12,6 +12,7 @@ const cases = [
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
     ['PROVIDER_ERROR', 'Provider returned API error'],
     ['NO_DOWNLOADABLE_MEDIA', 'No video formats found'],
+    ['MEDIA_RESPONSE_EMPTY', 'Instagram sent an empty media response'],
     ['MEDIA_PROTECTED', 'DRM protected media Widevine'],
     ['INVALID_PROVIDER_RESPONSE', 'Unexpected token in JSON response'],
     ['DOWNLOAD_INTERRUPTED', 'Download interrupted: Premature close'],
@@ -44,10 +45,10 @@ for (const [expected, detail] of cases) {
     });
 }
 
-test('un error no reconocido conserva el código 137 como valor público', () => {
+test('un error no reconocido usa un código explícito que no se confunde con SIGKILL', () => {
     assert.equal(classifyExtractionFailure('youtube', 'misterious extractor failure'), null);
-    assert.equal(diagnosticCode(null), 137);
-    assert.equal(UNKNOWN_DIAGNOSTIC_CODE, 137);
+    assert.equal(diagnosticCode(null), 'EXTRACTION_FAILED');
+    assert.equal(UNKNOWN_DIAGNOSTIC_CODE, 'EXTRACTION_FAILED');
 });
 
 test('un enlace inválido no se confunde con contenido inexistente', () => {
@@ -59,13 +60,13 @@ test('un bloqueo de inicio de sesión no se etiqueta como contenido privado', ()
     assert.equal(classifyExtractionFailure('youtube', 'Sign in to confirm your age').code, 'LOGIN_REQUIRED');
 });
 
-test('las rutas públicas muestran el mensaje catalogado o literalmente 137', () => {
+test('las rutas públicas usan un fallback legible para errores desconocidos', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /buildPublicError\(platform/);
     assert.doesNotMatch(server, /Ha ocurrido un error inesperado\. Inténtalo de nuevo más tarde\./);
-    assert.equal(String(diagnosticCode(null)), '137');
+    assert.equal(String(diagnosticCode(null)), 'EXTRACTION_FAILED');
 });
 
 test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => {
@@ -129,7 +130,7 @@ test('integración: cada error catalogado llega a la función real de mensajes d
     }
 });
 
-test('integración: un error desconocido aparece como Error 137 y no como un mensaje genérico', () => {
+test('integración: un error desconocido muestra un mensaje útil sin inventar el código 137', () => {
     const fs = require('node:fs');
     const path = require('node:path');
     const vm = require('node:vm');
@@ -138,10 +139,10 @@ test('integración: un error desconocido aparece como Error 137 y no como un men
     const end = html.indexOf('function formatDuration(', start);
     const frontendFunction = html.slice(start, end);
     const payload = buildPublicError('youtube', 'unclassified test-only provider failure');
-    assert.deepEqual(payload, { error: 'Error 137', failureCode: 137 });
+    assert.deepEqual(payload, { error: 'No se pudo completar la extracción. Inténtalo de nuevo.', failureCode: 'EXTRACTION_FAILED' });
     const displayed = vm.runInNewContext(frontendFunction + '\nmensajeAmigable(' + JSON.stringify(payload.error) + ')');
-    assert.equal(displayed, 'Error 137');
-    assert.match(displayed, /^Error 137$/);
+    assert.equal(displayed, 'No se pudo completar la extracción. Inténtalo de nuevo.');
+    assert.doesNotMatch(displayed, /137/);
     assert.doesNotMatch(displayed, /general|inesperado/i);
 });
 
@@ -151,4 +152,11 @@ test('las rutas que capturan fallos usan el mismo generador público', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.ok((server.match(/buildPublicError\(platform/g) || []).length >= 6,
         'análisis, formatos, perfil, galería, audio y vídeo deben compartir el mismo generador');
+});
+
+test('Instagram empty media response gets a dedicated message and unknown availability', () => {
+    const result = classifyExtractionFailure('instagram', 'Instagram sent an empty media response');
+    assert.equal(result.code, 'MEDIA_RESPONSE_EMPTY');
+    assert.equal(result.availability, 'unknown');
+    assert.match(result.message, /Instagram devolvió una respuesta multimedia vacía/);
 });

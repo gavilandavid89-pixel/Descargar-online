@@ -4,26 +4,28 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { assertDeliveredVideoHeight } = require('../media-quality');
 
-test('accepts a file only when FFprobe confirms the selected height', () => {
-    assert.deepEqual(assertDeliveredVideoHeight(1600, 1600), {
-        expectedHeight: 1600,
-        actualHeight: 1600,
-        verified: true
-    });
+test('accepts landscape and portrait files when the selected resolution tier matches', () => {
+    assert.equal(assertDeliveredVideoHeight(1600, 1600).qualityHeight, 1600);
+    assert.equal(assertDeliveredVideoHeight(1080, 1920, 0, 1080).qualityHeight, 1080);
+});
+
+test('validates exact dimensions when the provider supplies width and height', () => {
+    assert.equal(assertDeliveredVideoHeight(1280, 1280, 720, 720).verified, true);
+    assert.throws(() => assertDeliveredVideoHeight(1280, 1920, 720, 1080), error => error.code === 'PROVIDER_QUALITY_MISMATCH');
 });
 
 test('rejects a provider that labels 800p as 1600p', () => {
-    assert.throws(
-        () => assertDeliveredVideoHeight(1600, 800),
-        error => error.code === 'PROVIDER_QUALITY_MISMATCH' &&
-            error.expectedHeight === 1600 &&
-            error.actualHeight === 800 &&
-            /1600p/.test(error.message) &&
-            /800p/.test(error.message)
-    );
+    assert.throws(() => assertDeliveredVideoHeight(1600, 800), error =>
+        error.code === 'PROVIDER_QUALITY_MISMATCH' && error.expectedHeight === 1600 &&
+        error.actualHeight === 800 && /1600p/.test(error.message) && /800p/.test(error.message));
 });
 
-test('rejects unknown or invalid actual heights instead of silently delivering them', () => {
+test('rejects a portrait file whose effective resolution is below the selected tier', () => {
+    assert.throws(() => assertDeliveredVideoHeight(1080, 1920, 0, 720), error =>
+        error.code === 'PROVIDER_QUALITY_MISMATCH' && error.actualHeight === 720);
+});
+
+test('rejects unknown or invalid dimensions instead of silently delivering them', () => {
     for (const actual of [0, -1, NaN, Infinity, 4321, null, undefined]) {
         assert.throws(() => assertDeliveredVideoHeight(1080, actual), TypeError);
     }

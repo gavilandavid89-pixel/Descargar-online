@@ -416,6 +416,7 @@
     </div>
 
     <!-- Script Lógica Frontend; calidad mostrada con dimensiones reales -->
+    <script src="/video-resolution.js"></script>
     <script>
         let currentUrl = '';
         let downloadStatusTimer = null;
@@ -476,6 +477,59 @@
             if (youtubeFormatsPollTimer) clearInterval(youtubeFormatsPollTimer);
             youtubeFormatsPollTimer = null;
         }
+        let genDownloadAnalysisId = '';
+        let genDownloadAnalysisTimer = null;
+        function stopGenDownloadAnalysisPolling() {
+            if (genDownloadAnalysisTimer) clearTimeout(genDownloadAnalysisTimer);
+            genDownloadAnalysisTimer = null;
+        }
+        function startGenDownloadAnalysisPolling(analysisId, analyzedUrl, baseData) {
+            if (!/^[a-f0-9]{12}$/i.test(String(analysisId || ''))) return;
+            stopGenDownloadAnalysisPolling();
+            genDownloadAnalysisId = analysisId;
+            let lastRevision = 0;
+            let lastStatus = 'running';
+            const poll = async () => {
+                if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                try {
+                    const response = await fetch('/api/formats/analysis/' + encodeURIComponent(analysisId), { cache: 'no-store' });
+                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    if (response.status === 404) {
+                        mostrarResultados({
+                            ...baseData, metadataVerificationPending: false,
+                            metadataVerificationFailed: true
+                        }, { preserveInteraction: true });
+                        stopGenDownloadAnalysisPolling();
+                        return;
+                    }
+                    if (!response.ok) throw new Error('No se pudo consultar el progreso del análisis.');
+                    const status = await response.json();
+                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
+                    if (Number(status.revision || 0) !== lastRevision || status.status !== lastStatus) {
+                        lastRevision = Number(status.revision || 0);
+                        lastStatus = status.status;
+                        mostrarResultados({
+                        ...baseData, formats: status.formats || baseData.formats,
+                        metadataVerificationPending: status.metadataVerificationPending === true,
+                        metadataVerificationFailed: status.metadataVerificationFailed === true,
+                        remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
+                        }, { preserveInteraction: true });
+                    }
+                    if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
+                } catch {}
+                if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
+            };
+            genDownloadAnalysisTimer = setTimeout(poll, 700);
+        }
+        function cancelGenDownloadAnalysis() {
+            const id = genDownloadAnalysisId;
+            genDownloadAnalysisId = '';
+            stopGenDownloadAnalysisPolling();
+            if (id) fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: currentUrl }), keepalive: true
+            }).catch(() => {});
+        }
+
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
@@ -525,8 +579,7 @@
                 if (name === 'yt-dlp' && provider.state === 'waiting') {
                     if (provider.phase === 'resource_queue') {
                         const details = provider.lastEventDetails || {};
-                        return label + ' · esperando cupo de ejecución' +
-                            (Number(details.queueDepth || 0) ? ' · en cola: ' + Number(details.queueDepth) : '');
+                        return label + ' · preparando extracción';
                     }
                     if (provider.phase === 'network_request') {
                         const details = provider.lastEventDetails || {};
@@ -555,15 +608,19 @@
                 : 'Buscando enlaces de descarga…';
         }
         async function pollYoutubeFormatsStatus(diagnosticId, analyzedUrl, formatsController) {
-            if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || ''))) return;
+            if (!/^[a-f0-9]{12}$/i.test(String(diagnosticId || '')) || formatsController.signal.aborted) return;
             try {
                 const response = await fetch('/api/formats/status/' + encodeURIComponent(diagnosticId), { cache: 'no-store' });
-                if (!response.ok || currentUrl !== analyzedUrl || formatsAbortController !== formatsController) return;
+                if (!response.ok || currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                 const status = await response.json();
-                if (currentUrl === analyzedUrl && formatsAbortController === formatsController) renderYoutubeProviderStatus(status);
+                if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
+                renderYoutubeProviderStatus(status);
+
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
+            cancelGenDownloadAnalysis();
+            genDownloadAnalysisId = '';
             currentUrl = '';
             if (formatsAbortController) {
                 formatsAbortController.abort();
@@ -588,6 +645,8 @@
             const urlInput = document.getElementById('videoUrl').value.trim();
             if (!urlInput) return;
 
+            cancelGenDownloadAnalysis();
+            genDownloadAnalysisId = '';
             if (infoAbortController) infoAbortController.abort();
             if (formatsAbortController) formatsAbortController.abort();
             formatsAbortController = null;
@@ -634,7 +693,10 @@
                     throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
-                mostrarResultados(data);
+                mostrarResultados(data.infoOnly && data.platform === 'youtube'
+                    ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
+                    : data);
+                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, data);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -663,7 +725,6 @@
                             });
                             return;
                         }
-                        stopYoutubeFormatsStatus();
                         mostrarResultados({
                             ...formatsData,
                             ...data,
@@ -677,6 +738,19 @@
                             infoOnly: false,
                             notice: undefined
                         });
+                        if (formatsData.analysisId) {
+                            const mergedData = {
+                                ...formatsData, ...data,
+                                title: data.title || formatsData.title,
+                                thumbnail: data.thumbnail || formatsData.thumbnail,
+                                duration: data.duration || formatsData.duration,
+                                views: data.views || formatsData.views,
+                                likes: data.likes || formatsData.likes,
+                                uploader: data.uploader || formatsData.uploader,
+                                formats: formatsData.formats, infoOnly: false, notice: undefined
+                            };
+                            startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
+                        }
                     }).catch(() => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
@@ -686,6 +760,7 @@
                             notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
                         });
                     }).finally(() => {
+                        stopYoutubeFormatsStatus();
                         if (formatsAbortController === formatsController) formatsAbortController = null;
                     });
                 }
@@ -855,8 +930,11 @@
             select.disabled = currentAudioFormats.length <= 1 || !available;
             if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
         }
-        function mostrarResultados(data) {
+        function mostrarResultados(data, options = {}) {
             const isImage = data.mediaType === 'image';
+            const preserveInteraction = options.preserveInteraction === true;
+            const previousAudioMenuOpen = !document.getElementById('audioFormatsMenu')?.classList.contains('hidden');
+            const previousTranscriptionAudioId = document.getElementById('transcriptionAudioFormat')?.value || '';
             if (galleryTools) {
                 galleryTools.classList.toggle('hidden', !isImage);
                 galleryList.replaceChildren();
@@ -897,6 +975,30 @@
 
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
+            if (data.metadataVerificationPending) {
+                const note = document.createElement('div');
+                note.dataset.remoteProbeNote = 'true';
+                note.className = 'flex items-center gap-3 text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
+                note.setAttribute('role', 'status');
+                note.setAttribute('aria-live', 'polite');
+                const spinner = document.createElement('span');
+                spinner.className = 'inline-block h-4 w-4 shrink-0 rounded-full border-2 border-slate-600 border-t-indigo-400 animate-spin';
+                spinner.setAttribute('aria-hidden', 'true');
+                const message = document.createElement('span');
+                message.textContent = data.infoOnly
+                    ? 'Estamos preparando los formatos de descarga…'
+                    : 'Los formatos de GenDownload ya están disponibles. Estamos comprobando sus resoluciones reales en segundo plano.';
+                note.append(spinner, message);
+                formatsList.appendChild(note);
+            } else if (data.metadataVerificationFailed || (data.remoteProbe && Number(data.remoteProbe.failed || 0) > 0)) {
+                const note = document.createElement('p');
+                note.dataset.remoteProbeNote = 'true';
+                note.className = 'text-xs text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 mb-2';
+                note.textContent = Number(data.remoteProbe?.probed || 0) > 0
+                    ? 'Los formatos que conservan la etiqueta original de GenDownload se comprobarán al descargar.'
+                    : 'Los formatos que conservan la etiqueta original de GenDownload se comprobarán al descargar.';
+                formatsList.appendChild(note);
+            }
 
             // Cada atributo se muestra por separado; ninguno se convierte en una
             // puntuación ni se usa para declarar un formato como "mejor".
@@ -933,25 +1035,16 @@
 
                 const label = document.createElement('span');
                 label.className = 'font-semibold text-slate-200';
-                const isInstagram = data.platform === 'instagram';
                 const details = [];
-                const width = Number(f.width || 0);
-                const height = Number(f.height || 0);
-                const orientationLabel = width > height ? 'horizontal' : height > width ? 'vertical' : 'cuadrado';
-                const isGenDownloadFormat = String(f.formatId || '').startsWith('gendownload-');
                 const formatId = String(f.formatId || '');
-                const isProviderFormat = isGenDownloadFormat || Boolean(f.directDownload) ||
-                    formatId.startsWith('cobalt-direct') || formatId.startsWith('tiktok-direct-');
-                // GenDownload puede entregar una etiqueta de calidad (p. ej. 1080p)
-                // sin dimensiones de píxel fiables. Mostrar la etiqueta, no inventar
-                // que ese número es el alto real del vídeo.
-                if ((f.directDownload || isGenDownloadFormat) && typeof f.quality === 'string' && f.quality.trim()) {
-                    details.push(f.quality.trim());
-                } else if (width > 0 && height > 0) {
-                    details.push(`${width} × ${height} px (${orientationLabel})`);
-                } else if (height > 0) {
-                    details.push(`${height} px de alto`);
-                }
+                const isProviderFormat = Boolean(f.directDownload) ||
+                    formatId.startsWith('gendownload-') || formatId.startsWith('cobalt-direct') ||
+                    formatId.startsWith('tiktok-direct-');
+                // Preferimos una etiqueta única basada en el lado corto cuando hay
+                // ambas dimensiones; si faltan, conservamos la etiqueta del proveedor
+                // o mostramos únicamente la dimensión que realmente conocemos.
+                const resolutionLabel = f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f);
+                if (resolutionLabel) details.push(resolutionLabel);
 
                 const sizeLabel = formatBytes(f.filesize);
                 const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
@@ -965,9 +1058,12 @@
                     ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
                     : '';
                 if (rateLabel) details.push(rateLabel);
-                if (f.hasAudio === false && f.canCombineAudio === false) details.push('🔇');
+                if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
+                // La incertidumbre técnica se comunica con el indicador general, no como una etiqueta negativa en cada opción.
+                
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
+                if (f.sourceLabel) details.push(String(f.sourceLabel));
                 // Los IDs de formato son internos: se envían al endpoint de descarga,
                 // pero nunca se muestran como texto en la interfaz.
                 label.innerText = details.join(' · ') || 'Formato disponible';
@@ -976,9 +1072,12 @@
                 actionBtn.type = 'button';
                 actionBtn.className = 'bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
                 actionBtn.innerText = 'Descargar';
-                actionBtn.onclick = () => isImage
-                    ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
-                    : ejecutarDescargaDirecta(f.height, f.formatId);
+                actionBtn.onclick = () => {
+                    if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+                    return isImage
+                        ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
+                        : ejecutarDescargaDirecta(f.height, f.formatId);
+                };
 
                 btn.appendChild(label);
                 btn.appendChild(actionBtn);
@@ -987,7 +1086,7 @@
 
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
-            if (!Array.isArray(data.formats) || data.formats.length === 0) {
+            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && (!Array.isArray(data.formats) || data.formats.length === 0)) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
@@ -1025,6 +1124,15 @@
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
             renderTranscriptionAudioOptions(availableAudioFormats);
+            const transcriptionAudioSelect = document.getElementById('transcriptionAudioFormat');
+            if (preserveInteraction && previousTranscriptionAudioId &&
+                availableAudioFormats.some(format => String(format.formatId) === previousTranscriptionAudioId)) {
+                transcriptionAudioSelect.value = previousTranscriptionAudioId;
+            }
+            if (preserveInteraction && previousAudioMenuOpen && availableAudioFormats.length > 1) {
+                audioMenu.classList.remove('hidden');
+                audioButton.setAttribute('aria-expanded', 'true');
+            }
             availableAudioFormats.forEach(format => {
                 if (availableAudioFormats.length <= 1) return;
                 const option = document.createElement('button');
@@ -1052,7 +1160,7 @@
 
             document.getElementById('resultContainer').classList.remove('hidden');
             const creatorModal = document.getElementById('creatorVideoModal');
-            if (!creatorModal || creatorModal.classList.contains('hidden')) {
+            if (!preserveInteraction && (!creatorModal || creatorModal.classList.contains('hidden'))) {
                 requestAnimationFrame(() => document.getElementById('resultContainer').scrollIntoView({ behavior: 'smooth', block: 'center' }));
             }
         }
@@ -1185,6 +1293,9 @@
         }
 
         function ejecutarDescargaDirecta(height, formatId) {
+            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+            const analysisId = genDownloadAnalysisId;
+            cancelGenDownloadAnalysis();
             // Enviar el formulario al navegador, en vez de acumular todo el archivo
             // en un Blob. Así Android/Chrome administra la descarga nativamente y
             // puede mostrar el progreso mientras recibe el archivo del servidor.
@@ -1195,7 +1306,7 @@
             form.style.display = 'none';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), jobId };
+            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), jobId, analysisId };
             for (const [name, value] of Object.entries(fields)) {
                 const input = document.createElement('input');
                 input.type = 'hidden';
@@ -1248,7 +1359,7 @@
                     const data = await response.json();
                     if (!isCurrentRun()) return;
                     if (!response.ok) throw new Error(data.error || 'No se pudo consultar la transcripción.');
-                    setTranscriptionProgress(data.progress, data.message);
+                    setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : data.message);
                     if (data.status === 'completed' && data.canDownload) {
                         transcriptionDownload.disabled = false;
                         transcriptionDownload.classList.remove('text-slate-500');
@@ -1300,7 +1411,7 @@
                     if (runToken !== transcriptionRunToken) return;
                     if (!response.ok || !data.id) throw new Error(data.error || 'No se pudo iniciar la transcripción.');
                     transcriptionJobId = data.id;
-                    setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                    setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : (data.message || 'Preparando transcripción'));
                     pollTranscription(transcriptionJobId, runToken);
                     startButton.textContent = 'Transcripción en curso';
                 } catch (error) {
@@ -1342,7 +1453,7 @@
                     return;
                 }
                 transcriptionJobId = data.id;
-                setTranscriptionProgress(data.progress, data.message || 'En cola de procesamiento');
+                setTranscriptionProgress(data.progress, /queue|queued|cola/i.test(String(data.message || '')) ? 'Preparando transcripción' : (data.message || 'Preparando transcripción'));
                 pollTranscription(transcriptionJobId, runToken);
             });
             request.addEventListener('error', () => {

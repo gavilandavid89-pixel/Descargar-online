@@ -1,0 +1,41 @@
+name: Quality policy tests
+
+on:
+  pull_request:
+    paths:
+      - "server.js"
+      - "resource-admission.js"
+      - "yt-dlp-semaphore.js"
+      - "public/index.html"
+      - "transcription/manager.js"
+      - "download-quality-policy.js"
+      - "media-quality.js"
+      - "test/**"
+      - "package.json"
+  push:
+    branches: [experiment/capacity-quality-integrity]
+    paths:
+      - "server.js"
+      - "download-quality-policy.js"
+      - "media-quality.js"
+      - "test/**"
+      - "package.json"
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Check server syntax
+        run: node --check server.js
+      - name: Run unit tests
+        run: npm test

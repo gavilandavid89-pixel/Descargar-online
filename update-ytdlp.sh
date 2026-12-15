@@ -2,7 +2,12 @@
 set -eu
 
 YTDLP_PATH="/usr/local/bin/yt-dlp"
-LATEST_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
+case "$(uname -m)" in
+  x86_64) YTDLP_ASSET="yt-dlp_linux" ;;
+  aarch64|arm64) YTDLP_ASSET="yt-dlp_linux_aarch64" ;;
+  *) echo "[yt-dlp] Arquitectura sin build con curl_cffi: $(uname -m); se conserva la versión instalada." >&2; exit 0 ;;
+esac
+LATEST_URL="https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}"
 TMP_PATH="${YTDLP_PATH}.tmp"
 PYTHON_VENV="/opt/yt-dlp-venv"
 TMP_VENV="${PYTHON_VENV}.next"
@@ -12,7 +17,7 @@ VENV_UPDATED=0
 echo "[yt-dlp] Comprobando la versión más reciente..."
 if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
   chmod 755 "$TMP_PATH"
-  if ! "$TMP_PATH" --version >/dev/null 2>&1; then
+  if ! "$TMP_PATH" --version >/dev/null 2>&1 || ! "$TMP_PATH" --list-impersonate-targets 2>/dev/null | grep -qi chrome; then
     rm -f "$TMP_PATH"
     echo "[yt-dlp] El archivo descargado no es válido; se conserva la versión anterior." >&2
     exit 0
@@ -21,15 +26,16 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
   NEW_VERSION="$("$TMP_PATH" --version)"
   PYTHON_VERSION=""
   if [ -x "$PYTHON_VENV/bin/python" ]; then
-    PYTHON_VERSION="$("$PYTHON_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)' 2>/dev/null || true)"
+    PYTHON_VERSION="$("$PYTHON_VENV/bin/python" -c 'import yt_dlp, curl_cffi; print(yt_dlp.version.__version__)' 2>/dev/null || true)"
   fi
 
   if [ "$NEW_VERSION" != "$PYTHON_VERSION" ]; then
     echo "[yt-dlp] Sincronizando el runtime instrumentado: $NEW_VERSION"
     rm -rf "$TMP_VENV" "$BACKUP_VENV"
     if python3 -m venv "$TMP_VENV" \
-      && "$TMP_VENV/bin/pip" install --no-cache-dir "yt-dlp[default]==$NEW_VERSION" \
+      && "$TMP_VENV/bin/pip" install --no-cache-dir "yt-dlp[default,curl-cffi]==$NEW_VERSION" \
       && [ "$("$TMP_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$NEW_VERSION" ] \
+      && "$TMP_VENV/bin/python" -c 'import curl_cffi' \
       && "$TMP_VENV/bin/python" /app/yt_dlp_instrumented.py --version >/dev/null; then
       if [ -d "$PYTHON_VENV" ]; then mv "$PYTHON_VENV" "$BACKUP_VENV"; fi
       if mv "$TMP_VENV" "$PYTHON_VENV"; then
