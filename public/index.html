@@ -888,10 +888,10 @@
                 const height = Number(format.height) || 0;
                 if (width > 0 && height > 0) return width * height;
                 const raw = String(format.quality || format.resolution || format.formatNote || '');
-                const dimensions = raw.match(/(\${token}{3,4})\${token}*[x×]\${token}*(\${token}{3,4})/i);
+                const dimensions = raw.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
                 if (dimensions) return Number(dimensions[1]) * Number(dimensions[2]);
                 // GenDownload puede entregar primero etiquetas provisionales como "1920p".
-                const tier = raw.match(/\${token}(\${token}{3,4})p\${token}/i);
+                const tier = raw.match(/\b(\d{3,4})p\b/i);
                 if (tier) return Number(tier[1]) ** 2;
                 return Math.max(width, height);
             };
