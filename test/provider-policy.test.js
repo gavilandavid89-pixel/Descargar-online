@@ -268,12 +268,10 @@ test('los metadatos de audio desconocidos no se presentan como ausencia de audio
     assert.match(source, /else if \(formatId\) \{[\s\S]*?selectors\.push\(formatId\);/);
 });
 
-test('la lista de calidades no mezcla la resolución con atributos técnicos', () => {
+test('la interfaz muestra atributos técnicos por separado y no calcula una calidad global', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(source, /qualityScore|bestQualityFormat|canEstimateQuality|recomendada/);
-    const start = source.indexOf('availableFormats.forEach((f, index) => {');
-    const end = source.indexOf('formatsList.appendChild(btn);', start);
-    const renderer = source.slice(start, end);
+    assert.match(source, /const bitrateKbps = Number\(f\.bitrateKbps \|\| \(Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000 : 0\)\)/);
 });
 
 
@@ -332,25 +330,20 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
     assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
-test('el audio se conserva internamente, pero no ocupa la etiqueta de calidad', () => {
+test('el indicador de sin audio se aplica de forma común a todas las plataformas', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const start = source.indexOf('availableFormats.forEach((f, index) => {');
-    const end = source.indexOf('formatsList.appendChild(btn);', start);
-    const renderer = source.slice(start, end);
-    assert.doesNotMatch(renderer, /hasAudio|Sin audio/);
+    assert.match(source, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
     assert.doesNotMatch(source, /data\.platform === ['"]x['"][\s\S]{0,300}hasAudio/);
     const serverSource = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const challenge = serverSource.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')");
     const alternatePlayer = serverSource.indexOf("youtube:player_client=ios,web_safari");
-    assert.ok(challenge >= 0 && alternatePlayer > challenge);
+    assert.ok(challenge >= 0 && alternatePlayer > challenge, 'GenDownload debe probarse antes del segundo intento de yt-dlp cuando YouTube bloquea la extracción');
 });
 
-test('el estado de audio desconocido tampoco añade texto a la barra de calidad', () => {
+test('la interfaz no marca como sin audio los formatos cuyo estado es desconocido', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const start = source.indexOf('availableFormats.forEach((f, index) => {');
-    const end = source.indexOf('formatsList.appendChild(btn);', start);
-    const renderer = source.slice(start, end);
-    assert.doesNotMatch(renderer, /hasAudio|Sin audio/);
+    assert.match(source, /f\.hasAudio === false/);
+    assert.doesNotMatch(source, /!f\.hasAudio|!Boolean\(f\.hasAudio\)/);
 });
 
 
@@ -374,15 +367,13 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 });
 
 
-test('la disponibilidad de audio se mantiene internamente sin añadir etiquetas secundarias', () => {
+test('etiqueta como sin audio los formatos sin pista integrada ni combinación disponible', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
     assert.match(server, /canCombineAudio: f\.canCombineAudio/);
-    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
-    const end = ui.indexOf('formatsList.appendChild(btn);', start);
-    const renderer = ui.slice(start, end);
-    assert.doesNotMatch(renderer, /hasAudio|canCombineAudio|Sin audio/);
+    assert.match(ui, /if \(f\.hasAudio === false && f\.canCombineAudio !== true\) details\.push\('Sin audio'\)/);
+    assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)/);
 });
 
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
@@ -441,19 +432,19 @@ test('YouTube informa el estado de GenDownload sin ejecutar instrumentación de 
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
-test('la barra de calidades muestra exclusivamente la resolución normalizada', () => {
+test('la interfaz omite atributos técnicos que el proveedor no informó', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /getVideoResolutionLabel\(/);
-    assert.match(ui, /label\.innerText = resolutionLabel \|\| 'Calidad disponible'/);
+    assert.match(ui, /const details = \[\]/);
+    assert.match(ui, /getVideoResolutionLabel\(f, data\.platform\)/);
+    assert.match(ui, /src="\/video-resolution\.js"/);
+    assert.match(ui, /if \(rateLabel\) details\.push/);
     assert.match(ui, /formatsController\.signal/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
     assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout|updateYoutubeFormatsStatus/);
-    const start = ui.indexOf('availableFormats.forEach((f, index) => {');
-    const end = ui.indexOf('formatsList.appendChild(btn);', start);
-    const renderer = ui.slice(start, end);
-    assert.doesNotMatch(renderer, /codecName|rateLabel|sizeLabel|extLabel|Sin audio|bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
+    assert.match(ui, /if \(extLabel\) details\.push/);
+    assert.doesNotMatch(ui, /bitrate no confirmado|calidad no confirmada|ancho no confirmado|Resolución no verificada/);
     assert.doesNotMatch(ui, /f\.ext \|\| 'video'/);
 });
 
@@ -464,34 +455,25 @@ test('normalizar formatos no inventa resolución, códec ni extensión cuando fa
     assert.match(source, /f\.vcodec && f\.vcodec !== 'unknown' \? f\.vcodec : ''/);
 });
 
-test('la lista de formatos usa una etiqueta compacta sin exponer identificadores internos', () => {
+test('la lista de formatos clasifica todos los proveedores sin referencias globales inexistentes', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
     assert.ok(start >= 0 && end > start, 'debe existir el renderizador de formatos');
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /getVideoResolutionLabel\(/);
-    assert.match(renderer, /label\.innerText = resolutionLabel/);
-    assert.doesNotMatch(renderer, /formatId\.startsWith|bitrateKbps|\.fps|\.filesize|\.ext|\.vcodec|Sin audio/);
+    assert.match(renderer, /const isProviderFormat = Boolean\(f\.directDownload\) \|\|/);
+    assert.match(renderer, /formatId\.startsWith\('cobalt-direct'\)/);
+    assert.match(renderer, /formatId\.startsWith\('tiktok-direct-'\)/);
+    assert.match(renderer, /!isProviderFormat/);
 });
 
-test('YouTube aplica el eje según orientación y otras plataformas conservan su política', () => {
+test('la etiqueta de resolución prefiere dimensiones verificables y conserva la etiqueta del proveedor si faltan', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const helperSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
-    const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
-    assert.match(ui, /getVideoResolutionLabel\(f, data\.platform\)/);
-    assert.match(ui, /getVideoResolutionAxis\(f, data\.platform\)/);
-    assert.match(helperSource, /String\(platform\)\.toLowerCase\(\) === 'youtube'/);
-    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
-    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'youtube'), '1080p');
-    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'tiktok'), '1080p');
-    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }, 'youtube'), '');
-    assert.equal(getVideoResolutionLabel({ width: 1920 }, 'youtube'), '1920p');
-    assert.equal(getVideoResolutionAxis({ width: 1920 }, 'youtube'), 'W');
-    assert.equal(getVideoResolutionLabel({ height: 1920 }, 'youtube'), '1920p');
-    assert.equal(getVideoResolutionAxis({ height: 1920 }, 'youtube'), 'H');
-    assert.equal(getVideoResolutionLabel({ quality: '1920x1080' }, 'youtube'), '1080p');
-    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'instagram'), '1080p');
+    const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
+    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(helper, /Math\.min\(width, height\)/);
+    assert.match(helper, /if \(quality\) return quality/);
+    assert.match(helper, /Alto: .* px/);
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
@@ -781,8 +763,7 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
-    assert.ok(ui.includes('globalThis.getVideoResolutionLabel(f, data.platform)')); 
-    assert.ok(ui.includes('globalThis.getVideoResolutionLabel('));
+    assert.ok(ui.includes("f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f)"));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('stopYoutubeFormatsStatus();'));
@@ -816,7 +797,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
     ]).map(format => format.formatId)`);
-    assert.deepEqual(Array.from(sorted), ['high', 'low', 'middle']);
+    assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
 
@@ -844,15 +825,36 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
 });
 
 
-test('GenDownload identifica con insignia dorada el eje alternativo de YouTube', () => {
+test('YouTube aplica el eje de calidad según orientación sin cambiar otras plataformas', () => {
+    const { getVideoResolutionLabel, getVideoResolutionAxis } = require('../public/video-resolution');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /getVideoResolutionLabel\(f, data\.platform\)/);
+    assert.match(ui, /getVideoResolutionAxis\(f, data\.platform\)/);
+    assert.equal(getVideoResolutionLabel({ width: 1920, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionLabel({ width: 1280, height: 720 }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionLabel({ width: 720, height: 1280 }, 'youtube'), '720p');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1920 }, 'tiktok'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1920 }, 'youtube'), '');
+    assert.equal(getVideoResolutionLabel({ width: 1920 }, 'youtube'), '1920p');
+    assert.equal(getVideoResolutionAxis({ width: 1920 }, 'youtube'), 'W');
+    assert.equal(getVideoResolutionLabel({ height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ height: 1080 }, 'youtube'), 'H');
+    assert.equal(getVideoResolutionLabel({ width: 1080, height: 1080 }, 'youtube'), '1080p');
+    assert.equal(getVideoResolutionAxis({ width: 1080, height: 1080 }, 'youtube'), '');
+});
+
+test('la etiqueta de resolución no elimina los metadatos informados por el proveedor', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('availableFormats.forEach((f, index) => {');
     const end = ui.indexOf('formatsList.appendChild(btn);', start);
-    assert.ok(start >= 0 && end > start);
     const renderer = ui.slice(start, end);
-    assert.match(renderer, /getVideoResolutionAxis\(f, data\.platform\)/);
-    assert.match(renderer, /resolutionAxis === 'W' \|\| resolutionAxis === 'H'/);
-    assert.match(renderer, /fallbackAxisLabel\.textContent = resolutionAxis/);
-    assert.match(renderer, /border-amber-300\/80/);
-    assert.match(renderer, /if \(fallbackAxisLabel\) labelGroup\.appendChild\(fallbackAxisLabel\)/);
+    assert.match(renderer, /getVideoResolutionLabel\(f, data\.platform\)/);
+    assert.match(renderer, /codecName/);
+    assert.match(renderer, /Number\(f\.fps\)/);
+    assert.match(renderer, /bitrateKbps/);
+    assert.match(renderer, /formatBytes\(f\.filesize\)/);
+    assert.match(renderer, /extLabel/);
+    assert.match(renderer, /f\.hasAudio === false/);
+    assert.match(renderer, /fallbackAxisLabel/);
 });
