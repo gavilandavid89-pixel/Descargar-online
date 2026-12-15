@@ -71,7 +71,7 @@ test('a lone YouTube H dimension is accepted only when final orientation is hori
     );
 });
 
-test('a lone YouTube W dimension is accepted only when final orientation is vertical or square', () => {
+test('a lone YouTube W dimension is accepted only when final orientation is vertical', () => {
     const result = assertDetectedVideoDimensions(1920, 1080, {
         width: 1080, platform: 'youtube'
     });
@@ -98,11 +98,15 @@ test('YouTube post-download verification accepts 8K portrait dimensions within t
 });
 
 
-test('YouTube 4K category is verified by the short edge', () => {
+test('YouTube 4K category is verified as 2160p and rejects a lower tier', () => {
     const { assertDetectedVideoDimensions } = require('../media-quality');
     assert.equal(assertDetectedVideoDimensions(2160, 3840, {
         quality: '4K', platform: 'youtube'
     }).qualityHeight, 2160);
+    assert.throws(
+        () => assertDetectedVideoDimensions(1440, 2560, { quality: '4K', platform: 'youtube' }),
+        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
+    );
 });
 
 
@@ -121,14 +125,3 @@ test('YouTube W-only dimensions require portrait orientation, not square or land
 });
 
 
-test('YouTube 4K category is verified as a 2160p short-edge tier', () => {
-    const { assertDetectedVideoDimensions } = require('../media-quality');
-    assert.equal(
-        assertDetectedVideoDimensions(2160, 3840, { quality: '4K', platform: 'youtube' }).qualityHeight,
-        2160
-    );
-    assert.throws(
-        () => assertDetectedVideoDimensions(1440, 2560, { quality: '4K', platform: 'youtube' }),
-        error => error.code === 'PROVIDER_QUALITY_MISMATCH'
-    );
-});
