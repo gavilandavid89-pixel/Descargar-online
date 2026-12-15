@@ -796,7 +796,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
         { formatId: 'low', quality: '720p' },
         { formatId: 'high', quality: '1080p' },
         { formatId: 'middle', width: 720, height: 1280 }
-    ]).map(format => format.formatId)`);
+    ], 'tiktok').map(format => format.formatId)`, { getVideoResolutionScore: require('../public/video-resolution').getVideoResolutionScore });
     assert.deepEqual(Array.from(sorted), ['high', 'middle', 'low']);
     assert.ok(ui.includes('if (!isImage) {'));
 });
