@@ -889,3 +889,15 @@ test('GenDownload keeps provider metadata visible beside the normalized resoluti
         assert.ok(renderer.includes(field), field + ' must remain visible when supplied');
     }
 });
+
+
+test('GenDownload signed-URL refresh cannot replace the selected resolution dimensions', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('const refreshedFormat = refreshedCandidate');
+    const end = source.indexOf('if (!refreshedFormat)', start);
+    const refreshMatch = source.slice(start, end);
+    assert.match(refreshMatch, /refreshedCandidate\.providerReportedWidth/);
+    assert.match(refreshMatch, /providerFormat\.providerReportedWidth/);
+    assert.match(refreshMatch, /refreshedCandidate\.providerReportedHeight/);
+    assert.match(refreshMatch, /providerFormat\.providerReportedHeight/);
+});
