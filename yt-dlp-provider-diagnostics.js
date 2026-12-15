@@ -14,8 +14,7 @@ function sanitizeYtDlpDiagnosticValue(value, key = '') {
     if (isSensitiveDiagnosticField(key)) return '[REDACTED]';
     if (value === null || value === undefined || typeof value === 'boolean' || typeof value === 'number') return value;
     if (typeof value === 'string') {
-        if (/^https?:\/\//i.test(value)) return '[URL REDACTED]';
-        return value;
+        return value.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, '[URL REDACTED]');
     }
     if (Array.isArray(value)) {
         return value.map(item => sanitizeYtDlpDiagnosticValue(item, ''));
