@@ -828,12 +828,13 @@
             const resolutionScore = format => {
                 const height = Number(format.height || format.providerReportedHeight || 0);
                 const width = Number(format.width || format.providerReportedWidth || 0);
-                // La altura (H) es siempre la referencia principal; W solo es respaldo.
-                if (height > 0) return height ** 2;
-                if (width > 0) return width ** 2;
                 const raw = String(format.quality || format.resolution || format.formatNote || '');
                 const dimensions = raw.match(/(\d{3,5})\s*[x×]\s*(\d{3,5})/i);
+                // H explícita o el segundo valor de "ancho x alto" tienen prioridad.
+                if (height > 0) return height ** 2;
                 if (dimensions) return Number(dimensions[2]) ** 2;
+                // W solo se usa cuando no existe H en ningún dato disponible.
+                if (width > 0) return width ** 2;
                 const tier = raw.match(/\b(\d{3,4})p\b/i);
                 return tier ? Number(tier[1]) ** 2 : 0;
             };
