@@ -4491,6 +4491,7 @@ app.post('/api/download-best', async (req, res) => {
             contentDisposition(info.title, platform === 'youtube' ? qualityVerification.qualityHeight : finalProbe.height, finalExtension)
         );
         res.setHeader('X-Requested-Height', selected.qualityUnverified === true ? 'unreported' : String(height));
+        res.setHeader('X-Actual-Width', String(finalProbe.width));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');
