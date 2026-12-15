@@ -74,8 +74,8 @@ test('YouTube tier-only and single-axis formats remain recognized as video choic
     const { hasYoutubeFormatEvidence } = require('../gendownload-format-metadata');
     assert.equal(hasYoutubeFormatEvidence({ quality: '1080p60' }), true);
     assert.equal(hasYoutubeFormatEvidence({ label: '720p' }), true);
-    assert.equal(hasYoutubeFormatEvidence({ width: 1080 }), true);
-    assert.equal(hasYoutubeFormatEvidence({ height: 1920 }), true);
+    assert.equal(hasYoutubeFormatEvidence({ width: 1080 }, { width: 1080 }), true);
+    assert.equal(hasYoutubeFormatEvidence({ height: 1920 }, { height: 1920 }), true);
     assert.equal(hasYoutubeFormatEvidence({ label: 'Original' }), false);
     assert.equal(hasYoutubeFormatEvidence({ resolution: '7680x7680' }), false);
     assert.equal(hasYoutubeFormatEvidence({ label: '7680x7680', resolution: '4320x7680' }), true);
