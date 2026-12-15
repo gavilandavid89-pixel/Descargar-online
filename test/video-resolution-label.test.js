@@ -87,3 +87,9 @@ test('normalizes provider tiers that include FPS suffixes without losing the ori
     assert.equal(getVideoResolutionLabel({ quality: '720p30fps' }, 'youtube'), '720p');
     assert.equal(getVideoResolutionScore({ quality: '1080p60' }, 'youtube'), 1080 ** 2);
 });
+
+
+test('non-YouTube keeps FPS-suffixed provider labels unchanged', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '1080p60' }, 'tiktok'), '1080p60');
+    assert.equal(getVideoResolutionScore({ quality: '1080p60' }, 'tiktok'), 0);
+});
