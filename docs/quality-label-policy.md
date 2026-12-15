@@ -41,7 +41,7 @@ La etiqueta normalizada se añade a la información técnica y a la etiqueta ori
 
 ## Verificación y descarga
 
-La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye formatos y no selecciona silenciosamente una calidad inferior. La descarga continúa usando el identificador de la pista elegida y FFprobe verifica las dimensiones reales. Si GenDownload declaró ambas dimensiones, se comprueban ambas exactamente; si declaró solo W o H, se comprueba ese eje físico; si solo declaró una categoría como 1080p, se compara con el lado corto del archivo (por ejemplo, 1080 × 1920 corresponde a 1080p). Si no declaró dimensiones ni categoría, solo se confirma que el archivo tenga dimensiones válidas y no se afirma que coincida con una calidad esperada.
+La etiqueta no cambia la resolución del archivo, no transcodifica, no sustituye formatos y no selecciona silenciosamente una calidad inferior. La descarga continúa usando el identificador de la pista elegida y FFprobe verifica las dimensiones reales. Para YouTube, el nombre del archivo usa la misma calidad normalizada que mostró la interfaz; las cabeceras y los registros internos siguen conservando las dimensiones físicas W/H. Si GenDownload declaró ambas dimensiones, se comprueban ambas exactamente; si declaró solo W o H, se comprueba ese eje físico; si solo declaró una categoría como 1080p, se compara con el lado corto del archivo (por ejemplo, 1080 × 1920 corresponde a 1080p). Si no declaró dimensiones ni categoría, solo se confirma que el archivo tenga dimensiones válidas y no se afirma que coincida con una calidad esperada.
 
 ## Extensión futura
 
