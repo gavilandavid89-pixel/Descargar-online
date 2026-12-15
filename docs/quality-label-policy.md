@@ -53,3 +53,9 @@ La selección de política queda aislada por plataforma en el helper de resoluci
 ## TikTok: prioridad del proveedor yt-dlp
 
 TikTok conserva el índice original de cada formato entregado por yt-dlp. La lista final del extractor está ordenada de menor a mayor preferencia según los campos declarados por el extractor; la interfaz invierte únicamente ese índice para mostrar primero la opción de mayor prioridad. No vuelve a ordenar TikTok por resolución, área, bitrate, FPS ni tamaño. El respaldo web propio calcula su lista separadamente y no se presenta como orden nativo de yt-dlp. El inventario completo y el diagnóstico seguro están documentados en [TikTok: inventario de metadatos yt-dlp](./tiktok-ytdlp-metadata.md).
+
+### GenDownload: opciones iniciales, enriquecimiento y descarga
+
+En el flujo YouTube/GenDownload, la interfaz muestra inmediatamente las calidades y los metadatos iniciales que devuelve GenDownload. Si solo informa una dimensión física, se conserva el valor y se añade `W` (width/anchura) o `H` (height/altura) para identificar qué eje se recibió. Una categoría como `1080p` no recibe esa inicial, porque no equivale a una dimensión física.
+
+FFprobe inspecciona las URLs de formato en segundo plano y actualiza las mismas opciones a medida que confirma dimensiones reales. Si el usuario inicia la descarga antes de que termine esa inspección, se cancela el trabajo FFprobe pendiente y la descarga continúa con el formato seleccionado y los datos iniciales del proveedor, sin esperar al enriquecimiento. Esta cancelación no elimina la verificación FFprobe del archivo final descargado: son procesos distintos. No trasladar esta regla a otras plataformas.
