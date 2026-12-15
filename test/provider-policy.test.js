@@ -189,6 +189,9 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.match(source, /GENDOWNLOAD_FIRST_BYTE_TIMEOUT/);
     assert.match(source, /GENDOWNLOAD_BODY_IDLE_TIMEOUT/);
     assert.match(source, /downloadYoutubeGenDownloadFallback\(url, selected, outputTemplate, downloadAbortController\.signal\)/);
+    assert.match(source, /getGenDownloadInfo\(url, platform, downloadAbortController\.signal, \{/);
+    assert.match(source, /item\.formatId === selected\.formatId && item\.label === providerFormat\.label/);
+    assert.match(source, /firstByteTimeoutMs: 60000/);
     assert.match(source, /yt-dlp no encontró la altura exacta solicitada/);
     assert.match(source, /https\.request\(parsed, \{/);
     assert.match(source, /lookup: \(_hostname, lookupOptions, callback\)/);
