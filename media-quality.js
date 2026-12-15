@@ -23,7 +23,8 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
-// For YouTube, a single reported physical axis is checked as that axis; a p-tier label is checked against the short edge.\nfunction assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {}) {
+// For YouTube, a single reported physical axis is checked as that axis; a p-tier label is checked against the short edge.
+function assertDetectedVideoDimensions(actualHeight, actualWidth, expected = {}) {
     const height = Number(actualHeight);
     const width = Number(actualWidth);
     if (!Number.isInteger(width) || width < 1 || width > 7680 ||
