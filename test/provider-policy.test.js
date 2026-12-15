@@ -470,7 +470,7 @@ test('la lista de formatos clasifica todos los proveedores sin referencias globa
 test('la etiqueta de resolución prefiere dimensiones verificables y conserva la etiqueta del proveedor si faltan', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
-    assert.match(ui, /getVideoResolutionLabel\(f\)/);
+    assert.match(ui, /getVideoResolutionLabel\(f, data\.platform\)/);
     assert.match(helper, /Math\.min\(width, height\)/);
     assert.match(helper, /if \(quality\) return quality/);
     assert.match(helper, /Alto: .* px/);
