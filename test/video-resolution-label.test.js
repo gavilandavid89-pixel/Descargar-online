@@ -118,3 +118,9 @@ test('YouTube 4K category labels normalize to their p tier', () => {
     assert.equal(getVideoResolutionLabel({ quality: '4K' }, 'youtube'), '2160p');
     assert.equal(getVideoResolutionScore({ quality: '4K' }, 'youtube'), 2160 ** 2);
 });
+
+
+test('ambiguous YouTube 2K labels remain literal until dimensions are known', () => {
+    assert.equal(getVideoResolutionLabel({ quality: '2K' }, 'youtube'), '2K');
+    assert.equal(getVideoResolutionScore({ quality: '2K' }, 'youtube'), 0);
+});
