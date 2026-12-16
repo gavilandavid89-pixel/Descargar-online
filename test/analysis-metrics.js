@@ -5,6 +5,7 @@ function buildAnalysisMetrics({
   elapsedMs = null,
   providerElapsedMs = null,
   enrichment = null,
+  totalAnalysisElapsedMs = null,
   failureCode = null,
   failureReason = null
 } = {}) {
@@ -44,10 +45,15 @@ function buildAnalysisMetrics({
     usableFormats: usableFormats.length,
     returnedFormats: list.length,
     verifiedFormats: verified,
+    metadataVerifiedFormats: verified,
     unverifiedFormats: Math.max(0, usableFormats.length - verified),
     elapsedMs: finiteOrNull(elapsedMs),
     providerElapsedMs: finiteOrNull(providerElapsedMs),
     enrichmentOutcome,
+    enrichmentVerifiedFormats: enrichment ? Number(enrichment.verified || 0) : 0,
+    enrichmentFailedFormats: enrichment ? Number(enrichment.failed || 0) : 0,
+    firstUsefulResponseMs: finiteOrNull(elapsedMs),
+    totalAnalysisElapsedMs: finiteOrNull(totalAnalysisElapsedMs) ?? finiteOrNull(elapsedMs),
     enrichmentElapsedMs: enrichment ? finiteOrNull(enrichment.elapsedMs) : null,
     failureCode: outcome === 'no_result' ? (failureCode || 'NO_USABLE_FORMATS') : null,
     failureReason: outcome === 'no_result' ? (failureReason || null) : null
