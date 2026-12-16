@@ -1638,6 +1638,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 providerName: 'gendownload'
             };
             if (!options.deferCache) cacheInfoEntry(url, cacheEntry);
+            if (platform === 'youtube' && !options.deferCache) {
+                setYoutubeExtractionStatus(diagnosticId, {
+                    status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+                });
+                console.info('[youtube provider selection]', JSON.stringify({
+                    diagnosticId, provider: 'gendownload', mode: 'sequential-fallback-after-yt-dlp',
+                    elapsedMs: Date.now() - startedAt, formats: data.formats.length
+                }));
+            }
             console.info('[provider attempt success]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
@@ -1720,7 +1729,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
 
         // Un timeout global no debe activar reintentos ni proveedores de respaldo:
-        // la carrera ya consumió su presupuesto completo de 120 segundos.
+        // el presupuesto completo de extracción de YouTube ya se agotó.
         if (platform === 'youtube' && firstExtractError.code === 'PROVIDER_RACE_TIMEOUT') {
             firstExtractError.message = 'No se encontraron enlaces de descarga dentro de los 120 segundos.';
             firstExtractError.statusCode = 504;
@@ -2947,19 +2956,25 @@ app.post('/api/formats', async (req, res) => {
         if (platform === 'youtube' && !reuseCachedAnalysis) {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
+        const extractionStartedAt = Date.now();
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
         const analysisCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
         if (analysisCacheEntry) analysisCacheEntry.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
             : null;
+        if (platform === 'youtube' && !analysisJob) {
+            setYoutubeExtractionStatus(diagnosticId, {
+                status: 'completed', winner: analysisCacheEntry?.providerName || 'yt-dlp',
+                tickAt: Date.now(), elapsedMs: Date.now() - extractionStartedAt
+            });
+        }
 
         const extractionCache = infoCache.get(url);
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
-        // GenDownload/YouTube ya inspecciona sus streams firmados con FFprobe remoto
-        // durante la extracción y conserva esos metadatos en caché para la descarga.
-        // Los demás proveedores mantienen su validación autoritativa sobre el archivo
-        // seleccionado, sin lanzar sondas HTTP especulativas de tamaño.
+        // Si GenDownload es necesario, su inspección FFprobe se ejecuta en segundo plano
+        // con presupuesto y concurrencia acotados. Nunca bloquea la respuesta de formatos.
+        // La calidad definitiva siempre se valida sobre el archivo descargado antes de entregarlo.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
