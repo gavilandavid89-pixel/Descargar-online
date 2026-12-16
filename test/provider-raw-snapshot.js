@@ -75,8 +75,8 @@ async function inspectGenDownload(url, platform) {
         let analysis = { status: 'skipped', total: videoFormats.length, verified: 0, failed: 0, formats: [], elapsedMs: 0 };
         if (videoFormats.length) {
             const analysisStartedAt = Date.now();
-            const updates = [];
-            await probeGenDownloadFormats(videoFormats, {
+            const progressByUrl = new Map();
+            const probedFormats = await probeGenDownloadFormats(videoFormats, {
                 concurrency: 4,
                 budgetMs: 90000,
                 onProgress: update => {
@@ -117,8 +117,21 @@ async function inspectGenDownload(url, platform) {
                             probeErrorCode: result.probeErrorCode || null
                         });
                     }
-                    updates.push(item);
+                    progressByUrl.set(update.url, item);
                 }
+            });
+            const updates = probedFormats.map(format => {
+                const progress = progressByUrl.get(format.url) || {};
+                return {
+                    ...progress,
+                    providerIndex: format.providerIndex,
+                    label: format.label,
+                    ok: format.metadataVerified === true,
+                    video: progress.video || null,
+                    audio: progress.audio || null,
+                    error: progress.error || format.probeError || null,
+                    reason: progress.reason || format.probeFailure || null
+                };
             });
             const verified = updates.filter(item => item.ok).length;
             analysis = {
