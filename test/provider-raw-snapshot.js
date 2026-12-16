@@ -263,18 +263,19 @@ async function main() {
         '',
         'No media downloads were performed. Signed stream URLs and credential-like fields are redacted.',
         '',
-        ...report.cases.map(item => '## ' + item.platform + ' / ' + item.sample + '\n' +
-            Object.entries(item.providers || {}).map(([name, value]) =>
+        ...report.cases.map(item => [
+            '## ' + item.platform + ' / ' + item.sample,
+            ...Object.entries(item.providers || {}).map(([name, value]) =>
                 '- ' + name + ': ' + value.status + (value.error ? ' — ' + value.error : '') +
                 (value.snapshot ? '; formats=' + value.snapshot.formatCount +
                     '; top-level keys=' + value.snapshot.topLevelKeys.join(', ') : '') +
                 (value.analysis ? '; FFprobe=' + value.analysis.verified + '/' + value.analysis.total +
-                    ' verified (' + value.analysis.status + ')' : ''),
-            item.mediaGrab ? '\\n- MediaGrab /api/formats: ' + item.mediaGrab.status +
+                    ' verified (' + value.analysis.status + ')' : '')
+            ),
+            ...(item.mediaGrab ? ['- MediaGrab /api/formats: ' + item.mediaGrab.status +
                 (item.mediaGrab.status === 'success' ? '; normalized formats=' + item.mediaGrab.formatCount +
-                    '; analysisId=' + (item.mediaGrab.analysisId || 'none') : '') : ''
-            ).join('\n')
-        )
+                    '; analysisId=' + (item.mediaGrab.analysisId || 'none') : '')] : [])
+        ].join('\n'))
     ].join('\n');
     fs.writeFileSync(path.join(OUT, 'summary.md'), markdown);
     console.log('Snapshot artifact directory: ' + OUT);
