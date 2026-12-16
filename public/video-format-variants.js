@@ -1,7 +1,7 @@
 'use strict';
 function videoFormatFingerprint(value) {
  if (Array.isArray(value)) return '['+value.map(videoFormatFingerprint).join(',')+']';
- if (value && typeof value==='object') return '{'+Object.keys(value).filter(k=>k!=='formatId').sort().map(k=>JSON.stringify(k)+':'+videoFormatFingerprint(value[k])).join(',')+'}';
+ if (value && typeof value==='object') return '{'+Object.keys(value).filter(k => k !== 'formatId').sort().map(k=>JSON.stringify(k)+':'+videoFormatFingerprint(value[k])).join(',')+'}';
  return JSON.stringify(value);
 }
 function deduplicateVideoFormats(formats) {
