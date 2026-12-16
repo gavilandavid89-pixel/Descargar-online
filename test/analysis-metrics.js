@@ -8,6 +8,7 @@ function buildAnalysisMetrics({
   failureCode = null,
   failureReason = null
 } = {}) {
+  const finiteOrNull = value => value == null ? null : (Number.isFinite(Number(value)) ? Number(value) : null);
   const list = Array.isArray(formats) ? formats : [];
   const usableFormats = list.filter(format =>
     format && (format.formatId || format.url || format.quality || Number(format.width) > 0 || Number(format.height) > 0)
@@ -44,12 +45,10 @@ function buildAnalysisMetrics({
     returnedFormats: list.length,
     verifiedFormats: verified,
     unverifiedFormats: Math.max(0, usableFormats.length - verified),
-    elapsedMs: Number.isFinite(Number(elapsedMs)) ? Number(elapsedMs) : null,
-    providerElapsedMs: Number.isFinite(Number(providerElapsedMs)) ? Number(providerElapsedMs) : null,
+    elapsedMs: finiteOrNull(elapsedMs),
+    providerElapsedMs: finiteOrNull(providerElapsedMs),
     enrichmentOutcome,
-    enrichmentElapsedMs: enrichment && Number.isFinite(Number(enrichment.elapsedMs))
-      ? Number(enrichment.elapsedMs)
-      : null,
+    enrichmentElapsedMs: enrichment ? finiteOrNull(enrichment.elapsedMs) : null,
     failureCode: outcome === 'no_result' ? (failureCode || 'NO_USABLE_FORMATS') : null,
     failureReason: outcome === 'no_result' ? (failureReason || null) : null
   };
