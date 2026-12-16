@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { summarizeProviderEvidence } = require('./provider-attribution');
+const { buildAnalysisMetrics } = require('./analysis-metrics');
 const { sortVideoFormatsByQuality } = require('../public/video-resolution');
 const PLATFORM_TESTS = [
  ['youtube',process.env.TEST_YOUTUBE_URL,['youtube.com','youtu.be']],
@@ -192,6 +193,13 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok){
+   p.analysisMetrics=buildAnalysisMetrics({
+    formats:[],
+    elapsedMs:fr.elapsedMs,
+    providerElapsedMs:p.primary.elapsedMs,
+    failureCode:fr.data.failureCode||'HTTP_'+fr.response.status,
+    failureReason:fr.data.error||'Extraction endpoint returned an error'
+   });
    if(fr.data.failureCode==='AUDIENCE_RESTRICTED'){
     p.status='BLOCKED_RESTRICTION';p.restrictionMessage=fr.data.error||'La plataforma restringió esta publicación por audiencia.';
     console.log('CONTENT_RESTRICTED '+platform+' code='+fr.data.failureCode+' elapsedMs='+fr.elapsedMs);
@@ -206,6 +214,17 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
   p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
   p.formats.count=p.formats.items.length;
+  p.analysisMetrics=buildAnalysisMetrics({
+   formats:info.formats,
+   elapsedMs:p.formats.elapsedMs,
+   providerElapsedMs:p.primary.elapsedMs,
+   enrichment:p.remoteAnalysis?{
+    total:p.remoteAnalysis.total,
+    completed:p.remoteAnalysis.completed,
+    failed:p.remoteAnalysis.failed,
+    elapsedMs:p.remoteAnalysis.probeElapsedMs
+   }:null
+  });
   if(platform==='tiktok'){
    const rawSnapshot=p.providerSnapshot;
    if(!rawSnapshot)throw new Error('No se capturó el snapshot completo de yt-dlp para TikTok');
