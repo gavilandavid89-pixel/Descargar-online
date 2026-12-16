@@ -24,14 +24,37 @@ const CASES = [
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
 const MAX_TEXT = 3000;
 const SENSITIVE_KEY = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authorization|signature|secret|password|license|key)(_|$)/i;
+const ALLOWED_MEDIA_HOSTS = [
+  'gendownload.com', 'fbcdn.net', 'cdninstagram.com', 'tiktokcdn.com',
+  'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com',
+  'bytefcdn-oversea.com', 'tiktokv.com', 'googlevideo.com'
+];
 
-function sanitize(value, key = '', depth = 0) {
-  if (SENSITIVE_KEY.test(key)) {
-    if (typeof value === 'string') {
-      try { return { redacted: true, host: new URL(value).hostname }; } catch { return '[redacted]'; }
-    }
+function describeRedactedUrl(value) {
+  try {
+    const parsed = new URL(value);
+    const host = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+    const hostAllowed = ALLOWED_MEDIA_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
+    const signedGenDownload = ['gendownload.com', 'dl.gendownload.com'].includes(host) &&
+      parsed.pathname === '/api/stream' && Boolean(parsed.searchParams.get('t')) &&
+      /^\\d+$/.test(parsed.searchParams.get('i') || '');
+    return {
+      redacted: true,
+      protocol: parsed.protocol,
+      host,
+      allowedByCurrentPolicy: parsed.protocol === 'https:' && hostAllowed &&
+        (!host.endsWith('gendownload.com') || signedGenDownload)
+    };
+  } catch {
     return '[redacted]';
   }
+}
+
+function sanitize(value, key = '', depth = 0) {
+  if (/(^|_)(url|urls|manifest)(_|$)/i.test(key) && typeof value === 'string') {
+    return describeRedactedUrl(value);
+  }
+  if (SENSITIVE_KEY.test(key)) return '[redacted]';
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (typeof value === 'string') return value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + '…[truncated]' : value;
   if (depth >= 8) return '[max-depth]';
