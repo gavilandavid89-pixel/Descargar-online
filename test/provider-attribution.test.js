@@ -42,3 +42,15 @@ test('marks fallback as used only when server selection confirms that successful
   assert.equal(result.fallbackUsed, true);
   assert.equal(result.fallbackProvider, 'yt-dlp');
 });
+
+test('recognizes a selected YouTube fallback from the correlated provider-selection event', () => {
+  const result = summarizeProviderEvidence([
+    { marker: '[extractor failed]', provider: 'yt-dlp', status: 'failed' },
+    { marker: '[provider attempt success]', provider: 'gendownload', role: 'fallback', formats: 7, elapsedMs: 821 },
+    { marker: '[youtube provider selection]', provider: 'gendownload', mode: 'sequential-fallback-after-yt-dlp', elapsedMs: 821, formats: 7 }
+  ], 'yt-dlp');
+  assert.equal(result.primaryWorked, false);
+  assert.equal(result.selectedProvider, 'gendownload');
+  assert.equal(result.fallbackUsed, true);
+  assert.equal(result.fallbackProvider, 'gendownload');
+});
