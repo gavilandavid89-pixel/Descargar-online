@@ -37,7 +37,7 @@ RUN curl -fL --retry 3 https://raw.githubusercontent.com/ggml-org/whisper.cpp/ma
 FROM node:20-slim
 ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip git && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
 COPY --from=whisper-builder /opt/whisper-avx2-install/ /usr/local/whisper-avx2/
 COPY --from=whisper-builder /opt/whisper-models/ggml-tiny-q5_1.bin /opt/whisper-models/ggml-tiny-q5_1.bin
@@ -52,6 +52,12 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
       ! LD_LIBRARY_PATH=/usr/local/whisper-avx2/lib:/usr/local/whisper-avx2/lib64 ldd /usr/local/whisper-avx2/bin/whisper-cli | grep -q 'not found'; \
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
+# PO Token server is pinned to the same upstream release as its yt-dlp plugin.
+# It listens only on loopback; it is never exposed as a public Render port.
+RUN git clone --depth 1 --branch 2.0.0 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil-ytdlp-pot-provider \
+ && cd /opt/bgutil-ytdlp-pot-provider/server \
+ && deno install --allow-scripts=npm:canvas --frozen \
+ && test -f /opt/bgutil-ytdlp-pot-provider/server/src/main.ts
 RUN case "${TARGETARCH:-amd64}" in amd64) YTDLP_ASSET=yt-dlp_linux ;; arm64) YTDLP_ASSET=yt-dlp_linux_aarch64 ;; *) echo "Arquitectura no compatible con el runtime yt-dlp con curl_cffi: ${TARGETARCH}" >&2; exit 1 ;; esac \
  && curl -fL --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o /usr/local/bin/yt-dlp \
  && chmod 755 /usr/local/bin/yt-dlp \
@@ -61,6 +67,13 @@ RUN case "${TARGETARCH:-amd64}" in amd64) YTDLP_ASSET=yt-dlp_linux ;; arm64) YTD
  && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]==${YTDLP_VERSION}" \
  && test "$(/opt/yt-dlp-venv/bin/python -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$YTDLP_VERSION" \
  && /opt/yt-dlp-venv/bin/python -c 'import curl_cffi; print("curl_cffi", curl_cffi.__version__)' \
+ && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "bgutil-ytdlp-pot-provider==2.0.0" \
+ && mkdir -p /usr/local/bin/yt-dlp-plugins/bgutil \
+ && PLUGIN_SITE_PACKAGES="$(/opt/yt-dlp-venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
+ && test -f "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/getpot_bgutil.py" \
+ && cp -a "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins" /usr/local/bin/yt-dlp-plugins/bgutil/ \
+ && test -f /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins/extractor/getpot_bgutil.py \
+ && printf '%s\\n' '--extractor-args' 'youtube:player_client=mweb' > /usr/local/bin/yt-dlp.conf \
  && /usr/local/bin/yt-dlp --version
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.
 RUN python3 -m venv /opt/tiktok-transcript-venv \
