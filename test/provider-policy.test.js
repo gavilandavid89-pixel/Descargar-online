@@ -503,7 +503,7 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
     assert.match(ui, /deduplicateVideoFormats\(receivedFormats\)/);
     assert.match(helper, /Object\.keys\(value\)/);
     assert.match(helper, /filter\(k => k !== 'formatId'\)/);
-    assert.match(helper, /videoFormatFingerprint\(f\)/);
+    assert.match(helper, /videoFormatFingerprint\(format\)/);
     assert.match(helper, /getVideoVariantRecommendations/);
     assert.doesNotMatch(helper, /quality\s*\|\|\s*resolution\s*\)/,
         'no debe colapsar por etiqueta de calidad ni por resolución únicamente');
