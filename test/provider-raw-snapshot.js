@@ -11,6 +11,7 @@ const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
 
 const execFileAsync = promisify(execFile);
 const OUT = path.resolve(process.env.PROVIDER_RAW_SNAPSHOT_DIR || '/tmp/provider-raw-snapshots');
+const DOWNLOADER_BASE_URL = String(process.env.DOWNLOADER_BASE_URL || '').replace(/\/$/, '');
 const YTDLP = process.env.YTDLP_BINARY || 'yt-dlp';
 const CASES = [
     ['instagram', 'instagram-1', process.env.RAW_DIAG_INSTAGRAM_1],
@@ -165,6 +166,61 @@ async function inspectYtDlp(url) {
     return { status: 'success', snapshot: buildYtDlpProviderSnapshot(output) };
 }
 
+async function inspectMediaGrabFormats(url, platform) {
+    if (!DOWNLOADER_BASE_URL) return { status: 'skipped', reason: 'DOWNLOADER_BASE_URL not configured' };
+    const startedAt = Date.now();
+    try {
+        const response = await fetch(DOWNLOADER_BASE_URL + '/api/formats', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', accept: 'application/json' },
+            body: JSON.stringify({ url }),
+            signal: AbortSignal.timeout(150000)
+        });
+        const body = await response.text();
+        let data;
+        try { data = JSON.parse(body); } catch { data = {}; }
+        if (!response.ok) {
+            return {
+                status: 'error',
+                httpStatus: response.status,
+                error: String(data.error || body || 'MediaGrab /api/formats failed').slice(0, 500),
+                elapsedMs: Date.now() - startedAt
+            };
+        }
+        const formats = Array.isArray(data.formats) ? data.formats : [];
+        return {
+            status: 'success',
+            httpStatus: response.status,
+            platform: data.platform || null,
+            diagnosticId: data.diagnosticId || null,
+            analysisId: data.analysisId || null,
+            metadataVerificationPending: data.metadataVerificationPending === true,
+            duration: Number(data.duration || 0) || null,
+            formatCount: formats.length,
+            formats: formats.map((format, index) => ({
+                index,
+                quality: String(format.quality || ''),
+                width: Number(format.width || 0) || null,
+                height: Number(format.height || 0) || null,
+                fps: Number(format.fps || 0) || null,
+                ext: format.ext || null,
+                hasAudio: typeof format.hasAudio === 'boolean' ? format.hasAudio : null,
+                bitrateKbps: Number(format.bitrateKbps || 0) || null,
+                vcodec: format.vcodec || null,
+                acodec: format.acodec || null,
+                directDownload: format.directDownload === true
+            })),
+            elapsedMs: Date.now() - startedAt
+        };
+    } catch (error) {
+        return {
+            status: 'error',
+            error: sanitizeError(error),
+            elapsedMs: Date.now() - startedAt
+        };
+    }
+}
+
 async function main() {
     fs.mkdirSync(OUT, { recursive: true });
     const report = {
@@ -189,6 +245,7 @@ async function main() {
                     item.providers[provider] = { status: 'error', error: sanitizeError(error) };
                 }
             }
+            item.mediaGrab = await inspectMediaGrabFormats(url, platform);
         } catch (error) {
             item.status = 'invalid_input';
             item.error = sanitizeError(error);
@@ -212,7 +269,10 @@ async function main() {
                 (value.snapshot ? '; formats=' + value.snapshot.formatCount +
                     '; top-level keys=' + value.snapshot.topLevelKeys.join(', ') : '') +
                 (value.analysis ? '; FFprobe=' + value.analysis.verified + '/' + value.analysis.total +
-                    ' verified (' + value.analysis.status + ')' : '')
+                    ' verified (' + value.analysis.status + ')' : ''),
+            item.mediaGrab ? '\\n- MediaGrab /api/formats: ' + item.mediaGrab.status +
+                (item.mediaGrab.status === 'success' ? '; normalized formats=' + item.mediaGrab.formatCount +
+                    '; analysisId=' + (item.mediaGrab.analysisId || 'none') : '') : ''
             ).join('\n')
         )
     ].join('\n');
