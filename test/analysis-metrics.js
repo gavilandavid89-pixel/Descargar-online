@@ -30,12 +30,13 @@ function buildAnalysisMetrics({
     const total = Number(enrichment.total);
     const completed = Number(enrichment.completed || 0);
     const failed = Number(enrichment.failed || 0);
+    const enrichmentVerified = Number(enrichment.verified ?? verified);
     const pending = Math.max(0, total - completed);
     enrichmentOutcome = pending > 0
       ? 'incomplete'
       : failed === 0
         ? 'complete'
-        : verified > 0
+        : enrichmentVerified > 0
           ? 'partial'
           : 'failed';
   }
