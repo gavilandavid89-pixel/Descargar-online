@@ -69,6 +69,33 @@ function sanitize(value, key = '', depth = 0) {
   return String(value);
 }
 
+function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [] }, depth = 0) {
+  if (audit.present.length >= 1500 || depth > 8) return audit;
+  audit.present.push(path);
+  if (value === null) audit.nulls.push(path);
+  else if (value === '') audit.emptyStrings.push(path);
+  else if (value === 0) audit.zeros.push(path);
+  else if (Array.isArray(value)) {
+    if (value.length === 0) audit.emptyArrays.push(path);
+    value.slice(0, 100).forEach((item, index) => inspectFields(item, path + '[' + index + ']', audit, depth + 1));
+  } else if (value && typeof value === 'object') {
+    for (const [childKey, childValue] of Object.entries(value).slice(0, 250)) {
+      inspectFields(childValue, path + '.' + childKey, audit, depth + 1);
+    }
+  }
+  return audit;
+}
+
+function compareFieldPresence(left, right) {
+  const a = new Set(left?.present || []);
+  const b = new Set(right?.present || []);
+  return {
+    onlyYtDlp: [...a].filter(path => !b.has(path)).slice(0, 500),
+    onlyGenDownload: [...b].filter(path => !a.has(path)).slice(0, 500),
+    common: [...a].filter(path => b.has(path)).length
+  };
+}
+
 function runYtDlp(url) {
   return new Promise(resolve => {
     const child = spawn(process.env.YTDLP_BINARY || 'yt-dlp', [
@@ -146,9 +173,12 @@ function cleanInputUrl(value) {
     console.log('Auditing', platform);
     const ytDlp = await runYtDlp(url);
     const genDownload = await runGenDownload(url);
+    if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
+    if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
     report.results.push({
       platform,
       inputUrl: cleanInputUrl(url),
+      fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
       ytDlp,
       genDownload
     });
