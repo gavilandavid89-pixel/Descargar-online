@@ -1643,7 +1643,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
                 });
                 console.info('[youtube provider selection]', JSON.stringify({
-                    diagnosticId, provider: 'gendownload', mode: 'sequential-fallback-after-yt-dlp',
+                    diagnosticId, provider: 'gendownload', mode: providerPolicy.primary === 'gendownload' ? 'primary-before-yt-dlp' : 'sequential-fallback-after-yt-dlp',
                     elapsedMs: Date.now() - startedAt, formats: data.formats.length
                 }));
             }
@@ -1690,6 +1690,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         '--',
         url
     ];
+    // En YouTube, GenDownload vuelve a ser el proveedor principal. yt-dlp
+    // queda como respaldo secuencial si GenDownload no devuelve formatos.
+    if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
+        const primaryGenDownload = await tryGenDownloadProvider('GenDownload es el proveedor principal de YouTube');
+        if (primaryGenDownload) return primaryGenDownload;
+    }
+
     try {
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         if (!output) {
