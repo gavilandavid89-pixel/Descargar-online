@@ -928,8 +928,8 @@
                 seenFormatVariants.add(key);
                 return true;
             });
-            // Todas las plataformas presentan primero la mejor resolución.
-            // También ordenamos etiquetas provisionales mientras FFprobe completa dimensiones.
+            // YouTube y las plataformas con orden de calidad usan su política propia.
+            // Facebook e Instagram conservan el orden original del proveedor (yt-dlp).
             if (!isImage) {
                 const ordered = sortVideoFormatsByQuality(availableFormats, data.platform);
                 availableFormats.splice(0, availableFormats.length, ...ordered);
