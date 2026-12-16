@@ -941,8 +941,8 @@
                     recommendation.className = 'ml-2 inline-flex items-center rounded-md border border-emerald-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200';
                     recommendation.textContent = variantRecommendation === 'bitrate' ? 'Mejor bitrate de vídeo' : (variantRecommendation === 'audio' ? 'Mejor audio' : 'Más FPS');
                     recommendation.title = variantRecommendation === 'bitrate'
-                        ? 'Mayor bitrate de vídeo entre variantes con las mismas dimensiones, códecs, audio y contenedor.'
-                        : (variantRecommendation === 'audio' ? 'Mayor bitrate de audio entre variantes equivalentes.' : 'Más FPS entre variantes equivalentes con bitrate comparable.');
+                        ? 'Mayor bitrate de vídeo reportado entre variantes con las mismas dimensiones, códecs, audio y contenedor.'
+                        : (variantRecommendation === 'audio' ? 'Mayor bitrate de audio reportado entre variantes equivalentes.' : 'Más FPS reportados entre variantes equivalentes con bitrate comparable.');
                     labelGroup.appendChild(recommendation);
                 }
 
