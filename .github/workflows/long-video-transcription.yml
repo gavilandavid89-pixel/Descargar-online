@@ -75,15 +75,32 @@ jobs:
           jq -n --arg formatId "$FORMAT_ID" '{formatId:$formatId}' \
             > /tmp/long-video-test/transcription-request.json
 
-      - name: Start transcription; yt-dlp obtains the audio independently
+      - name: Start transcription; classify source-platform access separately
         run: |
-          curl --fail --silent --show-error --max-time 720 \
+          HTTP_STATUS="$(curl --silent --show-error --max-time 720 \
             -H 'content-type: application/json' \
             --data-binary @/tmp/long-video-test/transcription-request.json \
-            http://127.0.0.1:3000/api/transcription/jobs/from-source \
-            -o /tmp/long-video-test/job-created.json
+            -o /tmp/long-video-test/job-created.json \
+            -w '%{http_code}' \
+            http://127.0.0.1:3000/api/transcription/jobs/from-source)"
           JOB_ID="$(jq -r '.id // empty' /tmp/long-video-test/job-created.json)"
-          test -n "$JOB_ID"
+          if [ -z "$JOB_ID" ]; then
+            docker logs long-video-test > /tmp/long-video-test/container.log 2>&1 || true
+            if grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot' /tmp/long-video-test/container.log; then
+              PO_DIAGNOSTICS="$(grep -F '[youtube po token diagnostics]' /tmp/long-video-test/container.log | tail -1 | sed 's/^.*\[youtube po token diagnostics\] //')"
+              if [ -n "$PO_DIAGNOSTICS" ] && printf '%s' "$PO_DIAGNOSTICS" | jq -e '.pluginLoaded == true' >/dev/null; then
+                jq -n --argjson diagnostics "$PO_DIAGNOSTICS" \
+                  '{status:"blocked_by_youtube_access_challenge", httpStatus:400, poTokenDiagnostics:$diagnostics, transcriptionStarted:false}' \
+                  > /tmp/long-video-test/source-extraction-result.json
+                echo "EXPECTED_BLOCKED: YouTube denied source extraction before transcription; PO Token plugin loaded. This is an access-environment result, not a Groq/FFmpeg failure."
+                exit 0
+              fi
+            fi
+            echo "Source extraction failed for an unexpected reason (HTTP $HTTP_STATUS):"
+            cat /tmp/long-video-test/job-created.json
+            cat /tmp/long-video-test/container.log
+            exit 1
+          fi
           echo "Transcription job accepted; source extraction is handled by yt-dlp, independently of GenDownload."
           echo "$JOB_ID" > /tmp/long-video-test/job-id.txt
 
