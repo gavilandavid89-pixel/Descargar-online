@@ -829,3 +829,24 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.ok(ui.includes('qualitySlashSecond'));
     assert.ok(ui.includes('const receivedFormats = Array.isArray(data.formats) ? data.formats : []'));
 });
+
+
+test('YouTube usa PO Tokens BgUtils sin cookies de cuenta y sin alterar otras plataformas', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const docker = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
+    const entrypoint = fs.readFileSync(path.join(__dirname, '..', 'entrypoint.sh'), 'utf8');
+    const cookieStart = server.indexOf('function cookieFileArgs(platform)');
+    const cookieEnd = server.indexOf('\\nfunction buildBaseArgs', cookieStart);
+    assert.ok(cookieStart >= 0 && cookieEnd > cookieStart);
+    const cookiePolicy = server.slice(cookieStart, cookieEnd);
+    assert.match(cookiePolicy, /platform === 'youtube'.*return \\[\\]/s);
+    assert.match(cookiePolicy, /const cookieFile = process\\.env\\.YTDLP_COOKIES_FILE/);
+    assert.doesNotMatch(cookiePolicy, /YOUTUBE_COOKIES_FILE/);
+    assert.match(docker, /bgutil-ytdlp-pot-provider==2\\.0\\.0/);
+    assert.match(docker, /youtube:player_client=mweb/);
+    assert.match(docker, /yt-dlp-plugins\\/bgutil/);
+    assert.match(entrypoint, /--host 127\\.0\\.0\\.1/);
+    assert.match(entrypoint, /http:\\/\\/127\\.0\\.0\\.1:4416\\/ping/);
+    assert.match(server, /\\[youtube po token diagnostics\\]/);
+    assert.match(server, /tokenGenerated:/);
+});
