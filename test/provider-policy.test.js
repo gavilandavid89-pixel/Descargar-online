@@ -137,7 +137,7 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
     assert.match(retry, /download\(refreshedSelection, 1\)/,
         'el reintento vuelve a descargar una sola vez la misma pista identificada');
     assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal \}\)/);
-    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal \}\)/);
+    assert.match(source, /await runBinary\(args, \{[\s\S]*?timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal, redactStderr: true/);
     assert.match(source, /await runBinary\(attemptArgs, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
