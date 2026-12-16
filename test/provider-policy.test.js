@@ -513,7 +513,7 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
 test('YouTube reserva tiempo real para yt-dlp cuando GenDownload agota su presupuesto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
-    assert.match(source, /Math\.max\(15000, Math\.min\(90000, configuredYoutubeTimeout\)\)/);
+    assert.match(source, /Math\.max\(15000, Math\.min\(60000, configuredYoutubeTimeout\)\)/);
     assert.match(source, /const youtubePrimaryTimeoutMs = Number\.isFinite\(configuredYoutubePrimaryTimeout\)/);
     assert.match(source, /Math\.min\(\s*youtubePrimaryTimeoutMs,/);
     assert.match(source, /YOUTUBE_EXTRACTION_BUDGET_MS = 120000/);
