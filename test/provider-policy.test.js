@@ -580,7 +580,7 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
     const sourceStart = server.indexOf('async function resolveAudioSourceForTranscription(formatToken)');
-    const sourceEnd = server.indexOf("\\napp.post('/api/download-audio'", sourceStart);
+    const sourceEnd = server.indexOf("\napp.post('/api/download-audio'", sourceStart);
     const sourceResolver = server.slice(sourceStart, sourceEnd);
     assert.match(server, /getTranscriptionFormatSelector\(tokenEntry\.formatId\)/);
     assert.match(sourceResolver, /ytDlpExtractionSemaphore\.acquire\(timeout\.signal/);
