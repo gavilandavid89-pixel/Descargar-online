@@ -939,10 +939,10 @@
                 if (variantRecommendation) {
                     const recommendation = document.createElement('span');
                     recommendation.className = 'ml-2 inline-flex items-center rounded-md border border-emerald-400/50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200';
-                    recommendation.textContent = variantRecommendation === 'bitrate' ? 'Mejor bitrate' : 'Más FPS';
+                    recommendation.textContent = variantRecommendation === 'bitrate' ? 'Mejor bitrate de vídeo' : (variantRecommendation === 'audio' ? 'Mejor audio' : 'Más FPS');
                     recommendation.title = variantRecommendation === 'bitrate'
                         ? 'Mayor bitrate de vídeo entre variantes con las mismas dimensiones, códecs, audio y contenedor.'
-                        : 'Más FPS entre variantes equivalentes con bitrate de vídeo igual.';
+                        : (variantRecommendation === 'audio' ? 'Mayor bitrate de audio entre variantes equivalentes.' : 'Más FPS entre variantes equivalentes con bitrate comparable.');
                     labelGroup.appendChild(recommendation);
                 }
 
@@ -992,7 +992,10 @@
                 const rateLabel = bitrateKbps > 0
                     ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
                     : '';
-                if (rateLabel) details.push(rateLabel);
+                const isFbOrInstagram = data.platform === 'facebook' || data.platform === 'instagram';
+                if (rateLabel) details.push(rateLabel + (isFbOrInstagram && f.rateScope === 'video' ? ' vídeo' : (isFbOrInstagram && f.rateScope === 'total' ? ' total' : '')));
+                const audioRateKbps = Number(f.audioRateBps || 0) / 1000;
+                if (isFbOrInstagram && audioRateKbps > 0) details.push(Math.round(audioRateKbps) + ' kbps audio');
                 if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
                 if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
                 if (extLabel) details.push(extLabel);
