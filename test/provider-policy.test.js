@@ -152,6 +152,7 @@ test('yt-dlp es el proveedor principal secuencial de YouTube y GenDownload queda
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /remainingExtractorTimeout\(120000\)/);
+    assert.match(source, /Math\.min\(fallbackMs, Math\.max\(1, youtubeExtractorDeadline - Date\.now\(\)\)\)/);
     assert.match(source, /let youtubeExtractorDeadline = platform === 'youtube' \? Date\.now\(\) \+ 120000 : null/);
     assert.match(source, /timeoutMs: options\.timeoutMs \?\? \(platform === 'youtube' \? remainingExtractorTimeout\(120000\) : undefined\)/);
     assert.match(source, /const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
