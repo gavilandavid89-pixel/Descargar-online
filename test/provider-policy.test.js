@@ -151,7 +151,7 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.doesNotMatch(source, /raceProviders\s*\(/);
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'/);
     assert.match(source, /mode: 'primary-sequential-no-race'/);
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /remainingExtractorTimeout\(YOUTUBE_EXTRACTION_BUDGET_MS\)/);
     assert.match(source, /failureCode: error\.code \|\| undefined/);
@@ -512,12 +512,12 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
 
 test('YouTube reserva tiempo real para yt-dlp cuando GenDownload agota su presupuesto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '75000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '60000'/);
     assert.match(source, /Math\.max\(15000, Math\.min\(90000, configuredYoutubeTimeout\)\)/);
     assert.match(source, /const youtubePrimaryTimeoutMs = Number\.isFinite\(configuredYoutubePrimaryTimeout\)/);
     assert.match(source, /Math\.min\(\s*youtubePrimaryTimeoutMs,/);
     assert.match(source, /YOUTUBE_EXTRACTION_BUDGET_MS = 120000/);
-    assert.match(source, /YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 45000/);
+    assert.match(source, /YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 60000/);
     assert.match(source, /remainingExtractorTimeout\(YOUTUBE_EXTRACTION_BUDGET_MS\) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS/);
     assert.match(source, /timeoutMs: primaryTimeoutMs/);
     assert.match(source, /const initialExtractorTimeout = remainingExtractorTimeout\(45000\)/);
