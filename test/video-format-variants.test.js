@@ -11,3 +11,5 @@ test('UI integra comparador y mantiene orden del proveedor',()=>{const h=fs.read
 test('backend conserva estadísticas separadas para Facebook e Instagram',()=>{const s=fs.readFileSync('server.js','utf8');assert.match(s,/platform === 'instagram' \|\| platform === 'facebook'/);assert.match(s,/videoRateBps: videoKbps > 0/);assert.match(s,/totalRateBps: totalKbps > 0/);assert.match(s,/audioRateBps: Number\(format\.audioBitrateKbps/);});
 
 test('no inventa una mejor variante cuando faltan estadísticas comparables',()=>{const v=[{...base,videoRateBps:2100000,fps:60},{...base,videoRateBps:null,fps:null}];assert.equal(getVideoVariantRecommendations(v,'instagram').size,0);});
+
+test('recomienda mejor bitrate de audio cuando bitrate de vídeo empata',()=>{const v=[{...base,videoRateBps:1500000,audioRateBps:96000},{...base,videoRateBps:1500000,audioRateBps:192000}];assert.equal(getVideoVariantRecommendations(v,'facebook').get(1),'audio');});
