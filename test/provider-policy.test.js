@@ -498,16 +498,15 @@ test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor
 
 test('la interfaz oculta solo variantes técnicas duplicadas y conserva las diferencias reales', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const start = ui.indexOf('const fingerprint = value => {');
-    const end = ui.indexOf('availableFormats.forEach((f, index) => {', start);
-    assert.ok(start >= 0 && end > start, 'debe deduplicar antes de renderizar cada formato');
-    const key = ui.slice(start, end);
-    assert.match(key, /Object\.keys\(value\)/);
-    assert.match(key, /filter\(key => key !== 'formatId'\)/);
-    assert.match(key, /receivedFormats\.filter\(format =>/);
-    assert.match(key, /seenFormatVariants\.has\(key\)/);
-    assert.match(key, /seenFormatVariants\.add\(key\)/);
-    assert.doesNotMatch(key, /f\.formatId/, 'formatId no debe impedir colapsar duplicados exactos');
+    const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-format-variants.js'), 'utf8');
+    assert.match(ui, /video-format-variants\.js/);
+    assert.match(ui, /deduplicateVideoFormats\(receivedFormats\)/);
+    assert.match(helper, /Object\.keys\(value\)/);
+    assert.match(helper, /filter\(k => k !== 'formatId'\)/);
+    assert.match(helper, /videoFormatFingerprint\(f\)/);
+    assert.match(helper, /getVideoVariantRecommendations/);
+    assert.doesNotMatch(helper, /quality\s*\|\|\s*resolution\s*\)/,
+        'no debe colapsar por etiqueta de calidad ni por resolución únicamente');
 });
 
 test('YouTube reserva tiempo real para yt-dlp cuando GenDownload agota su presupuesto', () => {
