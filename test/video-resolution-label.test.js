@@ -144,10 +144,14 @@ test('TikTok keeps the own web extractor fallback order unchanged', () => {
         ['fallback-best', 'fallback-next']);
 });
 
-test('other platforms keep the existing quality-first ordering', () => {
+test('Facebook and Instagram preserve yt-dlp provider order without quality re-sorting', () => {
     const formats = [
-        { formatId: '720', width: 1280, height: 720, bitrateKbps: 5000 },
-        { formatId: '1080', width: 1920, height: 1080, bitrateKbps: 1000 }
+        { formatId: 'provider-first', providerIndex: 0, width: 720, height: 540, bitrateKbps: 300 },
+        { formatId: 'provider-second', providerIndex: 1, width: 960, height: 720, bitrateKbps: 1800 },
+        { formatId: 'provider-third', providerIndex: 2, width: 1440, height: 1080, bitrateKbps: 900 }
     ];
-    assert.deepEqual(sortVideoFormatsByQuality(formats, 'instagram').map(f => f.formatId), ['1080', '720']);
+    for (const platform of ['facebook', 'instagram']) {
+        assert.deepEqual(sortVideoFormatsByQuality(formats, platform).map(f => f.formatId),
+            ['provider-first', 'provider-second', 'provider-third']);
+    }
 });
