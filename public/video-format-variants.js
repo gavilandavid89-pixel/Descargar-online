@@ -21,8 +21,9 @@ function getVideoVariantRecommendations(formats,platform='') {
   if(group.length<2)continue;
   const vr=x=>{const f=x.format,e=Number(f.videoRateBps||0),k=Number(f.videoBitrateKbps||0);return e>0?e:(k>0?k*1000:(f.rateScope==='video'?Number(f.rateBps||0):0));};
   const tr=x=>{const f=x.format,e=Number(f.totalRateBps||0);return e>0?e:(f.rateScope==='total'?Number(f.rateBps||0):0);};
-  const hasV=group.some(x=>vr(x)>0),hasT=!hasV&&group.some(x=>tr(x)>0);
-  const ranked=group.map(x=>({...x,rate:hasV?vr(x):(hasT?tr(x):0),fps:Number(x.format.fps||0)})).sort((a,b)=>b.rate-a.rate||b.fps-a.fps);
+  const allVideoRatesKnown=group.every(x=>vr(x)>0),allTotalRatesKnown=group.every(x=>tr(x)>0),allFpsKnown=group.every(x=>Number(x.format.fps||0)>0);
+  const rateMode=allVideoRatesKnown?'video':(allTotalRatesKnown?'total':'none');
+  const ranked=group.map(x=>({...x,rate:rateMode==='video'?vr(x):(rateMode==='total'?tr(x):0),fps:allFpsKnown?Number(x.format.fps):0})).sort((a,b)=>b.rate-a.rate||b.fps-a.fps);
   const best=ranked[0],second=ranked[1];if(best.rate===second.rate&&best.fps===second.fps)continue;
   out.set(best.index,best.rate>second.rate?'bitrate':'fps');
  }
