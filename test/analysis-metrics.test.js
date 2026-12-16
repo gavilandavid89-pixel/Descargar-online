@@ -76,3 +76,13 @@ test('preserves zero-duration timings and distinguishes completed enrichment', (
   assert.equal(result.providerElapsedMs, 0);
   assert.equal(result.enrichmentOutcome, 'complete');
 });
+
+test('does not convert unavailable timings into zero milliseconds', () => {
+  const result = buildAnalysisMetrics({
+    formats: [{ formatId: 'v1', quality: '720p' }],
+    elapsedMs: null,
+    providerElapsedMs: undefined
+  });
+  assert.equal(result.elapsedMs, null);
+  assert.equal(result.providerElapsedMs, null);
+});
