@@ -79,6 +79,7 @@ jobs:
           node --check gendownload-remote-probe.js
           node --check test/gendownload-remote-probe.test.js
           node --check test/e2e-platform-download.js
+          node --check test/provider-raw-snapshot.js
           node --check test/compare-youtube-providers.js
           node --check test/ffprobe-gendownload-direct.js
           node --check test/ffprobe-gendownload-proxy.js
@@ -151,7 +152,7 @@ jobs:
           cat /tmp/downloader-server.log
           echo "Downloader server did not become healthy"
           exit 1
-      - name: Capture raw metadata from yt-dlp and GenDownload for four FB/IG samples
+      - name: Capture raw metadata and FFprobe GenDownload streams for four FB/IG samples
         env:
           YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
           RAW_DIAG_INSTAGRAM_1: https://www.instagram.com/share/FWd14IeJD
@@ -159,7 +160,7 @@ jobs:
           RAW_DIAG_FACEBOOK_1: https://www.facebook.com/share/v/19dpqyQkq9/
           RAW_DIAG_FACEBOOK_2: https://www.facebook.com/share/r/1FcL3JMDs4/
         run: node test/provider-raw-snapshot.js
-      - name: Upload raw provider metadata snapshots
+      - name: Upload raw provider metadata and FFprobe snapshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
