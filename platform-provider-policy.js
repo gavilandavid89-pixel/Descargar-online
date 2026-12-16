@@ -37,7 +37,15 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
         fallbacks: Object.freeze([])
-    })
+    }),
+    // Estas plataformas usan exclusivamente yt-dlp: no se delegan sus enlaces
+    // ni sus metadatos a proveedores externos genéricos.
+    xhamster: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
+    pornhub: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
+    xvideos: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
+    redgifs: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
+    adult_extra: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
+    generic: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) })
 });
 
 const DEFAULT_POLICY = Object.freeze({
