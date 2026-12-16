@@ -3862,7 +3862,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 const extractorLog = String(extractorOutput || '');
                 console.info('[youtube po token diagnostics]', JSON.stringify({
                     pluginLoaded: /\[youtube\] \[pot\] PO Token Providers:.*bgutil:http/i.test(extractorLog),
-                    tokenGenerated: /\\[pot:bgutil:http\\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
+                    tokenGenerated: /\[pot:bgutil:http\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
                     playerClient: 'mweb'
                 }));
             };
