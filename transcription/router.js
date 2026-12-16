@@ -1,7 +1,6 @@
 'use strict';
 const express=require('express'),fs=require('fs'),os=require('os'),path=require('path'),crypto=require('crypto'),multer=require('multer'),rateLimit=require('express-rate-limit');
 const {createTranscriptionManager,MAX_FILE_BYTES}=require('./manager');
-const {enabledProviders,runProvider}=require('./providers');
 function isAllowedRemoteAudioUrl(value){
  try{const parsed=new URL(value);const host=parsed.hostname.toLowerCase().replace(/\.$/,'');return parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&['gendownload.com','dl.gendownload.com'].includes(host)&&parsed.pathname==='/api/stream'&&Boolean(parsed.searchParams.get('t'))&&/^\d+$/.test(parsed.searchParams.get('i')||'');}catch{return false;}
 }
@@ -42,44 +41,6 @@ function createTranscriptionRouter(options={}){
    console.error('[transcription-source]',error);
    const busy=/cola.*ocupada/i.test(String(error.message||'')),large=/tamaño máximo/i.test(String(error.message||''));
    return res.status(busy?429:large?413:400).json({error:busy?'Hay varias transcripciones en curso. Inténtalo más tarde.':large?'La pista supera el tamaño máximo permitido.':'No se pudo preparar el audio de este enlace. Analiza el vídeo otra vez o sube el archivo.'});
-  }
- });
-
- // Temporary, server-only Groq probe. Disabled unless a one-off Render secret is present.
- router.post('/internal/groq-smoke',(req,res,next)=>{
-  const expected=String(process.env.GROQ_SMOKE_TEST_TOKEN||'');
-  if(!expected)return res.status(404).end();
-  const supplied=String(req.get('authorization')||'').replace(/^Bearer\\s+/i,'');
-  const a=Buffer.from(supplied),b=Buffer.from(expected);
-  if(!supplied||a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(404).end();
-  next();
- },rateLimit({windowMs:10*60*1000,limit:1,standardHeaders:'draft-7',legacyHeaders:false, message:{error:'probe_rate_limited'}}),
- express.raw({type:['audio/wav','audio/x-wav','application/octet-stream'],limit:MAX_FILE_BYTES}),
- async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');
-  if(!enabledProviders().includes('groq'))return res.status(503).json({ok:false,stage:'configuration',code:'groq_not_enabled'});
-  const audio=Buffer.isBuffer(req.body)?req.body:Buffer.alloc(0);
-  if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')return res.status(400).json({ok:false,stage:'input',code:'wav_required'});
-  let byteRate=0,dataBytes=0;
-  for(let offset=12;offset+8<=audio.length;){
-   const id=audio.toString('ascii',offset,offset+4),size=audio.readUInt32LE(offset+4),start=offset+8;
-   if(id==='fmt '&&size>=16&&start+16<=audio.length)byteRate=audio.readUInt32LE(start+8);
-   if(id==='data'){dataBytes=size;break;}
-   offset=start+size+(size%2);
-  }
-  if(!byteRate||!dataBytes||dataBytes>audio.length-44)return res.status(400).json({ok:false,stage:'input',code:'invalid_wav'});
-  const durationSeconds=dataBytes/byteRate;
-  if(durationSeconds<=0||durationSeconds>180)return res.status(400).json({ok:false,stage:'input',code:'duration_must_be_under_180s'});
-  const started=process.hrtime.bigint();
-  try{
-   const transcript=await runProvider('groq',audio);
-   const elapsedMs=Number(process.hrtime.bigint()-started)/1e6;
-   return res.json({ok:true,provider:'groq',model:process.env.GROQ_TRANSCRIPTION_MODEL||'whisper-large-v3-turbo',language:process.env.GROQ_TRANSCRIPTION_LANGUAGE||'es',audioBytes:audio.length,audioDurationSeconds:Number(durationSeconds.toFixed(3)),elapsedMs:Math.round(elapsedMs),transcriptCharacters:transcript.length,transcript});
-  }catch(error){
-   const elapsedMs=Number(process.hrtime.bigint()-started)/1e6;
-   const status=Number.isInteger(error.status)?error.status:502;
-   console.warn('[groq-smoke-test] failed',JSON.stringify({status,code:error.message||'groq_error',audioBytes:audio.length,audioDurationSeconds:Number(durationSeconds.toFixed(3)),elapsedMs:Math.round(elapsedMs)}));
-   return res.status(status>=400&&status<600?status:502).json({ok:false,provider:'groq',stage:'provider',code:error.message||'groq_error',httpStatus:error.status||null,audioBytes:audio.length,audioDurationSeconds:Number(durationSeconds.toFixed(3)),elapsedMs:Math.round(elapsedMs)});
   }
  });
 
