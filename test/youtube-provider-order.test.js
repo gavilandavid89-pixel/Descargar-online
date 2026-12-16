@@ -5,18 +5,20 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('YouTube uses GenDownload first and never races yt-dlp', () => {
+test('YouTube tries yt-dlp first, then GenDownload sequentially, without racing providers', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const policy = fs.readFileSync(path.join(__dirname, '..', 'platform-provider-policy.js'), 'utf8');
 
   assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
   assert.doesNotMatch(source, /raceProviders\s*\(/);
+  assert.match(policy, /youtube:[\s\S]*?primary: 'yt-dlp',[\s\S]*?fallbacks: Object\.freeze\(\['gendownload'\]\)/);
 
-  const youtubePrimary = source.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')");
-  const genDownloadAttempt = source.indexOf("tryGenDownloadProvider('proveedor principal de YouTube'", youtubePrimary);
-  const sequentialYtDlpFallback = source.indexOf('await runYtDlp(extractArgs', youtubePrimary);
+  const youtubeStart = source.indexOf('async function getInfo(');
+  const ytDlpPrimary = source.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
+  const genDownloadFallback = source.indexOf("tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot'", ytDlpPrimary);
+  const alternatePlayer = source.indexOf("youtube:player_client=ios,web_safari", genDownloadFallback);
 
-  assert.ok(youtubePrimary >= 0, 'YouTube must have an explicit GenDownload-primary branch');
-  assert.ok(genDownloadAttempt > youtubePrimary, 'GenDownload must run in the YouTube primary branch');
-  assert.ok(sequentialYtDlpFallback > genDownloadAttempt, 'yt-dlp may only run after the GenDownload attempt');
-  assert.match(source.slice(youtubePrimary, sequentialYtDlpFallback), /primary-sequential-no-race/);
+  assert.ok(youtubeStart >= 0 && ytDlpPrimary > youtubeStart, 'yt-dlp must be the first YouTube extractor');
+  assert.ok(genDownloadFallback > ytDlpPrimary, 'GenDownload must only run after the yt-dlp challenge');
+  assert.ok(alternatePlayer > genDownloadFallback, 'the alternate player is attempted only after GenDownload');
 });
