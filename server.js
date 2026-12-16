@@ -3197,7 +3197,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
     throw new Error('Falló la ruta principal y su único respaldo. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
-async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal) {
+async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal, diagnosticId = null) {
     if (!canUseFallback('youtube', 'yt-dlp')) throw new Error('La política de proveedores no permite yt-dlp como respaldo de YouTube.');
     const criteria = getYoutubeFallbackCriteria(selected);
     if (!criteria.value) throw new Error('No hay dimensiones ni categoría verificable para seleccionar un respaldo de la misma calidad.');
@@ -3207,7 +3207,7 @@ async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate,
         ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
         ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []), '--', url];
     console.warn('[youtube download fallback started]', JSON.stringify({
-        provider:'yt-dlp', reason:'gendownload_stream_failed', requestedQuality:criteria.value,
+        diagnosticId, provider:'yt-dlp', reason:'gendownload_stream_failed', requestedQuality:criteria.value,
         expectedWidth:criteria.width || null, expectedHeight:criteria.height || null, expectedTier:criteria.tier || null
     }));
     const extraction = await runYtDlp(args, { timeoutMs:45000, signal, killGraceMs:250 });
@@ -3216,7 +3216,7 @@ async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate,
     if (!fallbackSelected) throw new Error('yt-dlp no encontró una pista que conserve exactamente la dimensión, categoría y estado de audio seleccionados ('+criteria.value+'p); no se reducirá la calidad.');
     const downloadResult = await downloadWithHeight(url, 'youtube', fallbackSelected, outputTemplate, signal);
     console.info('[youtube download fallback success]', JSON.stringify({
-        provider:'yt-dlp', requestedQuality:criteria.value,
+        diagnosticId, provider:'yt-dlp', requestedQuality:criteria.value,
         selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId
     }));
     return { selected:fallbackSelected, downloadResult };
@@ -4338,12 +4338,16 @@ app.post('/api/download-best', async (req, res) => {
                     phase:providerError?.phase || null, elapsedMs:Date.now()-requestStartedAt
                 }));
                 try {
-                    const fallback = await downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, downloadAbortController.signal);
+                    const fallback = await downloadYoutubeGenDownloadFallback(
+                        url, selected, outputTemplate, downloadAbortController.signal,
+                        requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || info.diagnosticId || null
+                    );
                     selected = fallback.selected;
                     selectedHeight = Number(selected.height);
                     providerDownloadResult = fallback.downloadResult;
                 } catch (fallbackError) {
                     console.warn('[youtube download fallback failed]', JSON.stringify({
+                        diagnosticId: requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || info.diagnosticId || null,
                         provider: 'yt-dlp',
                         reason: 'gendownload_stream_failed',
                         code: fallbackError?.code || null,
