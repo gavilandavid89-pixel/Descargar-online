@@ -3858,16 +3858,22 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 waitMs: sourceSlot.waitMs, active: extractorStats.active,
                 queued: extractorStats.queued, limit: extractorStats.limit
             }));
-            const extraction = await runBinary(args, {
-                timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
-            });
-            if (platform === 'youtube') {
-                const extractorLog = String(extraction.stderr || '');
+            const logYoutubePoTokenDiagnostics = extractorOutput => {
+                const extractorLog = String(extractorOutput || '');
                 console.info('[youtube po token diagnostics]', JSON.stringify({
                     pluginLoaded: /\\[youtube\\] \\[pot\\] PO Token Providers:.*bgutil:http/i.test(extractorLog),
                     tokenGenerated: /\\[pot:bgutil:http\\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
                     playerClient: 'mweb'
                 }));
+            };
+            try {
+                const extraction = await runBinary(args, {
+                    timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+                });
+                if (platform === 'youtube') logYoutubePoTokenDiagnostics(extraction.stderr);
+            } catch (error) {
+                if (platform === 'youtube') logYoutubePoTokenDiagnostics(error.stderr || error.message);
+                throw error;
             }
         } finally {
             sourceSlot.release();
