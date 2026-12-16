@@ -1768,7 +1768,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 console.info('[youtube alternate player success]', JSON.stringify({
                     diagnosticId,
                     playerClients: 'ios,web_safari',
-                    formats: Array.isArray(output.formats) ? output.formats.length : 0
+                    formats: Array.isArray(output?.formats) ? output.formats.length : 0
                 }));
             } catch (alternateError) {
                 console.warn('[youtube alternate player failed]', JSON.stringify({
