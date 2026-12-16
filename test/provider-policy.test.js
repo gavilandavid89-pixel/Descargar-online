@@ -515,7 +515,7 @@ test('YouTube reserva tiempo real para yt-dlp cuando GenDownload agota su presup
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '75000'/);
     assert.match(source, /Math\.max\(15000, Math\.min\(90000, configuredYoutubeTimeout\)\)/);
     assert.match(source, /const youtubePrimaryTimeoutMs = Number\.isFinite\(configuredYoutubePrimaryTimeout\)/);
-    assert.match(source, /Math\.min\(\\s*youtubePrimaryTimeoutMs,/);
+    assert.match(source, /Math\.min\(\s*youtubePrimaryTimeoutMs,/);
     assert.match(source, /YOUTUBE_EXTRACTION_BUDGET_MS = 120000/);
     assert.match(source, /YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 45000/);
     assert.match(source, /remainingExtractorTimeout\(YOUTUBE_EXTRACTION_BUDGET_MS\) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS/);
