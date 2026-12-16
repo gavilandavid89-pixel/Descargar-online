@@ -1912,7 +1912,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
         console.info('[adult public video check]', JSON.stringify({            diagnosticId, platform, availability: availability || 'not-reported',
             cookiesUsed: false,
-            formats: Array.isArray(output.formats) ? output.formats.length : 0
+            formats: Array.isArray(output?.formats) ? output.formats.length : 0
         }));
     }    const formats = normalizeFormats(output, platform);
     const audioFormats = normalizeAudioFormats(output);
