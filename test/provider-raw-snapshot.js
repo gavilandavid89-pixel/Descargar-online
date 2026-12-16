@@ -45,7 +45,7 @@ async function readResponseLimited(response, maxBytes = 2 * 1024 * 1024) {
 
 async function inspectGenDownload(url, platform) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 90000);
+    const timer = setTimeout(() => controller.abort(), 45000);
     try {
         const response = await fetch('https://gendownload.com/api/extract', {
             method: 'POST',
