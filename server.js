@@ -1199,10 +1199,12 @@ async function readJsonResponseLimited(response, maxBytes) {
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
+    // YouTube mantiene un presupuesto total de 120 s, pero GenDownload no puede
+    // consumirlo entero: reservamos al menos 45 s para el respaldo secuencial yt-dlp.
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
-        : 8000;
+        ? Math.max(15000, Math.min(90000, configuredYoutubeTimeout))
+        : 75000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
@@ -1715,6 +1717,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
     // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
     let youtubeExtractorDeadline = null;
+    const YOUTUBE_EXTRACTION_BUDGET_MS = 120000;
+    const YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 45000;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
         : fallbackMs;
@@ -1731,11 +1735,24 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     ];
     try {
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-            youtubeExtractorDeadline = Date.now() + 120000;
+            youtubeExtractorDeadline = Date.now() + YOUTUBE_EXTRACTION_BUDGET_MS;
             const primaryStartedAt = Date.now();
+            const primaryTimeoutMs = Math.max(1000, Math.min(
+                youtubeTimeoutMs,
+                remainingExtractorTimeout(YOUTUBE_EXTRACTION_BUDGET_MS) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS
+            ));
+            console.info('[youtube provider budget]', JSON.stringify({
+                diagnosticId,
+                totalBudgetMs: YOUTUBE_EXTRACTION_BUDGET_MS,
+                primaryProvider: 'gendownload',
+                primaryTimeoutMs,
+                reservedFallbackMs: YOUTUBE_YTDLP_FALLBACK_RESERVE_MS,
+                fallbackProvider: 'yt-dlp',
+                mode: 'primary-sequential-no-race'
+            }));
             const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube', signal, {
                 deferCache: true,
-                timeoutMs: remainingExtractorTimeout(120000)
+                timeoutMs: primaryTimeoutMs
             });
             if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
                 cacheInfoEntry(url, primaryProviderData.cacheEntry);
