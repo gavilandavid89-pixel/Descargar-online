@@ -6,17 +6,30 @@ const {tryExtractSubtitles}=require('./subtitles');
 const {transcribeWithProviders}=require('./providers');
 const MAX_FILE_BYTES=Number.parseInt(process.env.TRANSCRIPTION_MAX_FILE_BYTES||String(250*1024*1024),10);
 const MAX_DURATION_SECONDS=Number.parseInt(process.env.TRANSCRIPTION_MAX_DURATION_SECONDS||String(2*60*60),10);
-const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3;
+const TTL=3*60*60*1000,MAX_ACTIVE=1,MAX_PENDING=3,INPUT_FAILURE_KILL_GRACE_MS=2000;
 
 function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivity=()=>{},inputStream=null){
  return new Promise((resolve,reject)=>{
-  const child=spawn(binary,args,{stdio:[inputStream?'pipe':'ignore','pipe','pipe']});let stderr='',stdout='',settled=false,inputError=null;
+  const child=spawn(binary,args,{stdio:[inputStream?'pipe':'ignore','pipe','pipe']});let stderr='',stdout='',settled=false,inputError=null,inputFailureKillTimer=null;
   const stopMonitor=monitorChildProcess(child,onActivity);
   onActivity('process_started',{process:path.basename(binary),pid:child.pid});
   const timer=setTimeout(()=>child.kill('SIGKILL'),timeoutMs);timer.unref?.();
+  const terminateAfterInputFailure=error=>{
+   if(!inputError)inputError=error;
+   if(child.exitCode!==null)return;
+   child.kill('SIGTERM');
+   if(!inputFailureKillTimer){
+    // Some multimedia processes remain blocked on stdin after the upstream
+    // stream errors. Escalate so a failed CDN cannot pin the transcription slot.
+    inputFailureKillTimer=setTimeout(()=>{
+     if(!settled&&child.exitCode===null)child.kill('SIGKILL');
+    },INPUT_FAILURE_KILL_GRACE_MS);
+    inputFailureKillTimer.unref?.();
+   }
+  };
   if(inputStream){
-   inputStream.once('error',error=>{inputError=error;if(child.exitCode===null)child.kill('SIGTERM');});
-   child.stdin.once('error',error=>{if(error.code!=='EPIPE'){inputError=error;if(child.exitCode===null)child.kill('SIGTERM');}});
+   inputStream.once('error',terminateAfterInputFailure);
+   child.stdin.once('error',error=>{if(error.code!=='EPIPE')terminateAfterInputFailure(error);});
    inputStream.pipe(child.stdin);
   }
   child.stdout.on('data',chunk=>{
@@ -29,12 +42,12 @@ function runProcess(binary,args,onOutput=()=>{},timeoutMs=12*60*60*1000,onActivi
    onOutput(value);
   });
   child.once('error',error=>{
-   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();inputStream?.destroy();
+   if(settled)return;settled=true;clearTimeout(timer);clearTimeout(inputFailureKillTimer);stopMonitor();inputStream?.destroy();
    onActivity('process_error',{process:path.basename(binary),error:error.message});
    reject(error);
   });
   child.once('close',(code,signal)=>{
-   if(settled)return;settled=true;clearTimeout(timer);stopMonitor();inputStream?.destroy();
+   if(settled)return;settled=true;clearTimeout(timer);clearTimeout(inputFailureKillTimer);stopMonitor();inputStream?.destroy();
    onActivity('process_finished',{process:path.basename(binary),exitCode:code,signal:signal||null});
    if(inputError)return reject(inputError);
    code===0?resolve({stderr,stdout}):reject(new Error('Proceso multimedia finalizado con código '+code+(signal?' (señal '+signal+')':'')+': '+stderr.slice(-2500)));

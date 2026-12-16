@@ -39,3 +39,12 @@ test('runProcess detiene el hijo y propaga errores del stream de entrada',async(
  const broken=new Readable({read(){setTimeout(()=>this.destroy(new Error('upstream stream failed')),20);}});
  await assert.rejects(runProcess(process.execPath,['-e','process.stdin.resume()'],()=>{},5000,()=>{},broken),/upstream stream failed/);
 });
+
+
+test('runProcess force-kills a child that ignores SIGTERM after upstream stream failure',async()=>{
+ const broken=new Readable({read(){setTimeout(()=>this.destroy(new Error('upstream stream failed')),20);}});
+ await assert.rejects(
+  runProcess(process.execPath,['-e',"process.on('SIGTERM',()=>{});process.stdin.resume();"],()=>{},10000,()=>{},broken),
+  /upstream stream failed/
+ );
+});

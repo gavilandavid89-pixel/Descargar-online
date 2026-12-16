@@ -3,11 +3,17 @@
 // Video availability is independent from audio availability. Explicitly silent
 // formats remain selectable; the final file is validated for video and exact height.
 // Audio presence is reported separately and is never fabricated or required.
-function isAdvertisableVideoFormat(format) {
+function isAdvertisableVideoFormat(format, platform = '') {
     if (!format || typeof format !== 'object') return false;
     const height = Number(format.height);
     const formatId = String(format.formatId || '');
-    const verifiedTier = Number.isInteger(height) && height > 0 && height <= 4320;
+    const isYoutube = String(platform).toLowerCase() === 'youtube';
+    const width = Number(format.width || format.detectedWidth || 0);
+    const maxHeight = isYoutube ? 7680 : 4320;
+    const withinYoutubePixelBudget = !isYoutube || (height <= 4320
+        ? (width <= 0 || width * height <= 7680 * 4320)
+        : (Number.isInteger(width) && width > 0 && width * height <= 7680 * 4320));
+    const verifiedTier = Number.isInteger(height) && height > 0 && height <= maxHeight && withinYoutubePixelBudget;
     const explicitlyUnverifiedProviderTier = height === 0 && format.qualityUnverified === true &&
         formatId.startsWith('gendownload-');
     return formatId.length > 0 && (verifiedTier || explicitlyUnverifiedProviderTier);
@@ -18,7 +24,7 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
     const token = String(requestedFormatId || '');
     if (height === 0 && token) {
         const unverified = (Array.isArray(formats) ? formats : []).find(format =>
-            isAdvertisableVideoFormat(format) &&
+            isAdvertisableVideoFormat(format, platform) &&
             format.qualityUnverified === true &&
             Number(format.height) === 0 &&
             String(format.formatId) === token
@@ -30,13 +36,13 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
         }
         return unverified;
     }
-    if (!Number.isInteger(height) || height < 1 || height > 4320) {
+    if (!Number.isInteger(height) || height < 1 || height > (String(platform).toLowerCase() === 'youtube' ? 7680 : 4320)) {
         const error = new TypeError('La resolución solicitada no es válida.');
         error.code = 'INVALID_REQUESTED_QUALITY';
         throw error;
     }
 
-    const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
+    const available = (Array.isArray(formats) ? formats : []).filter(format => isAdvertisableVideoFormat(format, platform));
     let selected = null;
 
     if (token) {

@@ -14,11 +14,16 @@ const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provid
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
+const { getGenDownloadReportedDimensions, hasYoutubeFormatEvidence } = require('./gendownload-format-metadata');
+const { getYoutubeFallbackCriteria, selectYoutubeFallbackFormat } = require('./youtube-format-policy');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
+const { buildYtDlpProviderSnapshot } = require('./yt-dlp-provider-diagnostics');
+const { buildGenDownloadProviderSnapshot } = require('./gendownload-provider-diagnostics');
+const { parseTikTokUrlKey, getTikTokVariantDimensions, getTikTokCodecPriority, sortTikTokFallbackFormats } = require('./tiktok-format-policy');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -275,8 +280,8 @@ function pruneGenDownloadAnalysisJobs() {
 }
 
 function getGenDownloadAnalysisPayload(job) {
-    const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry));
+    const formats = (job.cacheEntry.data.formats || []).filter(format => isAdvertisableVideoFormat(format, job.cacheEntry.data.platform))
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry, job.cacheEntry.data.platform === 'tiktok'));
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
@@ -581,15 +586,6 @@ function createTimeoutSignal(parentSignal, timeoutMs) {
     };
 }
 
-function getTikTokHeight(candidate, video) {
-    const direct = Number(candidate?.Height || candidate?.height || 0);
-    if (Number.isInteger(direct) && direct > 0 && direct <= 4320) return direct;
-    const named = String(candidate?.GearName || candidate?.gearName || '').match(/(4320|2160|1440|1080|960|720|540|480|360|240|144)/);
-    if (named) return Number(named[1]);
-    const fallback = Number(video?.height || 0);
-    return Number.isInteger(fallback) && fallback > 0 && fallback <= 4320 ? fallback : 0;
-}
-
 // Respaldo inspirado en el extractor web de Cobalt: leer el JSON de rehidratación
 // de una página pública y mantener las URLs multimedia únicamente en el backend.
 async function getTikTokWebInfo(url, parentSignal) {
@@ -625,48 +621,71 @@ async function getTikTokWebInfo(url, parentSignal) {
         const cookie = cookieValues.map(value => String(value).split(';')[0]).filter(Boolean).join('; ');
         const referer = response.url;
         const candidates = [];
+        let sourceIndex = 0;
         for (const item of (Array.isArray(video.bitrateInfo) ? video.bitrateInfo : [])) {
-            const urls = item?.PlayAddr?.UrlList || item?.playAddr?.UrlList || item?.playAddr?.urlList || [];
+            const playAddress = item?.PlayAddr || item?.playAddr || {};
+            const urls = playAddress.UrlList || playAddress.urlList || [];
             const mediaUrl = urls.find(isTikTokMediaUrl);
-            const height = getTikTokHeight(item, video);
-            if (mediaUrl && height) candidates.push({
-                height,
-                width: Number(item.Width || item.width || video.width || 0),
-                fps: Number(item.Fps || item.fps || video.fps || 0),
-                bitrate: Number(item.Bitrate || item.bitrate || 0),
-                url: mediaUrl
-            });
+            const parsedKey = parseTikTokUrlKey(playAddress.UrlKey || playAddress.urlKey);
+            const dimensions = getTikTokVariantDimensions(item, video, parsedKey);
+            if (mediaUrl && dimensions?.height) {
+                const codec = parsedKey?.codec || (item?.IsBytevc1 || item?.isBytevc1 ? 'h265' : 'h264');
+                candidates.push({
+                    sourceIndex: sourceIndex++,
+                    width: dimensions.width, height: dimensions.height,
+                    fps: Number(item.Fps || item.fps || item.FPS || video.fps || 0),
+                    bitrateKbps: parsedKey?.bitrateKbps || Number(item.Bitrate || item.bitrate || item.bit_rate || 0) / 1000,
+                    filesize: Number(playAddress.DataSize || playAddress.dataSize || item.DataSize || 0),
+                    qualityRank: parsedKey?.qualityRank ?? -1,
+                    codec, codecPriority: getTikTokCodecPriority(codec),
+                    formatNote: codec === 'bytevc2' ? 'UNPLAYABLE' : 'Playback video',
+                    url: mediaUrl
+                });
+            }
         }
         const playUrls = typeof video.playAddr === 'string'
             ? [video.playAddr]
             : (video.playAddr?.UrlList || video.playAddr?.urlList || []);
         const playUrl = playUrls.find(isTikTokMediaUrl);
-        const playHeight = getTikTokHeight({}, video);
-        if (playUrl && playHeight) candidates.push({
-            height: playHeight, width: Number(video.width || 0), fps: Number(video.fps || 0), bitrate: 0, url: playUrl
-        });
-        const byDimensions = new Map();
-        for (const item of candidates) {
-            const key = String(item.width || 0) + 'x' + String(item.height);
-            const current = byDimensions.get(key);
-            if (!current || item.bitrate > current.bitrate) byDimensions.set(key, item);
+        const playDimensions = getTikTokVariantDimensions({}, video, null);
+        if (playUrl && playDimensions?.height) {
+            const matchingQuality = candidates
+                .filter(item => item.width === playDimensions.width)
+                .reduce((best, item) => Math.max(best, Number(item.qualityRank ?? -1)), -1);
+            candidates.push({
+                sourceIndex: sourceIndex++,
+                width: playDimensions.width, height: playDimensions.height,
+                fps: Number(video.fps || 0), bitrateKbps: 0, filesize: 0,
+                qualityRank: matchingQuality, codec: 'h264',
+                codecPriority: getTikTokCodecPriority('h264'),
+                formatNote: 'Direct video', url: playUrl
+            });
         }
-        const formats = [...byDimensions.values()].sort((a, b) => b.height - a.height || b.width - a.width || b.bitrate - a.bitrate).map(item => ({
-            quality: item.height + 'p',
-            height: item.height,
-            width: item.width || null,
-            fps: item.fps || null,
-            ext: 'mp4',
-            filesize: null,
-            hasAudio: typeof video.hasAudio === 'boolean' ? video.hasAudio : null,
-            bitrateKbps: Number(item.bitrate || 0) / 1000,
-            formatId: 'tiktok-direct-' + String(item.width || 0) + 'x' + item.height
-        }));
-        if (!formats.length) throw new Error('TikTok no entregó enlaces multimedia con una resolución verificable.');
-        const mediaByFormat = new Map();
-        for (const item of byDimensions.values()) mediaByFormat.set('tiktok-direct-' + String(item.width || 0) + 'x' + item.height, {
-            url: item.url, cookie, referer
+        const seenMediaUrls = new Set();
+        const uniqueCandidates = candidates.filter(item => {
+            if (seenMediaUrls.has(item.url)) return false;
+            seenMediaUrls.add(item.url);
+            return true;
         });
+        const orderedCandidates = sortTikTokFallbackFormats(uniqueCandidates);
+        const mediaByFormat = new Map();
+        const formats = orderedCandidates.map((item, index) => {
+            const formatId = 'tiktok-direct-' + index + '-' + String(item.width || 0) + 'x' + item.height;
+            mediaByFormat.set(formatId, { url: item.url, cookie, referer });
+            return {
+                quality: item.width && item.height ? item.width + '×' + item.height : item.height + 'p',
+                height: item.height, width: item.width || null, fps: item.fps || null,
+                ext: 'mp4', filesize: item.filesize || null,
+                hasAudio: typeof video.hasAudio === 'boolean' ? video.hasAudio : null,
+                bitrateKbps: Number(item.bitrateKbps || 0),
+                videoBitrateKbps: Number(item.bitrateKbps || 0),
+                formatQuality: Number(item.qualityRank ?? -1),
+                vcodec: item.codec || 'h264', formatNote: item.formatNote || '',
+                formatId
+            };
+        });
+        if (!formats.length) throw new Error('TikTok no entregó enlaces multimedia con una resolución verificable.');
+        // mediaByFormat was populated together with the ranked fallback formats.
         const now = Date.now();
         for (const [key, entry] of tiktokDirectCache) {
             if (now - entry.time >= INFO_CACHE_TTL) tiktokDirectCache.delete(key);
@@ -762,7 +781,12 @@ function escapeHtml(value) {
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     })[ch]);
 }
-function contentDisposition(name, height, extension = 'mp4') {    const safeExtension = /^[a-z0-9]{2,8}$/i.test(String(extension || '')) ? String(extension).toLowerCase() : 'mp4';    const filename = safeFilename(String(name || 'video') + '_' + height + 'p.' + safeExtension);
+function contentDisposition(name, height, extension = 'mp4') {
+    const safeExtension = /^[a-z0-9]{2,8}$/i.test(String(extension || '')) ? String(extension).toLowerCase() : 'mp4';
+    const qualitySuffix = '_' + String(height) + 'p.' + safeExtension;
+    // Reserve room for the quality and extension before truncating long titles.
+    const safeTitle = safeFilename(String(name || 'video')).slice(0, Math.max(1, 120 - qualitySuffix.length)).trim();
+    const filename = (safeTitle || 'video') + qualitySuffix;
     const ascii = filename.normalize('NFKD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^\x20-\x7E]/g, '_')
@@ -899,27 +923,40 @@ function normalizeFormats(output, platform = '') {
         String(f.vcodec || '') === 'none' &&
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
-    const candidates = all.map(f => {
+    const candidates = all.map((f, providerIndex) => {
         const inferredHeight = getFormatHeight({
             ...f,
             label: [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ')
-        });
-        const height = Number(f.height || inferredHeight || 0);
+        }, platform);
+        const maxHeight = platform === 'youtube' ? 7680 : 4320;
+        const rawHeight = Number(f.height || 0);
+        const height = rawHeight > 0
+            ? (Number.isInteger(rawHeight) && rawHeight <= maxHeight ? rawHeight : 0)
+            : inferredHeight;
         const vcodec = String(f.vcodec || '');
-        const width = Number(f.width || getFormatWidth(f) || 0);
+        const rawWidth = Number(f.width || 0);
+        const width = rawWidth > 0
+            ? (Number.isInteger(rawWidth) && rawWidth <= 7680 ? rawWidth : 0)
+            : getFormatWidth(f);
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
-        const hasVideoEvidence = vcodec === 'none'
+        const rawWidthProvided = f.width !== undefined && f.width !== null && f.width !== '';
+        const rawHeightProvided = f.height !== undefined && f.height !== null && f.height !== '';
+        const rawWidthValid = !rawWidthProvided || (Number.isInteger(rawWidth) && rawWidth >= 0 && rawWidth <= 7680);
+        const rawHeightValid = !rawHeightProvided || (Number.isInteger(rawHeight) && rawHeight >= 0 && rawHeight <= maxHeight);
+        const dimensionsWithinPixelLimit = width === 0 || height === 0 || width * height <= 7680 * 4320;
+        const hasVideoEvidence = rawWidthValid && rawHeightValid && dimensionsWithinPixelLimit && (vcodec === 'none'
             ? false
             : (Boolean(vcodec) || (height > 0 && width > 0) ||
-                (platform === 'xvideos' && height > 0));
-        return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
+                (platform === 'xvideos' && height > 0)));
+        return { ...f, _providerIndex: providerIndex, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
         f._hasVideoEvidence && f._normalizedHeight > 0
     ).map(f => ({
         formatId: String(f.format_id),
+        providerIndex: Number.isInteger(f._providerIndex) ? f._providerIndex : null,
         height: Number(f._normalizedHeight),
         width: Number(f._normalizedWidth || 0),
         fps: Number(f.fps || 0),
@@ -968,7 +1005,8 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false,
         vcodec: f.vcodec && f.vcodec !== 'unknown' ? f.vcodec : '',
         acodec: f.acodec || null,
-        formatId: f.formatId
+        formatId: f.formatId,
+        providerIndex: f.providerIndex
     }));
 }
 
@@ -985,7 +1023,7 @@ function normalizeAudioFormats(output) {
         channels: Number(f.audio_channels || f.channels || 0) > 0 ? Number(f.audio_channels || f.channels) : null,
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
-        formatId: String(f.format_id)
+        formatId: String(f.format_id),
     }));
 }
 
@@ -993,16 +1031,17 @@ function isAllowedGenDownloadStreamUrl(value) {
     return isAllowedGenDownloadStreamUrlPolicy(value);
 }
 
-function getFormatHeight(format) {
+function getFormatHeight(format, platform = '') {
+    const maxHeight = platform === 'youtube' ? 7680 : 4320;
     const explicit = Number(format?.height || format?.resolutionHeight || format?.videoHeight || 0);
-    if (Number.isInteger(explicit) && explicit > 0 && explicit <= 4320) return explicit;
+    if (Number.isInteger(explicit) && explicit > 0 && explicit <= maxHeight) return explicit;
     const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || format?.format || '');
     const dimensions = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
-    if (dimensions) return Number(dimensions[2]);
+    if (dimensions && Number(dimensions[2]) <= maxHeight) return Number(dimensions[2]);
     const match = /(\d{3,4})\s*p\b/i.exec(label);
-    if (match) return Number(match[1]);
-    if (/\b4k\b/i.test(label)) return 2160;
-    if (/\b2k\b/i.test(label)) return 1440;
+    if (platform !== 'youtube' && match && Number(match[1]) <= maxHeight) return Number(match[1]);
+    if (platform !== 'youtube' && /\b4k\b/i.test(label)) return 2160;
+    if (platform !== 'youtube' && /\b2k\b/i.test(label)) return 1440;
     return 0;
 }
 
@@ -1160,10 +1199,12 @@ async function readJsonResponseLimited(response, maxBytes) {
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
+    // YouTube mantiene un presupuesto total de 120 s, pero GenDownload no puede
+    // consumirlo entero: reservamos al menos 45 s para el respaldo secuencial yt-dlp.
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
-        : 8000;
+        ? Math.max(15000, Math.min(60000, configuredYoutubeTimeout))
+        : 60000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
@@ -1210,18 +1251,24 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 });
                 return null;
             }
-            const height = getFormatHeight(format);
-            const width = getFormatWidth(format);
-            if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
+            const { height, width } = getGenDownloadReportedDimensions(format, platform);
+            const isVideoFormat = type === 'video' || (platform === 'youtube' && !type && hasYoutubeFormatEvidence(format, { width, height }));
+            if (!isVideoFormat || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label || format?.quality || format?.resolution || (height + 'p')).slice(0, 80);
+            const providerLabel = format?.label || format?.quality || format?.resolution || format?.format_note || (platform === 'youtube' ? format?.format : '') || '';
+            const label = String(providerLabel || (platform === 'youtube' ? '' : (height + 'p'))).slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
+            const providerResolution = platform === 'youtube' ? String(format?.resolution || '').slice(0, 80) : '';
+            const providerQuality = platform === 'youtube' ? String(format?.quality || '').slice(0, 80) : '';
+            const providerFormatNote = platform === 'youtube' ? String(format?.format_note || '').slice(0, 120) : '';
+            const vcodec = platform === 'youtube' ? String(format?.vcodec || format?.videoCodec || format?.video_codec || '').slice(0, 80) : '';
+            const acodec = platform === 'youtube' ? String(format?.acodec || format?.audioCodec || format?.audio_codec || '').slice(0, 80) : '';
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
-                qualityUnverified: !height,
+                formatId, height: height || 0, width, fps, providerResolution, providerQuality, providerFormatNote, vcodec, acodec, bitrateKbps, estimatedBitrateKbps: 0,
+                qualityUnverified: platform === 'youtube' ? !(height > 0 && width > 0) : !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
                 rawFormatKeys: Object.keys(format || {}),
@@ -1231,7 +1278,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             return {
                 quality: label,
                 height: height || 0,
-                qualityUnverified: !height,
+                qualityUnverified: platform === 'youtube' ? !(height > 0 && width > 0) : !height,
                 width,
                 fps,
                 ext,
@@ -1240,6 +1287,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
+                providerResolution,
+                providerQuality,
+                providerFormatNote,
+                vcodec,
+                acodec: acodec || null,
                 estimatedBitrateKbps: 0,
                 formatId
             };
@@ -1300,6 +1352,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
 
         // GenDownload's declared bitrate and filesize are retained as reported metadata,
         // but we do not derive a bitrate estimate from an unverified filesize.
+        console.info('[gendownload provider snapshot]', JSON.stringify({ platform, ...buildGenDownloadProviderSnapshot(payload) }));
         console.info('[gendownload raw response inventory]', JSON.stringify({
             platform,
             topLevelKeys: Object.keys(payload),
@@ -1661,9 +1714,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
+    const configuredYoutubePrimaryTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
+    const youtubePrimaryTimeoutMs = Number.isFinite(configuredYoutubePrimaryTimeout)
+        ? Math.max(15000, Math.min(60000, configuredYoutubePrimaryTimeout))
+        : 60000;
     // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
     // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
     let youtubeExtractorDeadline = null;
+    const YOUTUBE_EXTRACTION_BUDGET_MS = 120000;
+    const YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 60000;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
         : fallbackMs;
@@ -1680,11 +1739,24 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     ];
     try {
         if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-            youtubeExtractorDeadline = Date.now() + 120000;
+            youtubeExtractorDeadline = Date.now() + YOUTUBE_EXTRACTION_BUDGET_MS;
             const primaryStartedAt = Date.now();
+            const primaryTimeoutMs = Math.max(1000, Math.min(
+                youtubePrimaryTimeoutMs,
+                remainingExtractorTimeout(YOUTUBE_EXTRACTION_BUDGET_MS) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS
+            ));
+            console.info('[youtube provider budget]', JSON.stringify({
+                diagnosticId,
+                totalBudgetMs: YOUTUBE_EXTRACTION_BUDGET_MS,
+                primaryProvider: 'gendownload',
+                primaryTimeoutMs,
+                reservedFallbackMs: YOUTUBE_YTDLP_FALLBACK_RESERVE_MS,
+                fallbackProvider: 'yt-dlp',
+                mode: 'primary-sequential-no-race'
+            }));
             const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube', signal, {
                 deferCache: true,
-                timeoutMs: remainingExtractorTimeout(120000)
+                timeoutMs: primaryTimeoutMs
             });
             if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
                 cacheInfoEntry(url, primaryProviderData.cacheEntry);
@@ -1922,6 +1994,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
     }
 
+    if (output) {
+        const snapshot = buildYtDlpProviderSnapshot(output);
+        console.info('[yt-dlp provider snapshot]', JSON.stringify({ diagnosticId, platform, ...snapshot }));
+    }
+
     // Solo exponemos metadatos públicos y estrictamente necesarios.
     // Nunca devolvemos cookies, headers, URLs internas, formatos completos,
     // rutas locales, datos de autenticación ni el objeto crudo de yt-dlp.
@@ -1995,7 +2072,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             hasAudio: f.hasAudio,
             canCombineAudio: f.canCombineAudio,
             bitrateKbps: f.bitrateKbps,
-            ...(platform === 'instagram' ? {
+            ...(platform === 'instagram' || platform === 'facebook' ? {
                 videoBitrateKbps: f.videoBitrateKbps,
                 totalBitrateKbps: f.totalBitrateKbps,
                 audioBitrateKbps: f.audioBitrateKbps,
@@ -2004,7 +2081,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             } : {}),
             vcodec: f.vcodec,
             acodec: f.acodec,
-            formatId: f.formatId
+            formatId: f.formatId,
+            ...(platform === 'tiktok' ? { providerIndex: f.providerIndex } : {})
         }))
     };
 
@@ -2156,7 +2234,7 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
+            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, data.platform === 'tiktok', diagnosticId)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
             : data;
         res.json({
             ...publicData, diagnosticId,
@@ -2879,7 +2957,7 @@ function toPublicAudioFormat(format, sourceUrl) {
     return { ...result, ...(token ? { formatId: token } : {}) };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null, includeProviderIndex = false, diagnosticId = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2906,8 +2984,9 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
         'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
-        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
+        'sizeVerified', 'provider', 'providerName', 'providerId', 'extractionProvider'
     ]) delete publicFormat[key];
+    if (!includeProviderIndex) delete publicFormat.providerIndex;
     const now = Date.now();
     for (const [token, entry] of publicFormatTokens) {
         if (entry.expiresAt <= now) publicFormatTokens.delete(token);
@@ -2919,13 +2998,17 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         tokenMap?.set(internalId, publicToken);
     }
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
+        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, diagnosticId: diagnosticId || tokenCacheEntry?.diagnosticId || null,
+        expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
         ...publicFormat,
         ...(publicToken ? { formatId: publicToken } : {}),
         ...(isProviderDirect ? { directDownload: true } : {}),
+        videoRateBps: videoKbps > 0 ? Math.round(videoKbps * 1000) : null,
+        totalRateBps: totalKbps > 0 ? Math.round(totalKbps * 1000) : null,
+        audioRateBps: Number(format.audioBitrateKbps) > 0 ? Math.round(Number(format.audioBitrateKbps) * 1000) : null,
         rateBps: rateBps > 0 ? rateBps : null,
         rateScope,
         rateApproximate: rateBps > 0 ? rateApproximate : null
@@ -3012,8 +3095,8 @@ app.post('/api/formats', async (req, res) => {
             extractionProvider: undefined,
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
-            formats: data.formats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
+            formats: data.formats.filter(format => isAdvertisableVideoFormat(format, platform))
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry, platform === 'tiktok', diagnosticId)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
 
         };
@@ -3036,9 +3119,10 @@ app.post('/api/formats', async (req, res) => {
     }
 });
 
-function validHeight(value) {
+function validHeight(value, platform = '') {
     const n = Number(value);
-    return Number.isInteger(n) && n >= 1 && n <= 4320;
+    const maxHeight = platform === 'youtube' ? 7680 : 4320;
+    return Number.isInteger(n) && n >= 1 && n <= maxHeight;
 }
 
 async function downloadWithHeight(url, platform, selected, outputTemplate, signal = undefined) {
@@ -3137,24 +3221,28 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
     throw new Error('Falló la ruta principal y su único respaldo. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
-async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal) {
+async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal, diagnosticId = null) {
     if (!canUseFallback('youtube', 'yt-dlp')) throw new Error('La política de proveedores no permite yt-dlp como respaldo de YouTube.');
-    const requestedHeight = getFormatHeight({ label: selected?.quality || '' });
-    if (!requestedHeight) throw new Error('La calidad seleccionada no tiene una altura declarada utilizable para el respaldo.');
+    const criteria = getYoutubeFallbackCriteria(selected);
+    if (!criteria.value) throw new Error('No hay dimensiones ni categoría verificable para seleccionar un respaldo de la misma calidad.');
     const base = buildBaseArgs('youtube');
     const args = [...cookieFileArgs('youtube'), '--no-warnings', '--no-playlist', '--no-write-comments',
         '--dump-single-json', '--skip-download', '--extractor-retries', '2', '--socket-timeout', '8',
         ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
         ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []), '--', url];
-    console.warn('[youtube download fallback started]', JSON.stringify({ provider:'yt-dlp', reason:'gendownload_stream_failed', requestedHeight }));
+    console.warn('[youtube download fallback started]', JSON.stringify({
+        diagnosticId, platform:'youtube', provider:'yt-dlp', reason:'gendownload_stream_failed', requestedQuality:criteria.value,
+        expectedWidth:criteria.width || null, expectedHeight:criteria.height || null, expectedTier:criteria.tier || null
+    }));
     const extraction = await runYtDlp(args, { timeoutMs:45000, signal, killGraceMs:250 });
     const output = JSON.parse(extraction.stdout);
-    const candidates = normalizeFormats(output, 'youtube').filter(format => Number(format.height) === requestedHeight);
-    if (!candidates.length) throw new Error('yt-dlp no encontró la altura exacta solicitada ('+requestedHeight+'p); no se reducirá la calidad.');
-    const fallbackSelected = candidates.find(format => format.hasAudio === true) || candidates[0];
+    const fallbackSelected = selectYoutubeFallbackFormat(selected, normalizeFormats(output, 'youtube'));
+    if (!fallbackSelected) throw new Error('yt-dlp no encontró una pista que conserve exactamente la dimensión, categoría y estado de audio seleccionados ('+criteria.value+'p); no se reducirá la calidad.');
     const downloadResult = await downloadWithHeight(url, 'youtube', fallbackSelected, outputTemplate, signal);
-    console.info('[youtube download fallback success]', JSON.stringify({ provider:'yt-dlp', requestedHeight,
-        selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId }));
+    console.info('[youtube download fallback success]', JSON.stringify({
+        diagnosticId, platform:'youtube', provider:'yt-dlp', requestedQuality:criteria.value,
+        selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId
+    }));
     return { selected:fallbackSelected, downloadResult };
 }
 
@@ -4058,16 +4146,16 @@ app.post('/api/download-best', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
+    const platform = detectPlatform(url);
     const unverifiedGenDownloadSelection = Number(height) === 0 &&
         /^gendownload-\d+$/.test(requestedFormatId);
-    if (!validHeight(height) && !unverifiedGenDownloadSelection) {
+    if (!validHeight(height, platform) && !unverifiedGenDownloadSelection) {
         return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     }
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
         return res.status(400).json({ error: 'La pista seleccionada no es válida. Vuelve a analizar el vídeo.' });
     }
 
-    const platform = detectPlatform(url);
     const jobId = String(req.body?.jobId || '');
     if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'conectando al servidor', percent: 10 });
@@ -4120,12 +4208,13 @@ app.post('/api/download-best', async (req, res) => {
         let selected = unverifiedGenDownloadSelection && /^gendownload-\d+$/.test(requestedFormatId)
             ? info.formats.find(format => String(format.formatId) === requestedFormatId)
             : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-        if (!selected || !isAdvertisableVideoFormat(selected)) {
+        if (!selected || !isAdvertisableVideoFormat(selected, platform)) {
             throw new Error('La pista seleccionada ya no está disponible. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
         console.log('[download selection]', JSON.stringify({
+            diagnosticId: requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || null,
             platform, requestedHeight: height, selectedHeight,
             requestedFormatId: requestedFormatId || null,
             selectedFormatId: selected.formatId,
@@ -4134,6 +4223,7 @@ app.post('/api/download-best', async (req, res) => {
             selectedVideoBitrateKbps: Number(selected.videoBitrateKbps || 0),
             selectedTotalBitrateKbps: Number(selected.totalBitrateKbps || 0),
             selectedFilesize: Number(selected.filesize || 0),
+            ...(platform === 'tiktok' ? { selectedProviderIndex: Number.isInteger(selected.providerIndex) ? selected.providerIndex : null } : {}),
             exactFormat: Boolean(requestedFormatId),
             extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
         }));
@@ -4216,6 +4306,8 @@ app.post('/api/download-best', async (req, res) => {
                     const refreshedFormat = refreshedCandidate &&
                         String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
                         String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
+                        Number(refreshedCandidate.providerReportedWidth || 0) === Number(providerFormat.providerReportedWidth || 0) &&
+                        Number(refreshedCandidate.providerReportedHeight || 0) === Number(providerFormat.providerReportedHeight || 0) &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
                     console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
@@ -4269,10 +4361,26 @@ app.post('/api/download-best', async (req, res) => {
                     reason:providerError?.code || providerError?.name || 'provider_transfer_failed',
                     phase:providerError?.phase || null, elapsedMs:Date.now()-requestStartedAt
                 }));
-                const fallback = await downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, downloadAbortController.signal);
-                selected = fallback.selected;
-                selectedHeight = Number(selected.height);
-                providerDownloadResult = fallback.downloadResult;
+                try {
+                    const fallback = await downloadYoutubeGenDownloadFallback(
+                        url, selected, outputTemplate, downloadAbortController.signal,
+                        requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || info.diagnosticId || null
+                    );
+                    selected = fallback.selected;
+                    selectedHeight = Number(selected.height);
+                    providerDownloadResult = fallback.downloadResult;
+                } catch (fallbackError) {
+                    console.warn('[youtube download fallback failed]', JSON.stringify({
+                        diagnosticId: requestedTokenEntry?.diagnosticId || requestedCacheEntry?.diagnosticId || info.diagnosticId || null,
+                        platform: 'youtube',
+                        provider: 'yt-dlp',
+                        reason: 'gendownload_stream_failed',
+                        code: fallbackError?.code || null,
+                        name: fallbackError?.name || null,
+                        message: String(fallbackError?.stderr || fallbackError?.message || fallbackError).slice(0, 600)
+                    }));
+                    throw fallbackError;
+                }
             }
         }
 
@@ -4399,11 +4507,17 @@ app.post('/api/download-best', async (req, res) => {
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
         const qualityVerification = selected.qualityUnverified === true
-            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width)
-            : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
+            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width, platform === 'youtube' ? {
+                width: selected.providerReportedWidth,
+                height: selected.providerReportedHeight,
+                quality: selected.quality,
+                platform
+            } : undefined)
+            : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0), platform);
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
-            actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
+            actualHeight: qualityVerification.actualHeight, normalizedQualityHeight: qualityVerification.qualityHeight || null,
+            providerQualityTier: qualityVerification.providerQualityTier || null, verified: qualityVerification.verified,
             verificationMode: qualityVerification.verificationMode || 'exact-selected-tier',
             provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp'
         }));
@@ -4419,9 +4533,10 @@ app.post('/api/download-best', async (req, res) => {
         res.setHeader('Content-Type', mimeByExtension[finalExtension] || 'application/octet-stream');
         res.setHeader(
             'Content-Disposition',
-            contentDisposition(info.title, finalProbe.height, finalExtension)
+            contentDisposition(info.title, platform === 'youtube' ? qualityVerification.qualityHeight : finalProbe.height, finalExtension)
         );
         res.setHeader('X-Requested-Height', selected.qualityUnverified === true ? 'unreported' : String(height));
+        res.setHeader('X-Actual-Width', String(finalProbe.width));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');

@@ -5,6 +5,8 @@ const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buil
 const cases = [
     ['QUALITY_NOT_AVAILABLE', 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.'],
     ['PROVIDER_QUALITY_MISMATCH', 'El proveedor declaró 1600p, pero el archivo recibido mide 800p. Se canceló la entrega.'],
+    ['PROVIDER_QUALITY_MISMATCH', 'El proveedor declaró 1080p, pero FFprobe detectó 720x1280 (720p).'],
+    ['PROVIDER_QUALITY_MISMATCH', 'GenDownload declaró 1080p, pero FFprobe detectó 720x1280 (720p).'],
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
@@ -159,4 +161,17 @@ test('Instagram empty media response gets a dedicated message and unknown availa
     assert.equal(result.code, 'MEDIA_RESPONSE_EMPTY');
     assert.equal(result.availability, 'unknown');
     assert.match(result.message, /Instagram devolvió una respuesta multimedia vacía/);
+});
+
+
+test('los nuevos errores de FFprobe conservan el mensaje público sin revelar el extractor', () => {
+    for (const detail of [
+        'El proveedor declaró 1080p, pero FFprobe detectó 720x1280 (720p).',
+        'GenDownload declaró 1080p, pero FFprobe detectó 720x1280 (720p).'
+    ]) {
+        const result = buildPublicError('youtube', detail);
+        assert.equal(result.failureCode, 'PROVIDER_QUALITY_MISMATCH');
+        assert.equal(result.error, 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.');
+        assert.doesNotMatch(result.error, /GenDownload|proveedor|FFprobe/i);
+    }
 });

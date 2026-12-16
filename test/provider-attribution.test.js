@@ -42,3 +42,29 @@ test('marks fallback as used only when server selection confirms that successful
   assert.equal(result.fallbackUsed, true);
   assert.equal(result.fallbackProvider, 'yt-dlp');
 });
+
+test('reports a YouTube download fallback attempt even when yt-dlp is blocked', () => {
+  const result = summarizeProviderEvidence([
+    { marker: '[provider attempt success]', provider: 'gendownload', role: 'primary', formats: 7, elapsedMs: 77599 },
+    { marker: '[youtube download fallback started]', provider: 'yt-dlp', reason: 'gendownload_stream_failed' },
+    { marker: '[youtube download fallback failed]', provider: 'yt-dlp', code: 'LOGIN_REQUIRED', message: 'Sign in to confirm you are not a bot' }
+  ], 'gendownload');
+  assert.equal(result.primaryWorked, true);
+  assert.equal(result.fallbackUsed, false);
+  assert.equal(result.fallbackProvider, null);
+  assert.deepEqual(result.fallbackAttempts.map(attempt => [attempt.provider, attempt.status]), [
+    ['yt-dlp', 'started'],
+    ['yt-dlp', 'failed']
+  ]);
+});
+
+test('counts a successful YouTube download fallback as a rescue even when GenDownload extracted formats', () => {
+  const result = summarizeProviderEvidence([
+    { marker: '[provider attempt success]', provider: 'gendownload', role: 'primary', formats: 7 },
+    { marker: '[youtube download fallback started]', provider: 'yt-dlp' },
+    { marker: '[youtube download fallback success]', provider: 'yt-dlp' }
+  ], 'gendownload');
+  assert.equal(result.primaryWorked, true);
+  assert.equal(result.fallbackUsed, true);
+  assert.equal(result.fallbackProvider, 'yt-dlp');
+});

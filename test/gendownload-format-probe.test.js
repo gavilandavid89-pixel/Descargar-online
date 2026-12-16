@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
+const { probeGenDownloadFormats, validDimensions, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
 test('the default preselection analysis budget allows slow GenDownload CDN responses', () => {
     const fs = require('node:fs');
@@ -215,4 +215,11 @@ test('repeated header timeouts stop scheduling one unresponsive host but report 
     assert.equal(updates[2].result.reason, 'host_unresponsive');
     assert.equal(updates[3].result.reason, 'host_unresponsive');
     assert.ok(result.every(format => format.qualityUnverified === true));
+});
+
+
+test('accepts portrait 8K dimensions within the 8K pixel budget', () => {
+    assert.equal(validDimensions({ width: 4320, height: 7680 }), true);
+    assert.equal(validDimensions({ width: 7680, height: 4320 }), true);
+    assert.equal(validDimensions({ width: 7680, height: 7680 }), false);
 });

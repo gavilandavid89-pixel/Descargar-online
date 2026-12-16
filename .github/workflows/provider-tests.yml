@@ -23,7 +23,11 @@ on:
         required: false
         type: string
       tiktok_url:
-        description: "Public TikTok video URL"
+        description: "Public TikTok video URL (portrait sample)"
+        required: false
+        type: string
+      tiktok_landscape_url:
+        description: "Public TikTok landscape video URL (optional orientation comparison)"
         required: false
         type: string
       instagram_url:
@@ -75,6 +79,7 @@ jobs:
           node --check gendownload-remote-probe.js
           node --check test/gendownload-remote-probe.test.js
           node --check test/e2e-platform-download.js
+          node --check test/provider-raw-snapshot.js
           node --check test/compare-youtube-providers.js
           node --check test/ffprobe-gendownload-direct.js
           node --check test/ffprobe-gendownload-proxy.js
@@ -85,7 +90,7 @@ jobs:
     name: Real download flow (public test URLs)
     if: >-
       (github.event_name == 'workflow_dispatch' &&
-       (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
+       (inputs.youtube_url != '' || inputs.tiktok_url != '' || inputs.tiktok_landscape_url != '' ||
         inputs.instagram_url != '' || inputs.facebook_url != '' ||
         inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
       github.event_name == 'pull_request' ||
@@ -147,11 +152,30 @@ jobs:
           cat /tmp/downloader-server.log
           echo "Downloader server did not become healthy"
           exit 1
+      - name: Capture raw metadata and FFprobe GenDownload streams for four FB/IG samples
+        env:
+          YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+          RAW_DIAG_INSTAGRAM_1: https://www.instagram.com/share/FWd14IeJD
+          RAW_DIAG_INSTAGRAM_2: https://www.instagram.com/share/_zhzak8-1
+          RAW_DIAG_FACEBOOK_1: https://www.facebook.com/share/v/19dpqyQkq9/
+          RAW_DIAG_FACEBOOK_2: https://www.facebook.com/share/r/1FcL3JMDs4/
+        run: node test/provider-raw-snapshot.js
+      - name: Upload raw provider metadata and FFprobe snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fb-ig-raw-provider-snapshots
+          path: /tmp/provider-raw-snapshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB') }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://vt.tiktok.com/ZSsobmdrG/') }}
+          TEST_TIKTOK_LANDSCAPE_URL: ${{ inputs.tiktok_landscape_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://vt.tiktok.com/ZSGPM7vFd/') }}
           TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.instagram.com/share/BAdOVqgjWF') }}
           TEST_FACEBOOK_URL: ${{ inputs.facebook_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
           # X stays opt-in until a public test post with a verified audio/video stream is available.
