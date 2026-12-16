@@ -14,7 +14,11 @@ function summarizeProviderEvidence(events, primaryName) {
     String(event.marker || '').includes('[download selection]') &&
     typeof event.extractionProvider === 'string' && event.extractionProvider
   ).at(-1) || null;
-  const selectedProvider = selection?.extractionProvider || null;
+  const youtubeSelection = list.filter(event =>
+    String(event.marker || '').includes('[youtube provider selection]') &&
+    typeof event.provider === 'string' && event.provider
+  ).at(-1) || null;
+  const selectedProvider = selection?.extractionProvider || youtubeSelection?.provider || null;
   const fallbackEvents = list.filter(event => {
     const marker = String(event.marker || '');
     return marker.includes('[provider fallback success]') ||
