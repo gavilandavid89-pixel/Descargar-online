@@ -579,7 +579,13 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
     assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
-    assert.match(server, /findSelectedAudio/);
+    const sourceStart = server.indexOf('async function resolveAudioSourceForTranscription(formatToken)');
+    const sourceEnd = server.indexOf("\\napp.post('/api/download-audio'", sourceStart);
+    const sourceResolver = server.slice(sourceStart, sourceEnd);
+    assert.match(server, /getTranscriptionFormatSelector\(tokenEntry\.formatId\)/);
+    assert.match(sourceResolver, /ytDlpExtractionSemaphore\.acquire\(timeout\.signal/);
+    assert.match(sourceResolver, /provider: 'yt-dlp'/);
+    assert.doesNotMatch(sourceResolver, /getInfo\(|openGenDownloadAudioStream|providerAudioFormats|isAllowedGenDownloadStreamUrl/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
     assert.match(server, /app\.use\('\/api\/transcription', createTranscriptionRouter\(\{ resolveSource: resolveAudioSourceForTranscription, ytDlpSemaphore: ytDlpExtractionSemaphore \}\)\)/);
 });
@@ -670,7 +676,7 @@ test('la extracción instrumentada limita estados y protege DNS y procesos sin a
     assert.match(race, /errorCode/);
     assert.match(server, /const downloadSemaphore = createSemaphore\(MAX_ACTIVE_DOWNLOADS\)/);
     assert.match(server, /function acquireDownloadSlot\(signal\)/);
-    assert.match(server, /sourceSlot = await acquireDownloadSlot\(timeout\.signal\)/);
+    assert.match(server, /sourceSlot = await ytDlpExtractionSemaphore\.acquire\(timeout\.signal/);
     assert.match(server, /sourceSlot\.release\(\)/);
     assert.match(server, /slot = await acquireDownloadSlot\(controller\.signal\)/);
     assert.match(server, /slot = await acquireDownloadSlot\(downloadAbortController\.signal\)/);
