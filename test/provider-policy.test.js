@@ -143,6 +143,7 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
 
 test('yt-dlp es el proveedor principal secuencial de YouTube y GenDownload queda como respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const probeSource = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{/g) || []).length, 1);
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
@@ -169,7 +170,7 @@ test('yt-dlp es el proveedor principal secuencial de YouTube y GenDownload queda
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range especulativos para estimar tamaños/);
     assert.doesNotMatch(genDownloadBlock, /await probeGenDownloadFormats\(providerFormats/);
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
-    assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
+    assert.match(probeSource, /const DEFAULT_BUDGET_MS = 15000/);
     assert.match(source, /phase: progress\.result\?\.phase \|\| 'unknown'/);
     assert.match(source, /stageTimings: progress\.result\?\.stageTimings \|\| \[\]/);
     assert.match(source, /unverifiedGenDownloadSelection && \/\^gendownload-\\d\+\$\//);
