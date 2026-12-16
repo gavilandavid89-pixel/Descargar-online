@@ -86,6 +86,7 @@ function writeReport(){
   out.push('## '+p.platform+' — '+p.status,'',
    '- URL: '+(p.url||'N/D'),
    '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
+   '- Resultado interno del análisis: '+JSON.stringify(p.analysisMetrics||{outcome:'not_recorded'}),
    '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
    '- Política: principal '+(p.policy?.primary||'N/D')+'; respaldos configurados '+JSON.stringify(p.policy?.fallbacks||[]),
    '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
@@ -221,7 +222,7 @@ async function testPlatform(platform,rawUrl,hosts){
    enrichment:p.remoteAnalysis?{
     total:p.remoteAnalysis.total,
     completed:p.remoteAnalysis.completed,
-    failed:p.remoteAnalysis.failed,
+    failed:Math.max(0,Number(p.remoteAnalysis.completed||0)-Number(p.remoteAnalysis.verified||0)),
     elapsedMs:p.remoteAnalysis.probeElapsedMs
    }:null
   });
