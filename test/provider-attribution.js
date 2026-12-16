@@ -23,16 +23,22 @@ function summarizeProviderEvidence(events, primaryName) {
       marker.includes('[provider attempt success]') && event.role === 'fallback' ||
       marker.includes('[extract provider success]') ||
       marker.includes('[cobalt extract fallback]') ||
-      marker.includes('[extractor failed]');
+      marker.includes('[extractor failed]') ||
+      marker.includes('[youtube download fallback started]') ||
+      marker.includes('[youtube download fallback success]') ||
+      marker.includes('[youtube download fallback failed]');
   });
   const fallbackAttempts = fallbackEvents.map(event => {
     const marker = String(event.marker || '');
     const provider = event.provider || event.extractor ||
-      (marker.includes('cobalt') ? 'cobalt' : marker.includes('extractor failed') ? 'yt-dlp' : 'unknown');
+      (marker.includes('youtube download fallback') || marker.includes('extractor failed') ? 'yt-dlp' :
+        marker.includes('cobalt') ? 'cobalt' : 'unknown');
     return {
       marker,
       provider,
-      status: marker.includes('success') ? 'success' : marker.includes('skipped') ? 'skipped' : 'failed',
+      status: marker.includes('success') ? 'success' :
+        marker.includes('started]') ? 'started' :
+          marker.includes('skipped') ? 'skipped' : 'failed',
       elapsedMs: event.elapsedMs ?? null,
       formats: event.formats ?? null,
       reason: event.reason || event.message || event.detail || null
@@ -41,6 +47,11 @@ function summarizeProviderEvidence(events, primaryName) {
   const selectedFallbackSuccess = Boolean(
     selectedProvider && selectedProvider !== primaryName &&
     fallbackAttempts.some(attempt => attempt.provider === selectedProvider && attempt.status === 'success')
+  );
+  const youtubeDownloadFallbackSuccess = fallbackAttempts.some(attempt =>
+    attempt.provider === 'yt-dlp' &&
+    attempt.status === 'success' &&
+    attempt.marker.includes('[youtube download fallback success]')
   );
   const rawFormats = Number(primary?.formats ?? 0);
   const normalizedFormats = Number(normalized?.formats ?? 0);
@@ -51,8 +62,9 @@ function summarizeProviderEvidence(events, primaryName) {
     elapsedMs: primary?.elapsedMs ?? null,
     selectedProvider,
     fallbackAttempts,
-    fallbackUsed: selectedFallbackSuccess,
-    fallbackProvider: selectedFallbackSuccess ? selectedProvider : null
+    fallbackUsed: selectedFallbackSuccess || youtubeDownloadFallbackSuccess,
+    fallbackProvider: selectedFallbackSuccess ? selectedProvider :
+      youtubeDownloadFallbackSuccess ? 'yt-dlp' : null
   };
 }
 
