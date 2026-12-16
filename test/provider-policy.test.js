@@ -151,11 +151,11 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.doesNotMatch(source, /raceProviders\s*\(/);
     assert.match(source, /if \(platform === 'youtube' && providerPolicy\.primary === 'gendownload'\) \{[\s\S]*?tryGenDownloadProvider\('proveedor principal de YouTube'/);
     assert.match(source, /mode: 'primary-sequential-no-race'/);
-    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
-    assert.match(source, /remainingExtractorTimeout\(120000\)/);
+    assert.match(source, /remainingExtractorTimeout\(YOUTUBE_EXTRACTION_BUDGET_MS\)/);
     assert.match(source, /failureCode: error\.code \|\| undefined/);
-    assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
+    assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ YOUTUBE_EXTRACTION_BUDGET_MS/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
     assert.match(source, /payload\.formats\.length > 100/);
     const genDownloadBlock = source.slice(
