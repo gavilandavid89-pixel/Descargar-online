@@ -226,7 +226,7 @@ async function main() {
     const report = {
         schemaVersion: 1,
         generatedAt: new Date().toISOString(),
-        scope: 'provider extraction metadata only; no downloads',
+        scope: 'raw provider metadata, MediaGrab format normalization, and bounded FFprobe stream inspection; no media downloads',
         cases: []
     };
 
@@ -250,6 +250,9 @@ async function main() {
             item.status = 'invalid_input';
             item.error = sanitizeError(error);
         }
+        if (Object.values(item.providers || {}).some(provider => provider.status !== 'success')) process.exitCode = 1;
+        if (Object.values(item.providers || {}).some(provider => provider.analysis && provider.analysis.status !== 'completed')) process.exitCode = 1;
+        if (item.mediaGrab && (item.mediaGrab.status !== 'success' || item.mediaGrab.formatCount < 1)) process.exitCode = 1;
         report.cases.push(item);
         const filename = label + '.json';
         fs.writeFileSync(path.join(OUT, filename), JSON.stringify(item, null, 2));
