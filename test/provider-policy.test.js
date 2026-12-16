@@ -422,12 +422,12 @@ test('la respuesta conserva el MIME y la extensión del archivo final', () => {
 });
 
 
-test('YouTube informa el estado de GenDownload sin ejecutar instrumentación de yt-dlp en paralelo', () => {
+test('YouTube mantiene el estado de análisis sin ejecutar proveedores en paralelo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /youtubeExtractionStatuses\.size > 512/);
     assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
-    assert.match(server, /mode: 'primary-sequential-no-race'/);
+    assert.match(server, /role: providerPolicy\.primary === 'gendownload' \? 'primary' : 'fallback'/);
     assert.doesNotMatch(server, /YTDLP_INSTRUMENTED_BINARY|YTDLP_NETWORK_DIAGNOSTICS|activeNetworkRequests/);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
