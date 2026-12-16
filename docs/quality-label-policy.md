@@ -35,6 +35,16 @@ La insignia comunica qué dimensión física fue usada porque no se recibió la 
 
 Cuando GenDownload entrega por separado `label`, `quality`, `resolution` o `format_note`, esos valores se conservan como detalles secundarios junto con los códecs, FPS, bitrate, tamaño y extensión informados. La etiqueta normalizada no los sobrescribe. Las dimensiones verificadas por FFprobe prevalecen sobre las dimensiones reportadas por el proveedor. Las dimensiones extraídas de una cadena como `1920×1080` se interpretan en orden ancho × alto.
 
+## Facebook e Instagram: prioridad del proveedor y variantes equivalentes
+
+Facebook e Instagram conservan el orden de prioridad que entrega yt-dlp. No se aplica un ordenamiento global por resolución, bitrate, FPS, tamaño, códec ni contenedor.
+
+La interfaz solo elimina duplicados técnicamente idénticos (ignorando el identificador interno de la pista). Si dos pistas tienen las mismas dimensiones pero difieren en bitrate, FPS, códec, rango dinámico, estado de audio, contenedor u otro atributo técnico, ambas permanecen disponibles. El backend publica por separado el bitrate de vídeo, el bitrate total y el bitrate de audio para que una diferencia real no se pierda al normalizar los datos.
+
+Para pistas con dimensiones físicas, códecs, estado de audio, contenedor y rango dinámico iguales, MediaGrab puede señalar una variante recomendada sin moverla de su posición original: primero compara bitrate de vídeo cuando está disponible en todas las candidatas; si no, compara bitrate total solo cuando está disponible en todas; finalmente usa FPS como desempate o comparación si todos los valores son conocidos. No se usa el tamaño del archivo como medida de calidad porque depende también de la duración. Si faltan datos comparables o hay empate, no se declara una ganadora. Las variantes con dimensiones, códecs, contenedores o rangos dinámicos distintos no se comparan como equivalentes.
+
+La recomendación es informativa: no inicia una descarga, no cambia la selección del usuario y no sustituye una pista. Todas las variantes técnicamente distintas siguen visibles y descargables.
+
 ## Otras plataformas
 
 Esta política de orientación se activa únicamente cuando `platform === 'youtube'`. Las demás plataformas mantienen la política previa: usar el lado corto cuando se conocen ambas dimensiones, conservar etiquetas explícitas y mostrar la descripción anterior cuando solo hay una dimensión. Su ordenamiento y la interpretación previa de GenDownload no cambian. No reciben las insignias W/H ni los metadatos originales adicionales de YouTube.
