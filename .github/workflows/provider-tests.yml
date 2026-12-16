@@ -155,6 +155,7 @@ jobs:
       - name: Capture raw metadata and FFprobe GenDownload streams for four FB/IG samples
         env:
           YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
           RAW_DIAG_INSTAGRAM_1: https://www.instagram.com/share/FWd14IeJD
           RAW_DIAG_INSTAGRAM_2: https://www.instagram.com/share/_zhzak8-1
           RAW_DIAG_FACEBOOK_1: https://www.facebook.com/share/v/19dpqyQkq9/
