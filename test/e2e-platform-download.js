@@ -68,6 +68,7 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.primary.evidence=ev.length?'server_logs':'unavailable';
  p.primary.worked=evidence.primaryWorked;
  p.fallback.attempts=evidence.fallbackAttempts;
+ p.fallback.attempted=evidence.fallbackAttempts.length>0;
  p.fallback.used=evidence.fallbackUsed;
  p.fallback.provider=evidence.fallbackProvider;
  p.formats.selectedProvider=evidence.selectedProvider;
@@ -511,7 +512,7 @@ async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
  for(const t of PLATFORM_TESTS)await testPlatform(t[0],t[1].trim(),t[2]);
  console.log('\n=== RESUMEN ===');
- for(const p of report.platforms)console.log(p.status+' '+p.platform+' primary='+p.primary.worked+' fallback='+(p.fallback.provider||'none')+' totalMs='+p.totalElapsedMs);
+ for(const p of report.platforms){const fallbackLabel=p.fallback.used?p.fallback.provider:(p.fallback.attempts?.length?p.fallback.attempts.map(a=>a.provider+':'+a.status).join(','):'none');console.log(p.status+' '+p.platform+' primary='+p.primary.worked+' fallback='+fallbackLabel+' totalMs='+p.totalElapsedMs)}
  console.log('Informe JSON: '+JSON_PATH+'\nInforme Markdown: '+MD_PATH);
  if(report.summary.failed||report.summary.audioFailed)process.exitCode=1;
 }
