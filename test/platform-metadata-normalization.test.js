@@ -47,20 +47,16 @@ const remainingPlatforms = [
     'generic'
 ];
 
-test('las plataformas restantes tienen prioridad explícita y no heredan respaldos por accidente', () => {
+test('las plataformas restantes mantienen yt-dlp primero y GenDownload como respaldo secuencial', () => {
     for (const platform of remainingPlatforms) {
         const policy = getPlatformProviderPolicy(platform);
         assert.equal(policy.primary, 'yt-dlp', platform);
         assert.equal(policy.metadataProvider, 'yt-dlp', platform);
     }
-    for (const platform of ['reddit', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'adult_extra', 'generic']) {
-        assert.deepEqual(getPlatformProviderPolicy(platform).fallbacks, [], platform);
-        assert.equal(canUseFallback(platform, 'gendownload'), false, platform);
-        assert.equal(canUseFallback(platform, 'cobalt'), false, platform);
-    }
-    for (const platform of ['x', 'douyin']) {
+    for (const platform of remainingPlatforms) {
         assert.deepEqual(getPlatformProviderPolicy(platform).fallbacks, ['gendownload'], platform);
         assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
+        assert.equal(canUseFallback(platform, 'cobalt'), false, platform);
     }
 });
 
