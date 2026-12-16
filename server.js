@@ -1713,7 +1713,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             console.info('[provider response]', JSON.stringify({
                 diagnosticId, provider: 'yt-dlp', platform,
                 elapsedMs: Date.now() - extractorStartedAt,
-                formats: Array.isArray(output.formats) ? output.formats.length : 0
+                formats: Array.isArray(output?.formats) ? output.formats.length : 0
             }));
         }
     } catch (firstExtractError) {
@@ -1905,7 +1905,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // Nunca devolvemos cookies, headers, URLs internas, formatos completos,
     // rutas locales, datos de autenticación ni el objeto crudo de yt-dlp.
     if (isAdultVideoPlatform(platform)) {
-        const availability = String(output.availability || '').trim().toLowerCase();
+        const availability = String(output?.availability || '').trim().toLowerCase();
         if (availability && availability !== 'public') {
             const error = new Error('Solo se permiten vídeos públicos; la plataforma marca este contenido como no público o restringido.');            error.code = 'NON_PUBLIC_CONTENT';
             throw error;
@@ -1923,8 +1923,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (isAdultVideoPlatform(platform)) {
             console.warn('[adult format normalization empty]', JSON.stringify({
                 diagnosticId, platform,
-                rawFormatCount: Array.isArray(output.formats) ? output.formats.length : 0,
-                formats: (Array.isArray(output.formats) ? output.formats : []).slice(0, 12).map(f => ({
+                rawFormatCount: Array.isArray(output?.formats) ? output.formats.length : 0,
+                formats: (Array.isArray(output?.formats) ? output.formats : []).slice(0, 12).map(f => ({
                     id: f?.format_id == null ? null : String(f.format_id).slice(0, 40),
                     height: Number(f?.height || 0) || null,
                     width: Number(f?.width || 0) || null,
