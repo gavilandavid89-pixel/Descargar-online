@@ -1714,6 +1714,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
+    const configuredYoutubePrimaryTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000', 10);
+    const youtubePrimaryTimeoutMs = Number.isFinite(configuredYoutubePrimaryTimeout)
+        ? Math.max(15000, Math.min(90000, configuredYoutubePrimaryTimeout))
+        : 75000;
     // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
     // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
     let youtubeExtractorDeadline = null;
@@ -1738,7 +1742,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             youtubeExtractorDeadline = Date.now() + YOUTUBE_EXTRACTION_BUDGET_MS;
             const primaryStartedAt = Date.now();
             const primaryTimeoutMs = Math.max(1000, Math.min(
-                youtubeTimeoutMs,
+                youtubePrimaryTimeoutMs,
                 remainingExtractorTimeout(YOUTUBE_EXTRACTION_BUDGET_MS) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS
             ));
             console.info('[youtube provider budget]', JSON.stringify({
