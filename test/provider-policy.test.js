@@ -26,20 +26,20 @@ test('TikTok prioriza su extractor dedicado y no llama a GenDownload', () => {
     assert.equal(canUseFallback('tiktok', 'cobalt'), false);
 });
 
-test('YouTube separa metadatos oficiales de extracción de formatos', () => {
+test('YouTube usa GenDownload primero y conserva yt-dlp como respaldo', () => {
     const policy = getPlatformProviderPolicy('youtube');
     assert.equal(policy.metadataProvider, 'youtube-data-api');
-    assert.equal(policy.primary, 'yt-dlp');
-    assert.deepEqual(policy.fallbacks, ['gendownload']);
-    assert.equal(canUseFallback('youtube', 'gendownload'), true);
+    assert.equal(policy.primary, 'gendownload');
+    assert.deepEqual(policy.fallbacks, ['yt-dlp']);
+    assert.equal(canUseFallback('youtube', 'yt-dlp'), true);
 });
 
 test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
     for (const platform of ['instagram', 'facebook', 'x', 'douyin']) {
         assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
     }
-    assert.equal(canUseFallback('youtube', 'gendownload'), true, 'GenDownload solo es respaldo de YouTube');
-    assert.equal(getPlatformProviderPolicy('youtube').primary, 'yt-dlp');
+    assert.equal(canUseFallback('youtube', 'yt-dlp'), true, 'yt-dlp es respaldo de YouTube');
+    assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
     assert.equal(canUseFallback('reddit', 'gendownload'), false);
     assert.equal(canUseFallback('generic', 'gendownload'), false);
     assert.equal(canUseFallback('unknown', 'cobalt'), false);
@@ -141,13 +141,15 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
     assert.match(source, /await runBinary\(attemptArgs, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
-test('yt-dlp es el proveedor principal secuencial de YouTube y GenDownload queda como respaldo', () => {
+test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda como respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const probeSource = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{/g) || []).length, 1);
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
     assert.doesNotMatch(source, /raceProviders\s*\(/);
+    assert.match(source, /providerPolicy\.primary === 'gendownload'/);
+    assert.match(source, /tryGenDownloadProvider\('GenDownload es el proveedor principal de YouTube'/);
     assert.match(source, /const result = await runYtDlp\(extractArgs/);
     assert.match(source, /tryGenDownloadProvider\('YouTube bloqueó yt-dlp con un desafío anti-bot'/);
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
