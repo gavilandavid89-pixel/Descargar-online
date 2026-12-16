@@ -132,5 +132,5 @@ test('las comprobaciones de disponibilidad adulta toleran un objeto de extracci√
     const adultCheck = server.slice(adultCheckStart, adultCheckEnd);
     assert.match(adultCheck, /output\?\.availability/);
     assert.match(adultCheck, /Array\.isArray\(output\?\.formats\)/);
-    assert.doesNotMatch(adultCheck, /output\.(?!\?)formats/);
+    assert.match(adultCheck, /Array\.isArray\(output\?\.formats\)\s*\?\s*output\.formats\.length/);
 });
