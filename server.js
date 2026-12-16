@@ -1668,7 +1668,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // Ambos comparten un presupuesto total de 120 s y nunca se ejecutan en paralelo.
     let youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 120000 : null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
-        ? Math.max(1, youtubeExtractorDeadline - Date.now())
+        ? Math.min(fallbackMs, Math.max(1, youtubeExtractorDeadline - Date.now()))
         : fallbackMs;
     const extractArgs = [
         '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
