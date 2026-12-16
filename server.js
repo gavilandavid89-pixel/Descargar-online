@@ -103,7 +103,7 @@ else console.info('[resource admission] disabled outside Render unless explicitl
 const downloadJobs = new Map();
 
 const genDownloadAnalysisJobs = new Map();
-const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000;
+const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000;
 const GENDOWNLOAD_ANALYSIS_TTL_MS = 5 * 60 * 1000;
 
 function applyGenDownloadProbeSnapshot(cacheEntry, probedFormats) {
@@ -170,7 +170,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     genDownloadAnalysisJobs.set(diagnosticId, job);
     pruneGenDownloadAnalysisJobs();
     probeGenDownloadFormats(analysisCacheEntry.providerFormats.map(format => ({ ...format })), {
-        concurrency: 4, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
+        concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
         onProgress: progress => {
             if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
             const partial = analysisCacheEntry.providerFormats.map(format => {
@@ -1610,7 +1610,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
-            const external = await getGenDownloadInfo(url, platform, providerSignal, { timeoutMs: options.timeoutMs, diagnosticId });
+            const external = await getGenDownloadInfo(url, platform, providerSignal, {
+                timeoutMs: options.timeoutMs ?? (platform === 'youtube' ? remainingExtractorTimeout(120000) : undefined),
+                diagnosticId
+            });
             if (!external) return null;
             const providerData = external.data;
             const data = youtubeApiInfo ? {
@@ -1661,9 +1664,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
-    // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
-    // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
-    let youtubeExtractorDeadline = null;
+    // YouTube: yt-dlp es el extractor principal; GenDownload solo se intenta como respaldo.
+    // Ambos comparten un presupuesto total de 120 s y nunca se ejecutan en paralelo.
+    let youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 120000 : null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
         : fallbackMs;
@@ -1679,47 +1682,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         url
     ];
     try {
-        if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-            youtubeExtractorDeadline = Date.now() + 120000;
-            const primaryStartedAt = Date.now();
-            const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube', signal, {
-                deferCache: true,
-                timeoutMs: remainingExtractorTimeout(120000)
-            });
-            if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
-                cacheInfoEntry(url, primaryProviderData.cacheEntry);
-                setYoutubeExtractionStatus(diagnosticId, {
-                    status: 'completed',
-                    winner: 'gendownload',
-                    providers: undefined,
-                    tickAt: Date.now(),
-                    elapsedMs: Date.now() - primaryStartedAt
-                });
-                console.info('[youtube provider selection]', JSON.stringify({
-                    diagnosticId,
-                    provider: 'gendownload',
-                    mode: 'primary-sequential-no-race',
-                    elapsedMs: Date.now() - primaryStartedAt,
-                    formats: primaryProviderData.data.formats.length
-                }));
-                return primaryProviderData.data;
-            }
-            console.warn('[youtube primary provider unavailable]', JSON.stringify({
-                diagnosticId,
-                provider: 'gendownload',
-                mode: 'sequential-fallback-eligible',
-                elapsedMs: Date.now() - primaryStartedAt
-            }));
-            setYoutubeExtractionStatus(diagnosticId, {
-                status: 'processing',
-                providers: { gendownload: { state: 'failed', phase: 'finished' } },
-                tickAt: Date.now(),
-                elapsedMs: Date.now() - primaryStartedAt
-            });
-        } else if (providerPolicy.primary === 'gendownload') {
-            const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
-            if (primaryProviderData) return primaryProviderData;
-        }
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         if (!output) {
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
@@ -1768,9 +1730,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const youtubeBotChallenge = platform === 'youtube' &&
             /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
 
-        // Si yt-dlp detecta un desafío anti-bot, probar primero el proveedor
-        // alternativo independiente. Así no dependemos de que otro cliente de
-        // player de yt-dlp consiga superar el mismo bloqueo.
+        // Si yt-dlp detecta un desafío anti-bot, probar GenDownload como segundo proveedor.
+        // Esto permite comprobar la descarga real desde la web sin cookies.
         if (youtubeBotChallenge && !output) {
             const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot');
             if (challengeFallback) return challengeFallback;
