@@ -190,7 +190,7 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.match(source, /GENDOWNLOAD_HEADERS_TIMEOUT/);
     assert.match(source, /GENDOWNLOAD_FIRST_BYTE_TIMEOUT/);
     assert.match(source, /GENDOWNLOAD_BODY_IDLE_TIMEOUT/);
-    assert.match(source, /downloadYoutubeGenDownloadFallback\\(\\s*url,\\s*selected,\\s*outputTemplate,\\s*downloadAbortController\\.signal,\\s*requestedTokenEntry\\?\\.diagnosticId/);
+    assert.match(source, /downloadYoutubeGenDownloadFallback\(\s*url,\s*selected,\s*outputTemplate,\s*downloadAbortController\.signal,\s*requestedTokenEntry\?\.diagnosticId/);
     assert.match(source, /getGenDownloadInfo\(url, platform, downloadAbortController\.signal, \{/);
     assert.match(source, /String\(item\.formatId\) === String\(selected\.formatId\)/);
     assert.match(source, /refreshedCandidate\.label.*providerFormat\.label/);
@@ -779,7 +779,7 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(server.includes('bodyTransferMs: firstByteAt ? Date.now()-firstByteAt : null'));
     assert.ok(server.includes('GENDOWNLOAD_FIRST_BYTE_TIMEOUT'));
     assert.ok(server.includes('GENDOWNLOAD_BODY_IDLE_TIMEOUT'));
-    assert.match(server, /downloadYoutubeGenDownloadFallback\\(\\s*url,\\s*selected,\\s*outputTemplate,\\s*downloadAbortController\\.signal,\\s*requestedTokenEntry\\?\\.diagnosticId/);
+    assert.match(server, /downloadYoutubeGenDownloadFallback\(\s*url,\s*selected,\s*outputTemplate,\s*downloadAbortController\.signal,\s*requestedTokenEntry\?\.diagnosticId/);
     assert.ok(e2e.includes('analysisWarmup'));
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
