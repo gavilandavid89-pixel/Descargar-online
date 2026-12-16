@@ -86,11 +86,12 @@ jobs:
           JOB_ID="$(jq -r '.id // empty' /tmp/long-video-test/job-created.json)"
           if [ -z "$JOB_ID" ]; then
             docker logs long-video-test > /tmp/long-video-test/container.log 2>&1 || true
-            if grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot' /tmp/long-video-test/container.log; then
-              PO_DIAGNOSTICS="$(grep -F '[youtube po token diagnostics]' /tmp/long-video-test/container.log | tail -1 | sed 's/^.*\[youtube po token diagnostics\] //')"
+            TRANSCRIPTION_LOG="$(sed -n '/\[transcription source started\]/,$p' /tmp/long-video-test/container.log)"
+            if printf '%s' "$TRANSCRIPTION_LOG" | grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot'; then
+              PO_DIAGNOSTICS="$(printf '%s' "$TRANSCRIPTION_LOG" | grep -F '[youtube po token diagnostics]' | tail -1 | sed 's/^.*\[youtube po token diagnostics\] //')"
               if [ -n "$PO_DIAGNOSTICS" ] && printf '%s' "$PO_DIAGNOSTICS" | jq -e '.pluginLoaded == true' >/dev/null; then
-                jq -n --argjson diagnostics "$PO_DIAGNOSTICS" \
-                  '{status:"blocked_by_youtube_access_challenge", httpStatus:400, poTokenDiagnostics:$diagnostics, transcriptionStarted:false}' \
+                jq -n --argjson diagnostics "$PO_DIAGNOSTICS" --argjson httpStatus "$HTTP_STATUS" \
+                  '{status:"blocked_by_youtube_access_challenge", httpStatus:$httpStatus, poTokenDiagnostics:$diagnostics, transcriptionStarted:false}' \
                   > /tmp/long-video-test/source-extraction-result.json
                 echo "EXPECTED_BLOCKED: YouTube denied source extraction before transcription; PO Token plugin loaded. This is an access-environment result, not a Groq/FFmpeg failure."
                 exit 0
