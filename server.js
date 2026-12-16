@@ -1201,10 +1201,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
     const controller = new AbortController();
     // YouTube mantiene un presupuesto total de 120 s, pero GenDownload no puede
     // consumirlo entero: reservamos al menos 45 s para el respaldo secuencial yt-dlp.
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000', 10);
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(15000, Math.min(90000, configuredYoutubeTimeout))
-        : 75000;
+        ? Math.max(15000, Math.min(60000, configuredYoutubeTimeout))
+        : 60000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
@@ -1714,15 +1714,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
-    const configuredYoutubePrimaryTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '75000', 10);
+    const configuredYoutubePrimaryTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '60000', 10);
     const youtubePrimaryTimeoutMs = Number.isFinite(configuredYoutubePrimaryTimeout)
-        ? Math.max(15000, Math.min(90000, configuredYoutubePrimaryTimeout))
-        : 75000;
+        ? Math.max(15000, Math.min(60000, configuredYoutubePrimaryTimeout))
+        : 60000;
     // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
     // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
     let youtubeExtractorDeadline = null;
     const YOUTUBE_EXTRACTION_BUDGET_MS = 120000;
-    const YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 45000;
+    const YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 60000;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
         ? Math.max(1, youtubeExtractorDeadline - Date.now())
         : fallbackMs;
