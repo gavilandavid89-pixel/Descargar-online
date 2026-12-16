@@ -6,6 +6,8 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { buildYtDlpProviderSnapshot } = require('../yt-dlp-provider-diagnostics');
 const { buildGenDownloadProviderSnapshot } = require('../gendownload-provider-diagnostics');
+const { probeGenDownloadFormats } = require('../gendownload-format-probe');
+const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
 
 const execFileAsync = promisify(execFile);
 const OUT = path.resolve(process.env.PROVIDER_RAW_SNAPSHOT_DIR || '/tmp/provider-raw-snapshots');
@@ -40,7 +42,7 @@ async function readResponseLimited(response, maxBytes = 2 * 1024 * 1024) {
     return text;
 }
 
-async function inspectGenDownload(url) {
+async function inspectGenDownload(url, platform) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 90000);
     try {
@@ -55,7 +57,80 @@ async function inspectGenDownload(url) {
         if (!response.ok) throw new Error('GenDownload HTTP ' + response.status + ': ' + body.slice(0, 350));
         let payload;
         try { payload = JSON.parse(body); } catch { throw new Error('GenDownload returned invalid JSON'); }
-        return { status: 'success', snapshot: buildGenDownloadProviderSnapshot(payload) };
+
+        // Exercise the same bounded remote FFprobe analyzer used by MediaGrab.
+        // Probe only GenDownload video streams; audio-only entries are not video failures.
+        const videoFormats = (Array.isArray(payload?.formats) ? payload.formats : [])
+            .map((format, providerIndex) => ({
+                formatId: 'gendownload-' + providerIndex,
+                providerIndex,
+                label: String(format?.label || format?.quality || ''),
+                url: String(format?.url || '')
+            }))
+            .filter(format => {
+                const raw = payload.formats[format.providerIndex];
+                return String(raw?.type || '').toLowerCase() === 'video' &&
+                    isAllowedGenDownloadStreamUrl(format.url);
+            });
+        let analysis = { status: 'skipped', total: videoFormats.length, verified: 0, failed: 0, formats: [], elapsedMs: 0 };
+        if (videoFormats.length) {
+            const analysisStartedAt = Date.now();
+            const updates = [];
+            await probeGenDownloadFormats(videoFormats, {
+                concurrency: 4,
+                budgetMs: 90000,
+                onProgress: update => {
+                    const result = update.result || {};
+                    const item = {
+                        providerIndex: videoFormats.find(format => format.url === update.url)?.providerIndex ?? null,
+                        label: videoFormats.find(format => format.url === update.url)?.label || '',
+                        ok: result.ok === true,
+                        elapsedMs: Number(result.elapsedMs || 0),
+                        queueWaitMs: Number(result.queueWaitMs || 0),
+                        probeBytes: Number(result.probeBytes || result.upstreamBytes || 0),
+                        requestCount: Number(result.requestCount || 0),
+                        stageTimings: Array.isArray(result.stageTimings) ? result.stageTimings : []
+                    };
+                    if (result.ok) {
+                        item.video = {
+                            width: Number(result.video?.width || 0),
+                            height: Number(result.video?.height || 0),
+                            codec: result.video?.codec || null,
+                            frameRate: result.video?.frameRate || null,
+                            bitrate: result.video?.bitrate || null
+                        };
+                        item.audio = result.audio ? {
+                            codec: result.audio.codec || null,
+                            sampleRate: result.audio.sampleRate || null,
+                            channels: result.audio.channels || null,
+                            bitrate: result.audio.bitrate || null
+                        } : null;
+                    } else {
+                        Object.assign(item, {
+                            reason: result.reason || 'probe_failed',
+                            errorCode: result.errorCode || null,
+                            phase: result.phase || null,
+                            error: result.errorMessage || null,
+                            stages: Array.isArray(result.stages) ? result.stages : [],
+                            upstreamStatus: result.upstreamStatus || null,
+                            proxyErrorCode: result.proxyErrorCode || null,
+                            probeErrorCode: result.probeErrorCode || null
+                        });
+                    }
+                    updates.push(item);
+                }
+            });
+            const verified = updates.filter(item => item.ok).length;
+            analysis = {
+                status: verified === videoFormats.length ? 'completed' : (verified ? 'partial' : 'failed'),
+                total: videoFormats.length,
+                verified,
+                failed: videoFormats.length - verified,
+                formats: updates.sort((a, b) => a.providerIndex - b.providerIndex),
+                elapsedMs: Date.now() - analysisStartedAt
+            };
+        }
+        return { status: 'success', snapshot: buildGenDownloadProviderSnapshot(payload), analysis };
     } finally {
         clearTimeout(timer);
     }
@@ -93,7 +168,7 @@ async function main() {
             url = safeUrl(suppliedUrl, platform);
             for (const [provider, inspect] of [
                 ['yt-dlp', inspectYtDlp],
-                ['GenDownload', inspectGenDownload]
+                ['GenDownload', value => inspectGenDownload(value, platform)]
             ]) {
                 try {
                     item.providers[provider] = await inspect(url);
@@ -122,7 +197,9 @@ async function main() {
             Object.entries(item.providers || {}).map(([name, value]) =>
                 '- ' + name + ': ' + value.status + (value.error ? ' — ' + value.error : '') +
                 (value.snapshot ? '; formats=' + value.snapshot.formatCount +
-                    '; top-level keys=' + value.snapshot.topLevelKeys.join(', ') : '')
+                    '; top-level keys=' + value.snapshot.topLevelKeys.join(', ') : '') +
+                (value.analysis ? '; FFprobe=' + value.analysis.verified + '/' + value.analysis.total +
+                    ' verified (' + value.analysis.status + ')' : '')
             ).join('\n')
         )
     ].join('\n');
