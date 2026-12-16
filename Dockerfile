@@ -26,10 +26,10 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release \
       && cmake --install build-avx2 --prefix /opt/whisper-avx2-install; \
     fi
 RUN mkdir -p /opt/whisper-models \
- && curl -fL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin -o /opt/whisper-models/ggml-tiny-q5_1.bin \
+ && curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 --retry-max-time 300 https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin -o /opt/whisper-models/ggml-tiny-q5_1.bin \
  && echo "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7  /opt/whisper-models/ggml-tiny-q5_1.bin" | sha256sum -c -
 # Smoke test real: load the exact model and run inference using CPU-only flags.
-RUN curl -fL --retry 3 https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o /tmp/whisper-smoke.wav \
+RUN curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 --retry-max-time 300 https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav -o /tmp/whisper-smoke.wav \
  && /opt/whisper.cpp/build/bin/whisper-cli -m /opt/whisper-models/ggml-tiny-q5_1.bin -f /tmp/whisper-smoke.wav -ng -nfa -nt -bs 1 -bo 1 -t 1 -otxt -of /tmp/whisper-smoke \
  && test -s /tmp/whisper-smoke.txt \
  && grep -Eqi 'country|ask not' /tmp/whisper-smoke.txt
