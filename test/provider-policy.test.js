@@ -708,14 +708,19 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
 
-test('YouTube format analysis is independent of yt-dlp unless its sequential fallback is reached', () => {
+test('YouTube tries yt-dlp first and GenDownload only as a sequential fallback', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const youtubeStart = server.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')");
-    const genDownloadAttempt = server.indexOf("tryGenDownloadProvider('proveedor principal de YouTube'", youtubeStart);
-    const sequentialYtDlpFallback = server.indexOf('await runYtDlp(extractArgs', youtubeStart);
-    assert.ok(youtubeStart >= 0 && genDownloadAttempt > youtubeStart);
-    assert.ok(sequentialYtDlpFallback > genDownloadAttempt);
+    const policy = getPlatformProviderPolicy('youtube');
+    const youtubeStart = server.indexOf('async function getInfo(');
+    const ytDlpPrimary = server.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
+    const genDownloadFallback = server.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')", ytDlpPrimary);
+    const alternateYtDlp = server.indexOf("youtube:player_client=ios,web_safari", genDownloadFallback);
+    assert.equal(policy.primary, 'yt-dlp');
+    assert.deepEqual(policy.fallbacks, ['gendownload']);
+    assert.ok(youtubeStart >= 0 && ytDlpPrimary > youtubeStart);
+    assert.ok(genDownloadFallback > ytDlpPrimary);
+    assert.ok(alternateYtDlp > genDownloadFallback);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);
     assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
@@ -759,8 +764,9 @@ test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva
     assert.ok(server.includes('applyGenDownloadProbeSnapshot(cacheEntry, probedFormats)'));
     assert.ok(server.includes("console.info('[gendownload remote probe success]'"));
     assert.ok(server.includes("console.info('[gendownload remote probe summary]'"));
-    assert.ok(server.includes('concurrency: 4'));
-    assert.ok(server.includes('GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000'));
+    assert.ok(server.includes('concurrency: 2'));
+    assert.ok(server.includes('GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000'));
+    assert.ok(probe.includes('const DEFAULT_BUDGET_MS = 15000'));
     assert.ok(server.includes("app.post('/api/formats/analysis/:diagnosticId/cancel'"));
     assert.ok(probe.includes('if (batchController.signal.aborted) return;'));
     assert.ok(probe.includes('const failures = (hostHeaderTimeouts.get(hostname) || 0) + 1'));
