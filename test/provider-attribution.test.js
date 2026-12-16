@@ -53,4 +53,5 @@ test('recognizes a selected YouTube fallback from the correlated provider-select
   assert.equal(result.selectedProvider, 'gendownload');
   assert.equal(result.fallbackUsed, true);
   assert.equal(result.fallbackProvider, 'gendownload');
+  assert.deepEqual(result.fallbackAttempts.map(attempt => attempt.provider), ['gendownload']);
 });
