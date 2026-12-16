@@ -894,9 +894,11 @@ async function runYtDlp(args, options = {}) {
 }
 
 function normalizeFormats(output, platform = '') {
-    const all = Array.isArray(output.formats) ? output.formats : [];
+    const all = Array.isArray(output?.formats)
+        ? output.formats.filter(f => f && typeof f === 'object' && !Array.isArray(f))
+        : [];
     const hasSeparateAudioTrack = all.some(f =>
-        String(f.vcodec || '') === 'none' &&
+        String(f?.vcodec || '') === 'none' &&
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
     const candidates = all.map(f => {
