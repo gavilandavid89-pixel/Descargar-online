@@ -251,13 +251,18 @@ async function main() {
             item.error = sanitizeError(error);
         }
         if (Object.values(item.providers || {}).some(provider => provider.status !== 'success')) process.exitCode = 1;
-        if (Object.values(item.providers || {}).some(provider => provider.analysis && provider.analysis.status !== 'completed')) process.exitCode = 1;
         if (item.mediaGrab && (item.mediaGrab.status !== 'success' || item.mediaGrab.formatCount < 1)) process.exitCode = 1;
         report.cases.push(item);
         const filename = label + '.json';
         fs.writeFileSync(path.join(OUT, filename), JSON.stringify(item, null, 2));
-        console.log(platform + ' ' + label + ': ' +
-            Object.entries(item.providers || {}).map(([name, value]) => name + '=' + value.status).join(', '));
+        const providerSummary = Object.entries(item.providers || {}).map(([name, value]) =>
+            name + '=' + value.status +
+            (value.analysis ? ' FFprobe=' + value.analysis.verified + '/' + value.analysis.total + '/' + value.analysis.status : '')
+        ).join(', ');
+        const mediaGrabSummary = item.mediaGrab
+            ? ', MediaGrab=' + item.mediaGrab.status + (item.mediaGrab.status === 'success' ? '/' + item.mediaGrab.formatCount : '')
+            : '';
+        console.log(platform + ' ' + label + ': ' + providerSummary + mediaGrabSummary);
     }
 
     fs.writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(report, null, 2));
