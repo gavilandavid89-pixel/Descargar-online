@@ -21,6 +21,7 @@ const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
+const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
 const app = express();
@@ -102,7 +103,7 @@ else console.info('[resource admission] disabled outside Render unless explicitl
 const downloadJobs = new Map();
 
 const genDownloadAnalysisJobs = new Map();
-const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000;
+const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000;
 const GENDOWNLOAD_ANALYSIS_TTL_MS = 5 * 60 * 1000;
 
 function applyGenDownloadProbeSnapshot(cacheEntry, probedFormats) {
@@ -169,7 +170,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     genDownloadAnalysisJobs.set(diagnosticId, job);
     pruneGenDownloadAnalysisJobs();
     probeGenDownloadFormats(analysisCacheEntry.providerFormats.map(format => ({ ...format })), {
-        concurrency: 4, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
+        concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
         onProgress: progress => {
             if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
             const partial = analysisCacheEntry.providerFormats.map(format => {
@@ -520,11 +521,10 @@ function isAdultVideoPlatform(platform) {
 }
 
 function cookieFileArgs(platform) {
-    // Sitios para adultos: analizar solo contenido accesible sin sesión/cookies.
-    if (isAdultVideoPlatform(platform) || platform === 'reddit') return [];
-    const cookieFile = platform === 'youtube'
-        ? (process.env.YOUTUBE_COOKIES_FILE || process.env.YTDLP_COOKIES_FILE)
-        : process.env.YTDLP_COOKIES_FILE;
+    // YouTube debe funcionar sin sesiones de usuario: PO Tokens se generan localmente.
+    // Las cookies opcionales siguen disponibles para otras plataformas que las necesiten.
+    if (platform === 'youtube' || isAdultVideoPlatform(platform) || platform === 'reddit') return [];
+    const cookieFile = process.env.YTDLP_COOKIES_FILE;
     return cookieFile ? ['--cookies', cookieFile] : [];
 }
 
@@ -537,8 +537,8 @@ function buildBaseArgs(platform) {
     if (platform === 'tiktok') args.userAgent = TIKTOK_USER_AGENT;
     // Reddit: yt-dlp procesa publicaciones públicas; no se suministran cookies de sesión.
 
-    // No fijamos una lista de clientes de YouTube: sus respuestas pueden
-    // cambiar y la selección predeterminada de yt-dlp puede adaptarse mejor.
+    // YouTube usa mweb + BgUtils PO Tokens desde la configuración del binario.
+    // El ajuste vive en el extractor de YouTube y no modifica otras plataformas.
     return args;
 }
 
@@ -1610,7 +1610,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
-            const external = await getGenDownloadInfo(url, platform, providerSignal, { timeoutMs: options.timeoutMs, diagnosticId });
+            const external = await getGenDownloadInfo(url, platform, providerSignal, {
+                timeoutMs: options.timeoutMs ?? (platform === 'youtube' ? remainingExtractorTimeout(120000) : undefined),
+                diagnosticId
+            });
             if (!external) return null;
             const providerData = external.data;
             const data = youtubeApiInfo ? {
@@ -1635,6 +1638,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 providerName: 'gendownload'
             };
             if (!options.deferCache) cacheInfoEntry(url, cacheEntry);
+            if (platform === 'youtube' && !options.deferCache) {
+                setYoutubeExtractionStatus(diagnosticId, {
+                    status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+                });
+                console.info('[youtube provider selection]', JSON.stringify({
+                    diagnosticId, provider: 'gendownload', mode: 'sequential-fallback-after-yt-dlp',
+                    elapsedMs: Date.now() - startedAt, formats: data.formats.length
+                }));
+            }
             console.info('[provider attempt success]', JSON.stringify({
                 diagnosticId,
                 provider: 'gendownload',
@@ -1661,11 +1673,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     };
 
     let output;
-    // YouTube: GenDownload es el proveedor principal y se ejecuta primero, sin carrera.
-    // yt-dlp queda como respaldo secuencial únicamente si GenDownload no entrega formatos válidos.
-    let youtubeExtractorDeadline = null;
+    // YouTube: yt-dlp es el extractor principal; GenDownload solo se intenta como respaldo.
+    // Ambos comparten un presupuesto total de 120 s y nunca se ejecutan en paralelo.
+    let youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 120000 : null;
     const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
-        ? Math.max(1, youtubeExtractorDeadline - Date.now())
+        ? Math.min(fallbackMs, Math.max(1, youtubeExtractorDeadline - Date.now()))
         : fallbackMs;
     const extractArgs = [
         '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
@@ -1679,47 +1691,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         url
     ];
     try {
-        if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-            youtubeExtractorDeadline = Date.now() + 120000;
-            const primaryStartedAt = Date.now();
-            const primaryProviderData = await tryGenDownloadProvider('proveedor principal de YouTube', signal, {
-                deferCache: true,
-                timeoutMs: remainingExtractorTimeout(120000)
-            });
-            if (primaryProviderData?.data && Array.isArray(primaryProviderData.data.formats) && primaryProviderData.data.formats.length > 0) {
-                cacheInfoEntry(url, primaryProviderData.cacheEntry);
-                setYoutubeExtractionStatus(diagnosticId, {
-                    status: 'completed',
-                    winner: 'gendownload',
-                    providers: undefined,
-                    tickAt: Date.now(),
-                    elapsedMs: Date.now() - primaryStartedAt
-                });
-                console.info('[youtube provider selection]', JSON.stringify({
-                    diagnosticId,
-                    provider: 'gendownload',
-                    mode: 'primary-sequential-no-race',
-                    elapsedMs: Date.now() - primaryStartedAt,
-                    formats: primaryProviderData.data.formats.length
-                }));
-                return primaryProviderData.data;
-            }
-            console.warn('[youtube primary provider unavailable]', JSON.stringify({
-                diagnosticId,
-                provider: 'gendownload',
-                mode: 'sequential-fallback-eligible',
-                elapsedMs: Date.now() - primaryStartedAt
-            }));
-            setYoutubeExtractionStatus(diagnosticId, {
-                status: 'processing',
-                providers: { gendownload: { state: 'failed', phase: 'finished' } },
-                tickAt: Date.now(),
-                elapsedMs: Date.now() - primaryStartedAt
-            });
-        } else if (providerPolicy.primary === 'gendownload') {
-            const primaryProviderData = await tryGenDownloadProvider('proveedor principal');
-            if (primaryProviderData) return primaryProviderData;
-        }
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         if (!output) {
             const initialExtractorTimeout = remainingExtractorTimeout(45000);
@@ -1758,7 +1729,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
 
         // Un timeout global no debe activar reintentos ni proveedores de respaldo:
-        // la carrera ya consumió su presupuesto completo de 120 segundos.
+        // el presupuesto completo de extracción de YouTube ya se agotó.
         if (platform === 'youtube' && firstExtractError.code === 'PROVIDER_RACE_TIMEOUT') {
             firstExtractError.message = 'No se encontraron enlaces de descarga dentro de los 120 segundos.';
             firstExtractError.statusCode = 504;
@@ -1768,9 +1739,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const youtubeBotChallenge = platform === 'youtube' &&
             /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
 
-        // Si yt-dlp detecta un desafío anti-bot, probar primero el proveedor
-        // alternativo independiente. Así no dependemos de que otro cliente de
-        // player de yt-dlp consiga superar el mismo bloqueo.
+        // Si yt-dlp detecta un desafío anti-bot, probar GenDownload como segundo proveedor.
+        // Esto permite comprobar la descarga real desde la web sin cookies.
         if (youtubeBotChallenge && !output) {
             const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot');
             if (challengeFallback) return challengeFallback;
@@ -2986,19 +2956,25 @@ app.post('/api/formats', async (req, res) => {
         if (platform === 'youtube' && !reuseCachedAnalysis) {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
+        const extractionStartedAt = Date.now();
         const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
         const analysisCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
         if (analysisCacheEntry) analysisCacheEntry.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
             : null;
+        if (platform === 'youtube' && !analysisJob) {
+            setYoutubeExtractionStatus(diagnosticId, {
+                status: 'completed', winner: analysisCacheEntry?.providerName || 'yt-dlp',
+                tickAt: Date.now(), elapsedMs: Date.now() - extractionStartedAt
+            });
+        }
 
         const extractionCache = infoCache.get(url);
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
-        // GenDownload/YouTube ya inspecciona sus streams firmados con FFprobe remoto
-        // durante la extracción y conserva esos metadatos en caché para la descarga.
-        // Los demás proveedores mantienen su validación autoritativa sobre el archivo
-        // seleccionado, sin lanzar sondas HTTP especulativas de tamaño.
+        // Si GenDownload es necesario, su inspección FFprobe se ejecuta en segundo plano
+        // con presupuesto y concurrencia acotados. Nunca bloquea la respuesta de formatos.
+        // La calidad definitiva siempre se valida sobre el archivo descargado antes de entregarlo.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
@@ -3834,63 +3810,69 @@ async function resolveAudioSourceForTranscription(formatToken) {
     const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
     const startedAt = Date.now();
     try {
-        const findSelectedAudio = data => {
-            const candidates = deduplicateAudioFormats(data.audioFormats);
-            return candidates.find(item => String(item.formatId) === tokenEntry.formatId) ||
-                candidates.find(item => audioFormatFingerprint(item) === tokenEntry.fingerprint);
-        };
-        let info = await getInfo(url, platform, false, timeout.signal);
-        let selected = findSelectedAudio(info);
-        if (!selected) throw new Error('La pista seleccionada ya no está disponible.');
-        const ext = String(selected.ext || 'bin').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
-        const outputPath = path.join(tempDir, 'source.' + ext);
-        if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            let providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
-            if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
-                info = await getInfo(url, platform, true, timeout.signal);
-                selected = findSelectedAudio(info);
-                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected?.formatId);
-            }
-            if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
-                throw new Error('El enlace temporal de audio caducó o no pudo validarse.');
-            }
-            // La pista se transmite a FFmpeg mediante un stream validado salto a salto.
-            // Así evitamos tanto el archivo intermedio como redirecciones HTTP sin validar.
-            await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-            console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
-            return {
-                url: providerFormat.url,
-                subtitleSourceUrl: url,
-                openStream: onRetry => openGenDownloadAudioStream(providerFormat.url, undefined, onRetry),
-                filename: 'audio.' + ext,
-                size: Number(selected.filesize || 0) || 0,
-                durationSeconds: Number(info.duration || 0) || 0
-            };
-        } else {
-            const base = buildBaseArgs(platform);
-            const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
-                '--format', String(selected.formatId), '--output', outputPath,
-                ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
-                ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
-                ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            const sourceSlot = await acquireDownloadSlot(timeout.signal);
-            try {
-                const downloadStats = downloadSemaphore.getStats();
-                console.info('[transcription source queue]', JSON.stringify({
-                    platform, waitMs: sourceSlot.waitMs, active: downloadStats.active,
-                    queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS
+        // Transcription must obtain media independently of GenDownload/Cobalt direct
+        // URLs. Provider-generated IDs are translated to yt-dlp's best audio selector;
+        // native yt-dlp IDs keep the exact audio format chosen by the user.
+        const formatSelector = getTranscriptionFormatSelector(tokenEntry.formatId);
+        const outputTemplate = path.join(tempDir, 'source.%(ext)s');
+        const base = buildBaseArgs(platform);
+        const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+            ...(platform === 'youtube' ? ['--verbose'] : []),
+            '--retries', '2', '--fragment-retries', '2', '--socket-timeout', '15',
+            '--format', formatSelector, '--output', outputTemplate,
+            ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+            ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+            ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+
+        const sourceSlot = await ytDlpExtractionSemaphore.acquire(timeout.signal, stats => {
+            console.info('[transcription source queued]', JSON.stringify({ provider: 'yt-dlp', platform, ...stats }));
+        });
+        try {
+            const extractorStats = ytDlpExtractionSemaphore.getStats();
+            console.info('[transcription source started]', JSON.stringify({
+                provider: 'yt-dlp', platform, formatSelector,
+                waitMs: sourceSlot.waitMs, active: extractorStats.active,
+                queued: extractorStats.queued, limit: extractorStats.limit
+            }));
+            const logYoutubePoTokenDiagnostics = extractorOutput => {
+                const extractorLog = String(extractorOutput || '');
+                console.info('[youtube po token diagnostics]', JSON.stringify({
+                    pluginLoaded: /\[youtube\] \[pot\] PO Token Providers:.*bgutil:http/i.test(extractorLog),
+                    tokenGenerated: /\[pot:bgutil:http\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
+                    playerClient: 'mweb'
                 }));
-                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
-            } finally {
-                sourceSlot.release();
+            };
+            try {
+                const extraction = await runBinary(args, {
+                    timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+                });
+                if (platform === 'youtube') logYoutubePoTokenDiagnostics(extraction.stderr);
+            } catch (error) {
+                if (platform === 'youtube') logYoutubePoTokenDiagnostics(error.stderr || error.message);
+                throw error;
             }
+        } finally {
+            sourceSlot.release();
         }
-        const stat = await fs.promises.stat(outputPath);
-        if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
-        const probe = await probeMedia(outputPath);
+
+        const candidates = await Promise.all((await fs.promises.readdir(tempDir)).map(async name => {
+            if (name.endsWith('.part') || name.endsWith('.ytdl')) return null;
+            const filePath = path.join(tempDir, name);
+            const stat = await fs.promises.stat(filePath).catch(() => null);
+            return stat?.isFile() ? { path: filePath, stat } : null;
+        }));
+        const downloaded = candidates.find(Boolean);
+        if (!downloaded || !downloaded.stat.size || downloaded.stat.size > 250 * 1024 * 1024) {
+            throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
+        }
+        const probe = await probeMedia(downloaded.path);
         if (!probe.audio) throw new Error('La opción seleccionada no contiene una pista de audio.');
-        console.info('[transcription source ready]', JSON.stringify({ platform, bytes: stat.size, elapsedMs: Date.now() - startedAt }));
-        return { path: outputPath, filename: 'audio.' + ext, subtitleSourceUrl: url };
+        const ext = path.extname(downloaded.path).slice(1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+        console.info('[transcription source ready]', JSON.stringify({
+            provider: 'yt-dlp', platform, ext, bytes: downloaded.stat.size,
+            elapsedMs: Date.now() - startedAt
+        }));
+        return { path: downloaded.path, filename: 'audio.' + ext, subtitleSourceUrl: url };
     } catch (error) {
         await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
         throw error;

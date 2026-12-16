@@ -10,8 +10,8 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     }),
     youtube: Object.freeze({
         metadataProvider: 'youtube-data-api',
-        primary: 'gendownload',
-        fallbacks: Object.freeze(['yt-dlp'])
+        primary: 'yt-dlp',
+        fallbacks: Object.freeze(['gendownload'])
     }),
     instagram: Object.freeze({
         metadataProvider: 'yt-dlp',

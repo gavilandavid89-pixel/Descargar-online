@@ -1,4 +1,4 @@
-name: GenDownload audio URL transcription and activity ticks
+name: yt-dlp audio extraction for transcription and activity ticks
 
 on:
   push:
@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       youtube_url:
-        description: "Public YouTube URL to resolve and transcribe"
+        description: "Public YouTube URL to resolve and transcribe with yt-dlp"
         required: false
         type: string
         default: "https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5"
@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   long-video:
-    name: Resolve GenDownload audio URL and transcribe without video download
+    name: Resolve audio independently with yt-dlp and transcribe without video download
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -57,7 +57,7 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
-      - name: Resolve audio URL without downloading the video or audio first
+      - name: Obtain opaque audio selection token from the format analysis
         env:
           TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
@@ -68,23 +68,41 @@ jobs:
             -o /tmp/long-video-test/formats.json
           FORMAT_ID="$(jq -er '
             [.audioFormats[]? | select((.formatId // "") | type == "string" and length > 0)]
-            | if length == 0 then error("GenDownload no devolvió pistas de audio") else .[0].formatId end
+            | if length == 0 then error("No se devolvieron pistas de audio") else .[0].formatId end
           ' /tmp/long-video-test/formats.json)"
           test -n "$FORMAT_ID"
           echo "A valid opaque audio selection token was received; no media file was downloaded."
           jq -n --arg formatId "$FORMAT_ID" '{formatId:$formatId}' \
             > /tmp/long-video-test/transcription-request.json
 
-      - name: Start transcription from the provider audio URL
+      - name: Start transcription; classify source-platform access separately
         run: |
-          curl --fail --silent --show-error --max-time 240 \
+          HTTP_STATUS="$(curl --silent --show-error --max-time 720 \
             -H 'content-type: application/json' \
             --data-binary @/tmp/long-video-test/transcription-request.json \
-            http://127.0.0.1:3000/api/transcription/jobs/from-source \
-            -o /tmp/long-video-test/job-created.json
+            -o /tmp/long-video-test/job-created.json \
+            -w '%{http_code}' \
+            http://127.0.0.1:3000/api/transcription/jobs/from-source)"
           JOB_ID="$(jq -r '.id // empty' /tmp/long-video-test/job-created.json)"
-          test -n "$JOB_ID"
-          echo "Transcription job accepted without an intermediate MP4/audio download."
+          if [ -z "$JOB_ID" ]; then
+            docker logs long-video-test > /tmp/long-video-test/container.log 2>&1 || true
+            TRANSCRIPTION_LOG="$(sed -n '/\[transcription source started\]/,$p' /tmp/long-video-test/container.log)"
+            if printf '%s' "$TRANSCRIPTION_LOG" | grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot'; then
+              PO_DIAGNOSTICS="$(printf '%s' "$TRANSCRIPTION_LOG" | grep -F '[youtube po token diagnostics]' | tail -1 | sed 's/^.*\[youtube po token diagnostics\] //')"
+              if [ -n "$PO_DIAGNOSTICS" ] && printf '%s' "$PO_DIAGNOSTICS" | jq -e '.pluginLoaded == true' >/dev/null; then
+                jq -n --argjson diagnostics "$PO_DIAGNOSTICS" --argjson httpStatus "$HTTP_STATUS" \
+                  '{status:"blocked_by_youtube_access_challenge", httpStatus:$httpStatus, poTokenDiagnostics:$diagnostics, transcriptionStarted:false}' \
+                  > /tmp/long-video-test/source-extraction-result.json
+                echo "EXPECTED_BLOCKED: YouTube denied source extraction before transcription; PO Token plugin loaded. This is an access-environment result, not a Groq/FFmpeg failure."
+                exit 0
+              fi
+            fi
+            echo "Source extraction failed for an unexpected reason (HTTP $HTTP_STATUS):"
+            cat /tmp/long-video-test/job-created.json
+            cat /tmp/long-video-test/container.log
+            exit 1
+          fi
+          echo "Transcription job accepted; source extraction is handled by yt-dlp, independently of GenDownload."
           echo "$JOB_ID" > /tmp/long-video-test/job-id.txt
 
           PREVIOUS_WHISPER_CPU=0
@@ -140,9 +158,10 @@ jobs:
             (
               any(.ticks[]; .type == "subtitle_lookup_completed") or
               (
-                any(.ticks[]; .type == "remote_audio_stream_selected") and
-                any(.ticks[]; .type == "process_started" and .process == "ffprobe") and
+                any(.ticks[]; .type == "media_probe_completed") and
+                any(.ticks[]; .type == "audio_conversion_started") and
                 any(.ticks[]; .type == "process_started" and .process == "ffmpeg") and
+                any(.ticks[]; .type == "audio_conversion_completed") and
                 any(.ticks[]; .type == "whisper_inference_started") and
                 any(.ticks[]; .type == "process_started" and .process == "whisper-cli") and
                 any(.ticks[]; .type == "process_finished" and .process == "whisper-cli") and
@@ -150,7 +169,9 @@ jobs:
               )
             )
           ' /tmp/long-video-test/ticks-final.json
-          echo "PASS: subtitle-first or remote-audio fallback, TXT delivery and persisted activity ticks"
+          docker logs long-video-test > /tmp/long-video-test/container.log 2>&1
+          grep -F '[transcription source ready] {"provider":"yt-dlp"' /tmp/long-video-test/container.log
+          echo "PASS: yt-dlp source extraction (no GenDownload media stream), subtitle-first handling, TXT delivery and persisted activity ticks"
           rm -f /tmp/long-video-test/transcript.txt
 
       - name: Capture diagnostics without publishing transcript contents

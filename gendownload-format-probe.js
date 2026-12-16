@@ -4,8 +4,8 @@ const { probeGenDownloadStream } = require('./gendownload-remote-probe');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 
 const DEFAULT_CONCURRENCY = 4;
-// Preselection must tolerate slow signed-CDN headers across sequential batches.
-const DEFAULT_BUDGET_MS = 120000;
+// YouTube format inspection is background-only; cap resource use when signed CDN headers stall.
+const DEFAULT_BUDGET_MS = 15000;
 // Shared by every request in this Node process, not one semaphore per URL analysis.
 const remoteProbeSemaphore = createSemaphore(4);
 
