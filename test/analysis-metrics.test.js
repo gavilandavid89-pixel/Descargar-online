@@ -86,3 +86,19 @@ test('does not convert unavailable timings into zero milliseconds', () => {
   assert.equal(result.elapsedMs, null);
   assert.equal(result.providerElapsedMs, null);
 });
+
+test('reports completed remote probes separately from first useful response', () => {
+  const result = buildAnalysisMetrics({
+    formats: [{ formatId: 'v1', quality: '720p' }, { formatId: 'v2', quality: '480p' }],
+    elapsedMs: 1800,
+    providerElapsedMs: 1200,
+    enrichment: { total: 2, completed: 2, verified: 2, failed: 0, elapsedMs: 3000 },
+    totalAnalysisElapsedMs: 6000
+  });
+  assert.equal(result.firstUsefulResponseMs, 1800);
+  assert.equal(result.totalAnalysisElapsedMs, 6000);
+  assert.equal(result.metadataVerifiedFormats, 0);
+  assert.equal(result.enrichmentVerifiedFormats, 2);
+  assert.equal(result.enrichmentFailedFormats, 0);
+  assert.equal(result.enrichmentOutcome, 'complete');
+});
