@@ -4337,10 +4337,21 @@ app.post('/api/download-best', async (req, res) => {
                     reason:providerError?.code || providerError?.name || 'provider_transfer_failed',
                     phase:providerError?.phase || null, elapsedMs:Date.now()-requestStartedAt
                 }));
-                const fallback = await downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, downloadAbortController.signal);
-                selected = fallback.selected;
-                selectedHeight = Number(selected.height);
-                providerDownloadResult = fallback.downloadResult;
+                try {
+                    const fallback = await downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, downloadAbortController.signal);
+                    selected = fallback.selected;
+                    selectedHeight = Number(selected.height);
+                    providerDownloadResult = fallback.downloadResult;
+                } catch (fallbackError) {
+                    console.warn('[youtube download fallback failed]', JSON.stringify({
+                        provider: 'yt-dlp',
+                        reason: 'gendownload_stream_failed',
+                        code: fallbackError?.code || null,
+                        name: fallbackError?.name || null,
+                        message: String(fallbackError?.stderr || fallbackError?.message || fallbackError).slice(0, 600)
+                    }));
+                    throw fallbackError;
+                }
             }
         }
 
