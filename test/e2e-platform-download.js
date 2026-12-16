@@ -467,7 +467,13 @@ async function testPlatform(platform,rawUrl,hosts){
   }
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
   console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' ms='+p.download.elapsedMs+' bytes='+bytes);
- }catch(e){p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';console.error('PLATFORM_FAILED '+platform+': '+p.error)}
+ }catch(e){
+  // Re-read correlated server logs after failures too: download-stage fallback
+  // attempts happen after /api/formats and must not disappear from the report.
+  collectProviderDiagnostics(p,p.formats?.diagnosticId,platform);
+  p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';
+  console.error('PLATFORM_FAILED '+platform+': '+p.error)
+ }
  finally{
   p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();
   report.summary.passed=report.platforms.filter(x=>x.status.startsWith('PASS')).length;
