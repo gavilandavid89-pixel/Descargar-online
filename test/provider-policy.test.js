@@ -29,17 +29,17 @@ test('TikTok prioriza su extractor dedicado y no llama a GenDownload', () => {
 test('YouTube separa metadatos oficiales de extracción de formatos', () => {
     const policy = getPlatformProviderPolicy('youtube');
     assert.equal(policy.metadataProvider, 'youtube-data-api');
-    assert.equal(policy.primary, 'gendownload');
-    assert.deepEqual(policy.fallbacks, ['yt-dlp']);
-    assert.equal(canUseFallback('youtube', 'gendownload'), false);
+    assert.equal(policy.primary, 'yt-dlp');
+    assert.deepEqual(policy.fallbacks, ['gendownload']);
+    assert.equal(canUseFallback('youtube', 'gendownload'), true);
 });
 
 test('los respaldos externos solo están permitidos en plataformas declaradas', () => {
     for (const platform of ['instagram', 'facebook', 'x', 'douyin']) {
         assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
     }
-    assert.equal(canUseFallback('youtube', 'gendownload'), false, 'YouTube usa GenDownload como proveedor principal');
-    assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
+    assert.equal(canUseFallback('youtube', 'gendownload'), true, 'GenDownload solo es respaldo de YouTube');
+    assert.equal(getPlatformProviderPolicy('youtube').primary, 'yt-dlp');
     assert.equal(canUseFallback('reddit', 'gendownload'), false);
     assert.equal(canUseFallback('generic', 'gendownload'), false);
     assert.equal(canUseFallback('unknown', 'cobalt'), false);
@@ -141,7 +141,7 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
     assert.match(source, /await runBinary\(attemptArgs, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
 
-test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda como respaldo', () => {
+test('yt-dlp es el proveedor principal secuencial de YouTube y GenDownload queda como respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{ timeoutMs: options\.timeoutMs, diagnosticId \}\)/g) || []).length, 1);
@@ -152,6 +152,10 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/);
     assert.match(source, /Math\.min\(120000, requestedTimeout\)/);
     assert.match(source, /remainingExtractorTimeout\(120000\)/);
+    assert.match(source, /let youtubeExtractorDeadline = platform === 'youtube' \? Date\.now\(\) \+ 120000 : null/);
+    assert.match(source, /timeoutMs: options\.timeoutMs \?\? \(platform === 'youtube' \? remainingExtractorTimeout\(120000\) : undefined\)/);
+    assert.match(source, /const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
+    assert.match(source, /concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS/);
     assert.match(source, /failureCode: error\.code \|\| undefined/);
     assert.match(source, /youtubeExtractorDeadline = Date\.now\(\) \+ 120000/);
     assert.match(source, /readJsonResponseLimited\(response, 2 \* 1024 \* 1024\)/);
@@ -165,6 +169,7 @@ test('GenDownload es el proveedor principal secuencial de YouTube y yt-dlp queda
     assert.match(genDownloadBlock, /No hacemos HEAD ni GET Range especulativos para estimar tamaños/);
     assert.doesNotMatch(genDownloadBlock, /await probeGenDownloadFormats\(providerFormats/);
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
+    assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
     assert.match(source, /phase: progress\.result\?\.phase \|\| 'unknown'/);
     assert.match(source, /stageTimings: progress\.result\?\.stageTimings \|\| \[\]/);
     assert.match(source, /deferCache: true/);
