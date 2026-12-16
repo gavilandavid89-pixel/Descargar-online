@@ -26,8 +26,7 @@ function summarizeProviderEvidence(events, primaryName) {
       marker.includes('[provider fallback skipped]') ||
       marker.includes('[provider attempt success]') && event.role === 'fallback' ||
       marker.includes('[extract provider success]') ||
-      marker.includes('[cobalt extract fallback]') ||
-      false;
+      marker.includes('[cobalt extract fallback]');
   });
   const fallbackAttempts = fallbackEvents.map(event => {
     const marker = String(event.marker || '');
