@@ -273,7 +273,19 @@ async function main() {
             item.status = 'invalid_input';
             item.error = sanitizeError(error);
         }
-        if (Object.values(item.providers || {}).some(provider => provider.status !== 'success')) process.exitCode = 1;
+        // GenDownload se inspecciona de forma informativa: si el proveedor externo
+        // aborta o no responde, el artefacto conserva el fallo, pero no debe impedir
+        // ejecutar las pruebas reales de MediaGrab /api/formats y /api/download-best.
+        // yt-dlp y MediaGrab sí siguen siendo comprobaciones bloqueantes.
+        for (const [providerName, providerResult] of Object.entries(item.providers || {})) {
+            if (providerName !== 'GenDownload' && providerResult.status !== 'success') {
+                process.exitCode = 1;
+            }
+            if (providerName === 'GenDownload' && providerResult.status !== 'success') {
+                console.warn(platform + ' ' + label + ': GenDownload diagnóstico no disponible (no bloqueante): ' +
+                    (providerResult.error || providerResult.status));
+            }
+        }
         if (item.mediaGrab && (item.mediaGrab.status !== 'success' || item.mediaGrab.formatCount < 1)) process.exitCode = 1;
         report.cases.push(item);
         const filename = label + '.json';
