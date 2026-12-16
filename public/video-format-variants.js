@@ -34,7 +34,7 @@ function getVideoVariantRecommendations(formats, platform = '') {
         if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) return;
 
         const key = [
-            width, height, format?.hasAudio,
+            width, height, format?.hasAudio, format?.canCombineAudio,
             String(format?.vcodec || format?.videoCodec || '').toLowerCase(),
             String(format?.acodec || format?.audioCodec || '').toLowerCase(),
             String(format?.ext || '').toLowerCase(),
