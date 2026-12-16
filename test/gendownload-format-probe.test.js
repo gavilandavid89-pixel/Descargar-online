@@ -4,14 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
-test('the default preselection analysis budget allows slow GenDownload CDN responses', () => {
+test('the default GenDownload format probe is background-only and tightly budgeted', () => {
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
-    assert.match(source, /const DEFAULT_BUDGET_MS = 120000/);
+    assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
     const server = fs.readFileSync(require.resolve('../server'), 'utf8');
-    assert.match(server, /GENDOWNLOAD_ANALYSIS_BUDGET_MS = 120000/);
-    assert.match(source, /timeoutMs: Math\.min\(60000, remainingMs\)/);
-    assert.match(source, /upstreamTimeoutMs: Math\.min\(57000/);
+    assert.match(server, /GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
+    assert.match(server, /concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS/);
+    assert.match(source, /timeoutMs: Math\\.min\\(60000, remainingMs\\)/);
+    assert.match(source, /upstreamTimeoutMs: Math\\.min\\(57000/);
 });
 
 test('FFprobe dimensions replace misleading GenDownload quality labels', async () => {
