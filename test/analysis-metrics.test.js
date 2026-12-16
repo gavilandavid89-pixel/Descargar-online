@@ -102,3 +102,13 @@ test('reports completed remote probes separately from first useful response', ()
   assert.equal(result.enrichmentFailedFormats, 0);
   assert.equal(result.enrichmentOutcome, 'complete');
 });
+
+test('classifies partially successful remote verification as partial', () => {
+  const result = buildAnalysisMetrics({
+    formats: [{ formatId: 'v1', quality: '720p' }, { formatId: 'v2', quality: '480p' }],
+    enrichment: { total: 2, completed: 2, verified: 1, failed: 1, elapsedMs: 2500 }
+  });
+  assert.equal(result.enrichmentOutcome, 'partial');
+  assert.equal(result.enrichmentVerifiedFormats, 1);
+  assert.equal(result.enrichmentFailedFormats, 1);
+});
