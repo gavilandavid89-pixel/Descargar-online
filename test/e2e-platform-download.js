@@ -222,9 +222,11 @@ async function testPlatform(platform,rawUrl,hosts){
    enrichment:p.remoteAnalysis?{
     total:p.remoteAnalysis.total,
     completed:p.remoteAnalysis.completed,
+    verified:p.remoteAnalysis.verified,
     failed:Math.max(0,Number(p.remoteAnalysis.completed||0)-Number(p.remoteAnalysis.verified||0)),
     elapsedMs:p.remoteAnalysis.probeElapsedMs
-   }:null
+   }:null,
+   totalAnalysisElapsedMs:p.remoteAnalysis?.elapsedMs??p.formats.elapsedMs
   });
   if(platform==='tiktok'){
    const rawSnapshot=p.providerSnapshot;
