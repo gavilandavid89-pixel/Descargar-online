@@ -2072,7 +2072,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             hasAudio: f.hasAudio,
             canCombineAudio: f.canCombineAudio,
             bitrateKbps: f.bitrateKbps,
-            ...(platform === 'instagram' ? {
+            ...(platform === 'instagram' || platform === 'facebook' ? {
                 videoBitrateKbps: f.videoBitrateKbps,
                 totalBitrateKbps: f.totalBitrateKbps,
                 audioBitrateKbps: f.audioBitrateKbps,
@@ -3006,6 +3006,9 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         ...publicFormat,
         ...(publicToken ? { formatId: publicToken } : {}),
         ...(isProviderDirect ? { directDownload: true } : {}),
+        videoRateBps: videoKbps > 0 ? Math.round(videoKbps * 1000) : null,
+        totalRateBps: totalKbps > 0 ? Math.round(totalKbps * 1000) : null,
+        audioRateBps: Number(format.audioBitrateKbps) > 0 ? Math.round(Number(format.audioBitrateKbps) * 1000) : null,
         rateBps: rateBps > 0 ? rateBps : null,
         rateScope,
         rateApproximate: rateBps > 0 ? rateApproximate : null
