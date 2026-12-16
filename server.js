@@ -4466,4 +4466,11 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log(`Servidor activo en el puerto ${PORT}`);
     console.log(`yt-dlp: ${YTDLP_BINARY}`);
+    if (process.env.GROQ_SMOKE_TEST_ONCE === '1') {
+        setTimeout(() => {
+            require('./test/groq-smoke-test').runGroqSmokeTest().catch(error => {
+                console.error('[groq-smoke-test] harness_error', error?.message || 'unknown_error');
+            });
+        }, 5000).unref?.();
+    }
 });
