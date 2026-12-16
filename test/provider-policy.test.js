@@ -708,19 +708,21 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
 
-test('YouTube tries yt-dlp first and GenDownload only as a sequential fallback', () => {
+test('YouTube tries GenDownload first and yt-dlp only as a sequential fallback', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const policy = getPlatformProviderPolicy('youtube');
     const youtubeStart = server.indexOf('async function getInfo(');
-    const ytDlpPrimary = server.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
-    const genDownloadFallback = server.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')", ytDlpPrimary);
-    const alternateYtDlp = server.indexOf("youtube:player_client=ios,web_safari", genDownloadFallback);
-    assert.equal(policy.primary, 'yt-dlp');
-    assert.deepEqual(policy.fallbacks, ['gendownload']);
-    assert.ok(youtubeStart >= 0 && ytDlpPrimary > youtubeStart);
-    assert.ok(genDownloadFallback > ytDlpPrimary);
-    assert.ok(alternateYtDlp > genDownloadFallback);
+    const genDownloadPrimary = server.indexOf("const primaryGenDownload = await tryGenDownloadProvider('GenDownload es el proveedor principal de YouTube')", youtubeStart);
+    const ytDlpFallback = server.indexOf('const result = await runYtDlp(extractArgs', genDownloadPrimary);
+    const genDownloadAlreadyAttempted = server.indexOf("const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot')", ytDlpFallback);
+    const alternateYtDlp = server.indexOf("youtube:player_client=ios,web_safari", genDownloadAlreadyAttempted);
+    assert.equal(policy.primary, 'gendownload');
+    assert.deepEqual(policy.fallbacks, ['yt-dlp']);
+    assert.ok(youtubeStart >= 0 && genDownloadPrimary > youtubeStart);
+    assert.ok(ytDlpFallback > genDownloadPrimary);
+    assert.ok(genDownloadAlreadyAttempted > ytDlpFallback);
+    assert.ok(alternateYtDlp > genDownloadAlreadyAttempted);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);
     assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
