@@ -183,7 +183,7 @@ async function inspectMediaGrabFormats(url, platform) {
             return {
                 status: 'error',
                 httpStatus: response.status,
-                error: String(data.error || body || 'MediaGrab /api/formats failed').slice(0, 500),
+                error: sanitizeError(data.error || body || 'MediaGrab /api/formats failed'),
                 elapsedMs: Date.now() - startedAt
             };
         }
