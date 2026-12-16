@@ -40,8 +40,10 @@ test('los respaldos externos solo están permitidos en plataformas declaradas', 
     }
     assert.equal(canUseFallback('youtube', 'yt-dlp'), true, 'yt-dlp es respaldo de YouTube');
     assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
-    assert.equal(canUseFallback('reddit', 'gendownload'), false);
-    assert.equal(canUseFallback('generic', 'gendownload'), false);
+    for (const platform of ['reddit', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'adult_extra', 'generic']) {
+        assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
+        assert.deepEqual(getPlatformProviderPolicy(platform).fallbacks, ['gendownload'], platform);
+    }
     assert.equal(canUseFallback('unknown', 'cobalt'), false);
 });
 
