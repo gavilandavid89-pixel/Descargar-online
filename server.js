@@ -521,11 +521,10 @@ function isAdultVideoPlatform(platform) {
 }
 
 function cookieFileArgs(platform) {
-    // Sitios para adultos: analizar solo contenido accesible sin sesión/cookies.
-    if (isAdultVideoPlatform(platform) || platform === 'reddit') return [];
-    const cookieFile = platform === 'youtube'
-        ? (process.env.YOUTUBE_COOKIES_FILE || process.env.YTDLP_COOKIES_FILE)
-        : process.env.YTDLP_COOKIES_FILE;
+    // YouTube debe funcionar sin sesiones de usuario: PO Tokens se generan localmente.
+    // Las cookies opcionales siguen disponibles para otras plataformas que las necesiten.
+    if (platform === 'youtube' || isAdultVideoPlatform(platform) || platform === 'reddit') return [];
+    const cookieFile = process.env.YTDLP_COOKIES_FILE;
     return cookieFile ? ['--cookies', cookieFile] : [];
 }
 
@@ -538,8 +537,8 @@ function buildBaseArgs(platform) {
     if (platform === 'tiktok') args.userAgent = TIKTOK_USER_AGENT;
     // Reddit: yt-dlp procesa publicaciones públicas; no se suministran cookies de sesión.
 
-    // No fijamos una lista de clientes de YouTube: sus respuestas pueden
-    // cambiar y la selección predeterminada de yt-dlp puede adaptarse mejor.
+    // YouTube usa mweb + BgUtils PO Tokens desde la configuración del binario.
+    // El ajuste vive en el extractor de YouTube y no modifica otras plataformas.
     return args;
 }
 
@@ -3842,6 +3841,7 @@ async function resolveAudioSourceForTranscription(formatToken) {
         const outputTemplate = path.join(tempDir, 'source.%(ext)s');
         const base = buildBaseArgs(platform);
         const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+            ...(platform === 'youtube' ? ['--verbose'] : []),
             '--retries', '2', '--fragment-retries', '2', '--socket-timeout', '15',
             '--format', formatSelector, '--output', outputTemplate,
             ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
@@ -3858,7 +3858,17 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 waitMs: sourceSlot.waitMs, active: extractorStats.active,
                 queued: extractorStats.queued, limit: extractorStats.limit
             }));
-            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+            const extraction = await runBinary(args, {
+                timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+            });
+            if (platform === 'youtube') {
+                const extractorLog = String(extraction.stderr || '');
+                console.info('[youtube po token diagnostics]', JSON.stringify({
+                    pluginLoaded: /\\[youtube\\] \\[pot\\] PO Token Providers:.*bgutil:http/i.test(extractorLog),
+                    tokenGenerated: /\\[pot:bgutil:http\\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
+                    playerClient: 'mweb'
+                }));
+            }
         } finally {
             sourceSlot.release();
         }
