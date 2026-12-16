@@ -73,7 +73,7 @@ RUN case "${TARGETARCH:-amd64}" in amd64) YTDLP_ASSET=yt-dlp_linux ;; arm64) YTD
  && test -f "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/getpot_bgutil.py" \
  && cp -a "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins" /usr/local/bin/yt-dlp-plugins/bgutil/ \
  && test -f /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins/extractor/getpot_bgutil.py \
- && printf '%s\\n' '--extractor-args' 'youtube:player_client=mweb' > /usr/local/bin/yt-dlp.conf \
+ && printf '%s\n' '--extractor-args' 'youtube:player_client=mweb' > /usr/local/bin/yt-dlp.conf \
  && /usr/local/bin/yt-dlp --version
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.
 RUN python3 -m venv /opt/tiktok-transcript-venv \
