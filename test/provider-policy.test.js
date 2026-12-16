@@ -510,10 +510,23 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
     assert.doesNotMatch(key, /f\.formatId/, 'formatId no debe impedir colapsar duplicados exactos');
 });
 
-test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
+test('YouTube reserva tiempo real para yt-dlp cuando GenDownload agota su presupuesto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 1, 'el timeout real debe usar 120 segundos');
-    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '75000'/);
+    assert.match(source, /Math\.max\(15000, Math\.min\(90000, configuredYoutubeTimeout\)\)/);
+    assert.match(source, /YOUTUBE_EXTRACTION_BUDGET_MS = 120000/);
+    assert.match(source, /YOUTUBE_YTDLP_FALLBACK_RESERVE_MS = 45000/);
+    assert.match(source, /remainingExtractorTimeout\(YOUTUBE_EXTRACTION_BUDGET_MS\) - YOUTUBE_YTDLP_FALLBACK_RESERVE_MS/);
+    assert.match(source, /timeoutMs: primaryTimeoutMs/);
+    assert.match(source, /const initialExtractorTimeout = remainingExtractorTimeout\(45000\)/);
+    assert.match(source, /primaryTimeoutMs,[\s\S]*?reservedFallbackMs: YOUTUBE_YTDLP_FALLBACK_RESERVE_MS/);
+});
+
+test('el fallo del diagnóstico directo de GenDownload no bloquea las pruebas reales de MediaGrab', () => {
+    const raw = fs.readFileSync(path.join(__dirname, 'provider-raw-snapshot.js'), 'utf8');
+    assert.match(raw, /providerName !== 'GenDownload' && providerResult\.status !== 'success'/);
+    assert.match(raw, /GenDownload diagnóstico no disponible \(no bloqueante\)/);
+    assert.match(raw, /item\.mediaGrab\.status !== 'success' \|\| item\.mediaGrab\.formatCount < 1/);
 });
 
 test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {
