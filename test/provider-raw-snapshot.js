@@ -305,6 +305,7 @@ async function main() {
             ),
             ...(item.mediaGrab ? ['- MediaGrab /api/formats: ' + item.mediaGrab.status +
                 (item.mediaGrab.status === 'success' ? '; normalized formats=' + item.mediaGrab.formatCount +
+                    '; audio formats=' + item.mediaGrab.audioFormatCount +
                     '; analysisId=' + (item.mediaGrab.analysisId || 'none') : '')] : [])
         ].join('\n'))
     ].join('\n');
