@@ -21,7 +21,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackAttempted:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -78,7 +78,7 @@ function writeReport(){
  const out=['# Informe E2E de proveedores','', 'Generado: '+report.generatedAt,
  'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; fallos técnicos: '+report.summary.failed,
  'Proveedor principal confirmado por logs: '+report.summary.primaryWorked+'/'+report.summary.total,
- 'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,
+ 'Respaldos intentados: '+report.summary.fallbackAttempted+'; descargas rescatadas por respaldo: '+report.summary.fallbackRescued,
  'Pruebas MP3 disponibles: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos de audio: '+report.summary.audioFailed,'',
  'Los enlaces se muestran sin parámetros de consulta. Tiempos en milisegundos.',''];
  for(const p of report.platforms){
@@ -90,7 +90,7 @@ function writeReport(){
    '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
    '- Proveedor principal ('+(p.primary?.provider||'no identificado')+'): '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0),
    '- Evidencia del proveedor: '+(p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='unavailable'?'no disponibles (API pública oculta el proveedor)':'N/D'),
-   '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
+   '- Respaldo: '+(p.fallback?.used?'DESCARGA RESCATADA — '+p.fallback.provider:(p.fallback?.attempted?'INTENTADO SIN RESCATE':'no intentado'))+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms'+(a.reason?' ('+String(a.reason).slice(0,180)+')':'')).join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
    '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteAnalysis?.failures||p.remoteProbeFailures||[]),
@@ -474,7 +474,8 @@ async function testPlatform(platform,rawUrl,hosts){
   report.summary.restricted=report.platforms.filter(x=>x.status==='BLOCKED_RESTRICTION').length;
   report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted;
   report.summary.primaryWorked=report.platforms.filter(x=>x.primary.worked).length;
-  report.summary.fallbackRescued=report.platforms.filter(x=>!x.primary.worked&&x.fallback.used&&x.download.success).length;
+  report.summary.fallbackAttempted=report.platforms.filter(x=>x.fallback.attempted).length;
+  report.summary.fallbackRescued=report.platforms.filter(x=>x.fallback.used&&x.download.success).length;
   writeReport();
  }
 }
