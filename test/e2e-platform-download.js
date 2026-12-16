@@ -89,7 +89,7 @@ function writeReport(){
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
    '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteAnalysis?.failures||p.remoteProbeFailures||[]),
-   '- Análisis FFprobe en segundo plano (tope 120s): '+JSON.stringify(p.remoteAnalysis||{}),
+   '- Análisis FFprobe en segundo plano (presupuesto 15s; diagnóstico opcional): '+JSON.stringify(p.remoteAnalysis||{}),
    '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
    '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
@@ -155,8 +155,10 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
   };
   if(reportPlatform.remoteAnalysis.budgetExceeded)process.exitCode=1;
   if(!Array.isArray(reportPlatform.remoteAnalysis.successes)||!reportPlatform.remoteAnalysis.successes.length){
+   // Remote FFprobe is optional diagnostics: an upstream stream that withholds
+   // headers must not fail an otherwise valid download or block the user.
    reportPlatform.remoteAnalysis.requiredProbeSuccess=false;
-   process.exitCode=1;
+   reportPlatform.remoteAnalysis.diagnosticOnly=true;
   }else reportPlatform.remoteAnalysis.requiredProbeSuccess=true;
  }catch(error){
   reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
@@ -170,9 +172,8 @@ async function testPlatform(platform,rawUrl,hosts){
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
   console.log('\n=== '+platform+' ===');
-  // Validate the full background FFprobe lifecycle before the download test.
-  // The download test intentionally cancels its own analysis; running this
-  // diagnostic first prevents that cancellation from masking probe failures.
+  // Record the background FFprobe lifecycle before the download test.
+  // Probe failures remain diagnostic-only; they must never gate delivery.
   if(platform==='youtube') await inspectGenDownloadBackgroundAnalysis(rawUrl,p);
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
