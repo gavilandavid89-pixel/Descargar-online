@@ -104,7 +104,11 @@ function getVideoResolutionScore(format = {}, platform = '') {
 
 function sortVideoFormatsByQuality(formats, platform = '') {
     const ordered = Array.isArray(formats) ? formats.slice() : [];
-    if (String(platform).toLowerCase() === 'tiktok') {
+    const platformKey = String(platform).toLowerCase();
+    // Facebook e Instagram conservan el orden de prioridad entregado por yt-dlp.
+    // No se vuelve a ordenar por dimensiones, bitrate, FPS ni tamaño.
+    if (platformKey === 'facebook' || platformKey === 'instagram') return ordered;
+    if (platformKey === 'tiktok') {
         const providerOrdered = ordered.length > 0 && ordered.every(format => Number.isInteger(format?.providerIndex));
         if (providerOrdered) return ordered.sort((a, b) => b.providerIndex - a.providerIndex);
         return ordered;
