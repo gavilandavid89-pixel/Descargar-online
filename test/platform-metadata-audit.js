@@ -33,11 +33,11 @@ const ALLOWED_MEDIA_HOSTS = [
 function describeRedactedUrl(value) {
   try {
     const parsed = new URL(value);
-    const host = parsed.hostname.toLowerCase().replace(/\\.$/, '');
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
     const hostAllowed = ALLOWED_MEDIA_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
     const signedGenDownload = ['gendownload.com', 'dl.gendownload.com'].includes(host) &&
       parsed.pathname === '/api/stream' && Boolean(parsed.searchParams.get('t')) &&
-      /^\\d+$/.test(parsed.searchParams.get('i') || '');
+      /^\d+$/.test(parsed.searchParams.get('i') || '');
     return {
       redacted: true,
       protocol: parsed.protocol,
