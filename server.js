@@ -21,6 +21,7 @@ const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
+const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 
 const app = express();
@@ -3834,63 +3835,52 @@ async function resolveAudioSourceForTranscription(formatToken) {
     const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
     const startedAt = Date.now();
     try {
-        const findSelectedAudio = data => {
-            const candidates = deduplicateAudioFormats(data.audioFormats);
-            return candidates.find(item => String(item.formatId) === tokenEntry.formatId) ||
-                candidates.find(item => audioFormatFingerprint(item) === tokenEntry.fingerprint);
-        };
-        let info = await getInfo(url, platform, false, timeout.signal);
-        let selected = findSelectedAudio(info);
-        if (!selected) throw new Error('La pista seleccionada ya no está disponible.');
-        const ext = String(selected.ext || 'bin').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
-        const outputPath = path.join(tempDir, 'source.' + ext);
-        if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            let providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected.formatId);
-            if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
-                info = await getInfo(url, platform, true, timeout.signal);
-                selected = findSelectedAudio(info);
-                providerFormat = infoCache.get(url)?.providerAudioFormats?.find(item => item.formatId === selected?.formatId);
-            }
-            if (!selected || !providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
-                throw new Error('El enlace temporal de audio caducó o no pudo validarse.');
-            }
-            // La pista se transmite a FFmpeg mediante un stream validado salto a salto.
-            // Así evitamos tanto el archivo intermedio como redirecciones HTTP sin validar.
-            await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
-            console.info('[transcription source resolved]', JSON.stringify({ provider: 'gendownload', platform, ext, sourceHost: new URL(providerFormat.url).hostname, elapsedMs: Date.now() - startedAt }));
-            return {
-                url: providerFormat.url,
-                subtitleSourceUrl: url,
-                openStream: onRetry => openGenDownloadAudioStream(providerFormat.url, undefined, onRetry),
-                filename: 'audio.' + ext,
-                size: Number(selected.filesize || 0) || 0,
-                durationSeconds: Number(info.duration || 0) || 0
-            };
-        } else {
-            const base = buildBaseArgs(platform);
-            const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
-                '--format', String(selected.formatId), '--output', outputPath,
-                ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
-                ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
-                ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            const sourceSlot = await acquireDownloadSlot(timeout.signal);
-            try {
-                const downloadStats = downloadSemaphore.getStats();
-                console.info('[transcription source queue]', JSON.stringify({
-                    platform, waitMs: sourceSlot.waitMs, active: downloadStats.active,
-                    queued: downloadStats.queued, maxActive: MAX_ACTIVE_DOWNLOADS
-                }));
-                await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
-            } finally {
-                sourceSlot.release();
-            }
+        // Transcription must obtain media independently of GenDownload/Cobalt direct
+        // URLs. Provider-generated IDs are translated to yt-dlp's best audio selector;
+        // native yt-dlp IDs keep the exact audio format chosen by the user.
+        const formatSelector = getTranscriptionFormatSelector(tokenEntry.formatId);
+        const outputTemplate = path.join(tempDir, 'source.%(ext)s');
+        const base = buildBaseArgs(platform);
+        const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+            '--retries', '2', '--fragment-retries', '2', '--socket-timeout', '15',
+            '--format', formatSelector, '--output', outputTemplate,
+            ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+            ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+            ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+
+        const sourceSlot = await ytDlpExtractionSemaphore.acquire(timeout.signal, stats => {
+            console.info('[transcription source queued]', JSON.stringify({ provider: 'yt-dlp', platform, ...stats }));
+        });
+        try {
+            const extractorStats = ytDlpExtractionSemaphore.getStats();
+            console.info('[transcription source started]', JSON.stringify({
+                provider: 'yt-dlp', platform, formatSelector,
+                waitMs: sourceSlot.waitMs, active: extractorStats.active,
+                queued: extractorStats.queued, limit: extractorStats.limit
+            }));
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: timeout.signal });
+        } finally {
+            sourceSlot.release();
         }
-        const stat = await fs.promises.stat(outputPath);
-        if (!stat.size || stat.size > 250 * 1024 * 1024) throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
-        const probe = await probeMedia(outputPath);
+
+        const candidates = await Promise.all((await fs.promises.readdir(tempDir)).map(async name => {
+            if (name.endsWith('.part') || name.endsWith('.ytdl')) return null;
+            const filePath = path.join(tempDir, name);
+            const stat = await fs.promises.stat(filePath).catch(() => null);
+            return stat?.isFile() ? { path: filePath, stat } : null;
+        }));
+        const downloaded = candidates.find(Boolean);
+        if (!downloaded || !downloaded.stat.size || downloaded.stat.size > 250 * 1024 * 1024) {
+            throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
+        }
+        const probe = await probeMedia(downloaded.path);
         if (!probe.audio) throw new Error('La opción seleccionada no contiene una pista de audio.');
-        console.info('[transcription source ready]', JSON.stringify({ platform, bytes: stat.size, elapsedMs: Date.now() - startedAt }));
-        return { path: outputPath, filename: 'audio.' + ext, subtitleSourceUrl: url };
+        const ext = path.extname(downloaded.path).slice(1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+        console.info('[transcription source ready]', JSON.stringify({
+            provider: 'yt-dlp', platform, ext, bytes: downloaded.stat.size,
+            elapsedMs: Date.now() - startedAt
+        }));
+        return { path: downloaded.path, filename: 'audio.' + ext, subtitleSourceUrl: url };
     } catch (error) {
         await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
         throw error;
