@@ -74,3 +74,17 @@ else
     exit 1
   fi
 fi
+
+# The runtime updater may replace the Python venv. Reinstall the local creator
+# plugin into the active yt-dlp package after every update so it cannot vanish
+# on container restart.
+PYTHON_VENV="${PYTHON_VENV:-/opt/yt-dlp-venv}"
+PLUGIN_SOURCE="/app/yt_dlp_plugins/extractor/creator_profiles.py"
+if [ -f "$PLUGIN_SOURCE" ]; then
+  test -x "$PYTHON_VENV/bin/python"
+  PLUGIN_SITE_PACKAGES="$("$PYTHON_VENV/bin/python" -c 'import site; print(site.getsitepackages()[0])')"
+  mkdir -p "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor"
+  cp "$PLUGIN_SOURCE" "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/creator_profiles.py"
+  "$PYTHON_VENV/bin/python" -c 'from yt_dlp.extractor import gen_extractor_classes; assert any(getattr(cls, "IE_NAME", "") == "xvideos:creator" for cls in gen_extractor_classes()), "XVideos creator plugin was not loaded"'
+  echo "[yt-dlp] XVideos creator plugin ready."
+fi
