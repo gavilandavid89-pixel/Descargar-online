@@ -902,24 +902,30 @@ function normalizeFormats(output, platform = '') {
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
     const candidates = all.map(f => {
-        const inferredHeight = getFormatHeight({
-            ...f,
-            label: [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ')
-        });
-        const height = Number(f.height || inferredHeight || 0);
+        const formatLabel = [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ');
+        const explicitHeight = Number(f.height || f.resolutionHeight || f.videoHeight || 0);
+        const explicitWidth = Number(f.width || f.resolutionWidth || f.videoWidth || 0);
+        const hasDimensionPair = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.test(formatLabel);
+        // Si solo hay anchura explícita, no reinterpretar un número del label
+        // (por ejemplo 1920p) como altura. Solo inferimos altura de una pareja W×H.
+        const inferredHeight = explicitHeight > 0
+            ? explicitHeight
+            : (explicitWidth > 0 && !hasDimensionPair
+                ? 0
+                : getFormatHeight({ ...f, label: formatLabel }));
+        const height = Number(explicitHeight || inferredHeight || 0);
         const vcodec = String(f.vcodec || '');
-        const width = Number(f.width || getFormatWidth(f) || 0);
+        const width = Number(explicitWidth || getFormatWidth({ ...f, label: formatLabel }) || 0);
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
         const hasVideoEvidence = vcodec === 'none'
             ? false
-            : (Boolean(vcodec) || (height > 0 && width > 0) ||
-                (platform === 'xvideos' && height > 0));
+            : (Boolean(vcodec) || width > 0 || height > 0);
         return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
-        f._hasVideoEvidence && f._normalizedHeight > 0
+        f._hasVideoEvidence && (f._normalizedWidth > 0 || f._normalizedHeight > 0)
     ).map(f => ({
         formatId: String(f.format_id),
         height: Number(f._normalizedHeight),
