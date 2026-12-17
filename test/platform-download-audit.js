@@ -6,15 +6,15 @@ const { spawn } = require('node:child_process');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
-  ['xhamster', 'https://xhamster.com/videos/19th-birthday-present-xhLpyUg'], 
+  ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
-  ['redtube', 'https://www.redtube.com/66418'], 
-  ['youporn', 'https://www.youporn.com/watch/196345611/'], 
+  ['redtube', 'https://www.redtube.com/38864951'], 
+  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'], 
   ['tube8', 'https://www.tube8.com/shemale/teen/blonde-cd-gets-kidnapped-by-two-blacks-and-punished-for-being-a-slutty-girl/19569151/'], 
   ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'], 
-  ['eporner', 'https://www.eporner.com/video-X3RKhEVEAkE/get-ready-for-life-in-the-barracks-bruh-matthew-ellis-kenzo-alvarez'], 
+  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'], 
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
@@ -83,7 +83,7 @@ async function tryYtDlp(url, dir) {
     '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
     '--extractor-retries', '0', '--socket-timeout', '30',
     '--download-sections', '*0-' + CLIP_SECONDS, '--force-keyframes-at-cuts',
-    '-f', 'worst[ext=mp4]/worst', '--merge-output-format', 'mp4', '--no-part',
+    '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part',
     '-o', output, '--', url
   ], YTDLP_TIMEOUT);
   const files = (await fs.promises.readdir(dir)).filter(name => /\.(mp4|mkv|webm|mov)$/i.test(name));
@@ -127,10 +127,15 @@ function chooseGenVideoFormat(payload) {
   const videos = formats.filter(format =>
     format && String(format.type || '').toLowerCase() === 'video' &&
     typeof format.url === 'string' && /^https:\/\//i.test(format.url));
-  if (!videos.length) return null;
-  const knownSizes = videos.filter(format => Number.isFinite(Number(format.filesize)) && Number(format.filesize) > 0)
-    .sort((a, b) => Number(a.filesize) - Number(b.filesize));
-  return knownSizes[0] || videos[videos.length - 1];
+  if (!videos.length) return { format: null, basis: 'no_video_format' };
+  const withHeight = videos.map((format, index) => {
+    const label = String(format.label || '');
+    const match = label.match(/(?:^|\\D)(\\d{3,4})\\s*p(?:\\b|$)/i);
+    return { format, index, height: match ? Number(match[1]) : null };
+  }).filter(item => item.height !== null)
+    .sort((a, b) => b.height - a.height || a.index - b.index);
+  if (withHeight.length) return { format: withHeight[0].format, basis: 'highest_explicit_label_height' };
+  return { format: videos[0], basis: videos.length === 1 ? 'single_provider_video_option' : 'provider_order_first_unlabeled_option' };
 }
 async function tryGenDownload(url, dir) {
   const extracted = await callGenDownload(url);
@@ -141,8 +146,15 @@ async function tryGenDownload(url, dir) {
       error: redact((extracted.payload && extracted.payload.message) || extracted.error || 'no_error_message')
     };
   }
-  const format = chooseGenVideoFormat(extracted.payload);
-  if (!format) return { extractionStatus: 'ok', downloadStatus: 'no_video_format', elapsedMs: extracted.elapsedMs };
+  const choice = chooseGenVideoFormat(extracted.payload);
+  const format = choice.format;
+  const offeredVideoFormats = Array.isArray(extracted.payload && extracted.payload.formats)
+    ? extracted.payload.formats.filter(item => item && String(item.type || '').toLowerCase() === 'video').length
+    : 0;
+  if (!format) return {
+    extractionStatus: 'ok', downloadStatus: 'no_video_format',
+    offeredVideoFormats, elapsedMs: extracted.elapsedMs
+  };
   const output = path.join(dir, 'gendownload-sample.mp4');
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
@@ -159,6 +171,7 @@ async function tryGenDownload(url, dir) {
   return {
     extractionStatus: 'ok', downloadStatus: verified.ok ? 'downloaded' : 'invalid_file',
     elapsedMs: extracted.elapsedMs, label: String(format.label || '').slice(0, 80),
+    selectionBasis: choice.basis, offeredVideoFormats,
     ext: String(format.ext || '').slice(0, 12), ...verified
   };
 }
@@ -166,8 +179,8 @@ async function tryGenDownload(url, dir) {
   const report = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    purpose: 'Sequential real-download smoke test: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp first; GenDownload only after a non-blocking yt-dlp failure. Stop on 403/429 and never retry the same platform.',
+    purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
+    providerPolicy: 'yt-dlp bestvideo*+bestaudio/best first; GenDownload only after a non-blocking yt-dlp failure. For GenDownload choose the highest explicit numeric p-label, otherwise test the provider first/single unlabeled video option. Stop on 403/429 and never retry the same platform.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: CASES.length,
     results: []
