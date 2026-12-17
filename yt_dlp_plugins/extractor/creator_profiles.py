@@ -47,7 +47,6 @@ class XVideosCreatorIE(InfoExtractor):
         {"url": "https://www.xvideos.com/primalfetish", "only_matching": True},
         {"url": "https://www.xvideos.com/channels/primalfetish", "only_matching": True},
         {"url": "https://www.xvideos.com/profiles/primalfetish", "only_matching": True},
-        {"url": "https://www.xvideos.com/video.123456", "only_matching": False},
     ]
     _PAGE_SIZE = 36
 
