@@ -45,6 +45,13 @@ Campos de formato observados: `url`, `ext`, `height`, `format_id`, `protocol`, `
 
 Se observaron formatos etiquetados 144p y 240p, con altura disponible pero anchura ausente. No se inventa la anchura ni se calcula el lado menor cuando falta una de las dos dimensiones.
 
+### Nulos, ausencias y vacíos observados en esa misma ejecución
+
+- RedGifs: `vbr`, `abr`, `tbr` y `filesize_approx` fueron null en ambos formatos; también aparecieron como null `playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm` y algunos datos de versión.
+- TNAFlix: `uploader`, `view_count`, `comment_count` y `average_rating` fueron null. En los dos formatos fueron null `vbr`, `abr`, `tbr`, `aspect_ratio` y `filesize_approx`; también se observaron nulls en `playlist`, `playlist_index`, `release_year`, `requested_subtitles`, `_has_drm` y datos de versión.
+- TNAFlix devolvió `categories[0]` como cadena vacía, no como null.
+- TNAFlix no incluyó la clave `width` en sus formatos. Es una ausencia, no un null ni un valor cero.
+
 ## Interpretación y límites
 
 - Un workflow que termina correctamente significa que el proceso de auditoría terminó; no significa que cada plataforma haya entregado metadatos.
