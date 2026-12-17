@@ -36,7 +36,7 @@ RUN curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 -
 
 FROM node:20-slim
 ARG TARGETARCH
-ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
+ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 YTDLP_BINARY=/app/yt_dlp_instrumented.py WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip git && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
 COPY --from=whisper-builder /opt/whisper-avx2-install/ /usr/local/whisper-avx2/
@@ -84,12 +84,15 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-# Install the lightweight creator extractors as a yt-dlp plugin for the standalone binary.
-# No browser, API service, or extra runtime dependency is required.
-RUN mkdir -p /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor \
- && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor/creator_profiles.py \
- && /usr/local/bin/yt-dlp --verbose --list-extractors 2>&1 | grep -Fx 'xvideos:creator' \
- && PYTHONPATH=/usr/local/bin/yt-dlp-plugins/creator-profiles /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
+# Install the lightweight creator extractor in the same Python environment used by
+# yt_dlp_instrumented.py. PyInstaller's standalone binary does not reliably expose
+# third-party plugin paths, so the app runs the pinned venv package for all platforms.
+# No browser, API service, or additional runtime dependency is required.
+RUN PLUGIN_SITE_PACKAGES="$(/opt/yt-dlp-venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
+ && mkdir -p "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor" \
+ && cp /app/yt_dlp_plugins/extractor/creator_profiles.py "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/creator_profiles.py" \
+ && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --verbose --list-extractors 2>&1 | grep -Fx 'xvideos:creator' \
+ && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
  && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
  && test "$(/opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version)" = "$(/usr/local/bin/yt-dlp --version)"
