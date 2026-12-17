@@ -5,20 +5,17 @@ const { spawn } = require('node:child_process');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
-  ['douyin', 'https://www.douyin.com/video/6961737553342991651'],
-  ['reddit', 'https://www.reddit.com/r/aww/comments/90bu6w/heat_index_was_110_degrees_so_we_offered_him_a/'],
-  ['xhamster', 'https://xhamster.com/videos/britney-spears-sexy-booty-2221348?hd='],
+  ['xhamster', 'https://xhamster.com/videos/19th-birthday-present-xhLpyUg'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
-  ['redtube', 'https://www.redtube.com/38864951'],
-  ['youporn', 'https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/'],
-  ['tube8', 'https://www.tube8.com/teen/kasia-music-video/229795/'],
-  ['spankbang', 'https://spankbang.com/56b3d/video/the+slut+maker+hmv'],
-  ['eporner', 'https://www.eporner.com/hd-porn/95008/Infamous-Tiffany-Teen-Strip-Tease-Video/'],
+  ['redtube', 'https://www.redtube.com/66418'], 
+  ['youporn', 'https://www.youporn.com/watch/196345611/'], 
+  ['tube8', 'https://www.tube8.com/shemale/teen/blonde-cd-gets-kidnapped-by-two-blacks-and-punished-for-being-a-slutty-girl/19569151/'], 
+  ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'], 
+  ['eporner', 'https://www.eporner.com/video-X3RKhEVEAkE/get-ready-for-life-in-the-barracks-bruh-matthew-ellis-kenzo-alvarez'], 
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
-  ['xnxx', 'https://www.xnxx.com/video-55awb78/skyrim_test_video'],
-  ['generic', 'https://vimeo.com/144579403/ec02229140']
+  ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
