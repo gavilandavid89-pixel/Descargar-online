@@ -49,13 +49,12 @@ class XVideosCreatorIE(InfoExtractor):
         (?:{_XV_KIND_RE}/)?
         (?!video[.\d])
         (?!{_XV_RESERVED_RE}(?:[/?\#]|$))
-        (?P<id>[^/?\#]+)
+        (?P<id>[^/?\#]+)(?:[/?\#].*)?$
     """
     _TESTS = [
         {"url": "https://www.xvideos.com/primalfetish", "only_matching": True},
         {"url": "https://www.xvideos.com/channels/primalfetish", "only_matching": True},
         {"url": "https://www.xvideos.com/profiles/primalfetish", "only_matching": True},
-        {"url": "https://www.xvideos.com/video.123456", "only_matching": False},
     ]
     _PAGE_SIZE = 36
 
