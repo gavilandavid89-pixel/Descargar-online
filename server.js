@@ -774,7 +774,8 @@ function contentDisposition(name, height, extension = 'mp4') {    const safeExte
 function runBinary(args, options = {}) {
     return new Promise((resolve, reject) => {
         const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
-        const child = spawn(binary, args, {
+        const pluginDir = String(process.env.YTDLP_PLUGIN_DIRS || '').trim();
+        const child = spawn(binary, pluginDir ? ['--plugin-dirs', pluginDir, ...args] : args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: options.killProcessGroup === true,
             env: options.env ? { ...process.env, ...options.env } : process.env
