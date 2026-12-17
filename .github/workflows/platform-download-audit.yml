@@ -1,7 +1,7 @@
-name: Remaining platform real download audit
+name: Isolated failing-platform end-to-end audits
 
 concurrency:
-  group: remaining-platform-real-download-audit
+  group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
   cancel-in-progress: false
 
 on:
@@ -17,10 +17,22 @@ permissions:
   contents: read
 
 jobs:
-  real-download-audit:
-    name: Bounded real download smoke test
+  platform-e2e:
+    name: E2E — ${{ matrix.platform }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform:
+          - xhamster
+          - xvideos
+          - redtube
+          - youporn
+          - tube8
+          - spankbang
+          - xnxx
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,20 +46,22 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
-      - name: Verify smoke test syntax
+      - name: Verify audit syntax
         run: node --check test/platform-download-audit.js
-      - name: Run sequential real-download smoke test
+      - name: Run isolated end-to-end test
         env:
+          PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
+          PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/platform-download-audit-${{ matrix.platform }}.json
           GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
           YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
           GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
           PLATFORM_TEST_CLIP_SECONDS: 5
         run: node test/platform-download-audit.js
-      - name: Upload redacted download report
+      - name: Preserve complete redacted platform record
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: remaining-platform-download-audit
-          path: /tmp/platform-download-audit.json
-          if-no-files-found: ignore
-          retention-days: 7
+          name: platform-e2e-${{ matrix.platform }}
+          path: /tmp/platform-download-audit-${{ matrix.platform }}.json
+          if-no-files-found: warn
+          retention-days: 30
