@@ -22,14 +22,8 @@ const CASES = [
 ];
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
-const MAX_TEXT = 3000;
+const MAX_PROVIDER_BYTES = 16 * 1024 * 1024;
 const SENSITIVE_KEY = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authorization|signature|secret|password|license|key)(_|$)/i;
-const ALLOWED_MEDIA_HOSTS = [
-  'gendownload.com', 'fbcdn.net', 'cdninstagram.com', 'tiktokcdn.com',
-  'tiktokcdn-us.com', 'byteoversea.com', 'ibytedtos.com',
-  'bytefcdn-oversea.com', 'tiktokv.com', 'googlevideo.com'
-];
-
 function describeRedactedUrl(value) {
   try {
     const parsed = new URL(value);
@@ -50,37 +44,36 @@ function describeRedactedUrl(value) {
   }
 }
 
-function sanitize(value, key = '', depth = 0) {
+function sanitize(value, key = '') {
   if (/(^|_)(url|urls|manifest)(_|$)/i.test(key) && typeof value === 'string') {
     return describeRedactedUrl(value);
   }
   if (SENSITIVE_KEY.test(key)) return '[redacted]';
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value.length > MAX_TEXT ? value.slice(0, MAX_TEXT) + '…[truncated]' : value;
-  if (depth >= 8) return '[max-depth]';
-  if (Array.isArray(value)) return value.slice(0, 100).map(item => sanitize(item, '', depth + 1));
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(item => sanitize(item, ''));
   if (value && typeof value === 'object') {
     const out = {};
-    for (const [childKey, childValue] of Object.entries(value).slice(0, 250)) {
-      out[childKey] = sanitize(childValue, childKey, depth + 1);
+    for (const [childKey, childValue] of Object.entries(value)) {
+      out[childKey] = sanitize(childValue, childKey);
     }
     return out;
   }
   return String(value);
 }
 
-function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [] }, depth = 0) {
-  if (audit.present.length >= 1500 || depth > 8) return audit;
+function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [], types: [] }) {
   audit.present.push(path);
+  audit.types.push({ path, type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value });
   if (value === null) audit.nulls.push(path);
   else if (value === '') audit.emptyStrings.push(path);
   else if (value === 0) audit.zeros.push(path);
   else if (Array.isArray(value)) {
     if (value.length === 0) audit.emptyArrays.push(path);
-    value.slice(0, 100).forEach((item, index) => inspectFields(item, path + '[' + index + ']', audit, depth + 1));
+    value.forEach((item, index) => inspectFields(item, path + '[' + index + ']', audit));
   } else if (value && typeof value === 'object') {
-    for (const [childKey, childValue] of Object.entries(value).slice(0, 250)) {
-      inspectFields(childValue, path + '.' + childKey, audit, depth + 1);
+    for (const [childKey, childValue] of Object.entries(value)) {
+      inspectFields(childValue, path + '.' + childKey, audit);
     }
   }
   return audit;
@@ -91,8 +84,10 @@ function compareFieldPresence(left, right) {
   const b = new Set(right?.present || []);
   return {
     onlyYtDlp: [...a].filter(path => !b.has(path)).slice(0, 500),
-    onlyGenDownload: [...b].filter(path => !a.has(path)).slice(0, 500),
-    common: [...a].filter(path => b.has(path)).length
+    onlyGenDownload: [...b].filter(path => !a.has(path)),
+    common: [...a].filter(path => b.has(path)).length,
+    onlyYtDlpCount: [...a].filter(path => !b.has(path)).length,
+    onlyGenDownloadCount: [...b].filter(path => !a.has(path)).length
   };
 }
 
@@ -113,8 +108,9 @@ function runYtDlp(url) {
     });
     child.on('close', code => {
       clearTimeout(timer);
-      if (code !== 0) return resolve({ status: 'error', exitCode: code, error: stderr.slice(-6000), metadata: null });
+      if (code !== 0) return resolve({ status: 'error', exitCode: code, error: redactDiagnosticText(stderr.slice(-12000)), metadata: null });
       try {
+        if (stdout.length >= MAX_PROVIDER_BYTES) throw new Error('yt-dlp JSON exceeded the 16 MiB audit safety limit');
         const parsed = JSON.parse(stdout);
         resolve({
           status: 'ok', exitCode: 0,
@@ -123,7 +119,7 @@ function runYtDlp(url) {
           metadata: sanitize(parsed)
         });
       } catch (error) {
-        resolve({ status: 'error', exitCode: code, error: 'JSON parse: ' + error.message, stdout: stdout.slice(0, 2000), metadata: null });
+        resolve({ status: 'error', exitCode: code, error: 'JSON parse: ' + error.message, metadata: null });
       }
     });
   });
@@ -131,7 +127,9 @@ function runYtDlp(url) {
 
 async function runGenDownload(url) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timeoutMs = Math.max(10000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 60000);
+  const startedAt = Date.now();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch('https://gendownload.com/api/extract', {
       method: 'POST',
@@ -141,18 +139,31 @@ async function runGenDownload(url) {
       signal: controller.signal
     });
     const raw = await response.text();
+    if (Buffer.byteLength(raw, 'utf8') > MAX_PROVIDER_BYTES) {
+      return { status: 'error', httpStatus: response.status, elapsedMs: Date.now() - startedAt, error: 'GenDownload response exceeded the 16 MiB audit safety limit', metadata: null };
+    }
     let payload;
     try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw.slice(0, 2000) }; }
     return {
       status: response.ok ? 'ok' : 'http_error',
       httpStatus: response.status,
+      elapsedMs: Date.now() - startedAt,
       metadata: sanitize(payload)
     };
   } catch (error) {
-    return { status: 'error', error: error.name === 'AbortError' ? 'timeout_25s' : error.message, metadata: null };
+    return { status: 'error', elapsedMs: Date.now() - startedAt, error: error.name === 'AbortError' ? `timeout_${timeoutMs}ms` : redactDiagnosticText(error.message), metadata: null };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function redactDiagnosticText(value) {
+  return String(value || '')
+    .replace(/https?:\\/\\/[^\\s'\"<>]+/gi, match => {
+      try { const parsed = new URL(match); return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : ''); }
+      catch { return '[url-redacted]'; }
+    })
+    .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]');
 }
 
 function cleanInputUrl(value) {
@@ -165,7 +176,9 @@ function cleanInputUrl(value) {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     purpose: 'Metadata-only comparison. No media files are downloaded.',
-    redaction: 'Media URLs, request headers, cookies, tokens, signatures and credentials are redacted; null, absent and empty metadata remain distinguishable.',
+    redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
+    completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
+    genDownloadTimeoutMs: Math.max(10000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 60000),
     total: CASES.length,
     results: []
   };
