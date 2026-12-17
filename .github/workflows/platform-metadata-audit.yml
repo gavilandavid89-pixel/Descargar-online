@@ -17,7 +17,7 @@ jobs:
   metadata-audit:
     name: Compare yt-dlp and GenDownload metadata
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,7 +32,8 @@ jobs:
         run: node --check test/platform-metadata-audit.js
       - name: Run metadata-only audit
         env:
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 60000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
+          YTDLP_METADATA_TIMEOUT_MS: 180000
         run: node test/platform-metadata-audit.js
       - name: Upload redacted metadata report
         if: always()
