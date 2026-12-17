@@ -36,7 +36,7 @@ RUN curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 -
 
 FROM node:20-slim
 ARG TARGETARCH
-ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
+ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1 YTDLP_PLUGIN_DIRS=/usr/local/bin/yt-dlp-plugins/creator-profiles
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip git && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
 COPY --from=whisper-builder /opt/whisper-avx2-install/ /usr/local/whisper-avx2/
@@ -88,7 +88,7 @@ COPY . .
 # No browser, API service, or extra runtime dependency is required.
 RUN mkdir -p /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor \
  && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor/creator_profiles.py \
- && /usr/local/bin/yt-dlp --list-extractors | grep -Fx 'xvideos:creator' \
+ && /usr/local/bin/yt-dlp --plugin-dirs /usr/local/bin/yt-dlp-plugins/creator-profiles --list-extractors | grep -Fx 'xvideos:creator' \
  && PYTHONPATH=/usr/local/bin/yt-dlp-plugins/creator-profiles /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
  && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
