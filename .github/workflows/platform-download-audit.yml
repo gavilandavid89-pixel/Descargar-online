@@ -1,0 +1,53 @@
+name: Remaining platform real download audit
+
+concurrency:
+  group: remaining-platform-real-download-audit
+  cancel-in-progress: false
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'test/platform-download-audit.js'
+      - '.github/workflows/platform-download-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-download-audit:
+    name: Bounded real download smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Verify smoke test syntax
+        run: node --check test/platform-download-audit.js
+      - name: Run sequential real-download smoke test
+        env:
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
+          YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
+          PLATFORM_TEST_CLIP_SECONDS: 5
+        run: node test/platform-download-audit.js
+      - name: Upload redacted download report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remaining-platform-download-audit
+          path: /tmp/platform-download-audit.json
+          if-no-files-found: ignore
+          retention-days: 7
