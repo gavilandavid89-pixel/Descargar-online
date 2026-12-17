@@ -39,7 +39,7 @@ function sanitize(value, key = '') {
   }
   if (SENSITIVE_KEY.test(key)) return '[redacted]';
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return value;
+  if (typeof value === 'string') return redactDiagnosticText(value);
   if (Array.isArray(value)) return value.map(item => sanitize(item, ''));
   if (value && typeof value === 'object') {
     const out = {};
