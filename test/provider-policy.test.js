@@ -264,7 +264,7 @@ test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec'
     const start = source.indexOf('function normalizeFormats(');
     const end = source.indexOf('\\nfunction isAllowedGenDownloadStreamUrl', start);
     const block = source.slice(start, end);
-    assert.match(block, /\(height > 0 && width > 0\)/);
+    assert.match(block, /_hasVideoEvidence && \(f\._normalizedWidth > 0 \|\| f\._normalizedHeight > 0\)/);
     assert.match(block, /_normalizedWidth: width/);
     assert.match(block, /vcodec: String\(f\._normalizedVcodec \|\| 'unknown'\)/);
 });
@@ -481,7 +481,8 @@ test('la etiqueta de resolución prefiere dimensiones verificables y conserva la
     assert.match(ui, /getVideoResolutionLabel\(f\)/);
     assert.match(helper, /Math\.min\(width, height\)/);
     assert.match(helper, /if \(quality\) return quality/);
-    assert.match(helper, /Alto: .* px/);
+    assert.match(helper, /W: .* px/);
+    assert.match(helper, /H: .* px/);
 });
 
 test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
