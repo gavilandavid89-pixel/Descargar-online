@@ -222,13 +222,15 @@ async function tryGenDownload(url, dir) {
       const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
-      } else if (ytDlp.status === 'blocked') {
-        item.result = 'stopped_after_access_block';
       } else {
+        // One GenDownload fallback is still tested after a yt-dlp access block:
+        // it is a separate provider, not a retry against the blocked origin.
         item.genDownload = await tryGenDownload(url, dir);
         item.result = item.genDownload.downloadStatus === 'downloaded'
           ? 'downloaded_by_gendownload'
-          : (item.genDownload.extractionStatus === 'blocked' ? 'stopped_after_gendownload_block' : 'no_verified_download');
+          : (item.genDownload.extractionStatus === 'blocked'
+            ? 'stopped_after_gendownload_block'
+            : (ytDlp.status === 'blocked' ? 'primary_blocked_no_verified_download' : 'no_verified_download'));
       }
       report.results.push(item);
       console.log(platform + ': ' + item.result);
