@@ -1,11 +1,15 @@
-"""Smoke tests for the bundled XVideos creator extractor."""
-import sys
-
-sys.path.insert(0, "/usr/local/bin/yt-dlp-plugins/creator-profiles")
-
+"""Smoke tests for the bundled XVideos creator extractor and yt-dlp plugin loader."""
+from yt_dlp.extractor import gen_extractor_classes
 from yt_dlp.extractor.xvideos import XVideosIE
 from yt_dlp_plugins.extractor.creator_profiles import XVideosCreatorIE
 
+
+# Exercise yt-dlp's real plugin discovery path, not only a direct module import.
+loaded_extractors = gen_extractor_classes()
+assert any(
+    getattr(extractor, "IE_NAME", "") == "xvideos:creator"
+    for extractor in loaded_extractors
+), "yt-dlp did not register the XVideos creator plugin"
 
 creator_urls = (
     "https://www.xvideos.com/samplecreator",
@@ -41,4 +45,4 @@ assert entry.get("title") == "Sample creator video"
 assert entry.get("duration") == 83
 assert entry.get("thumbnail") == "https://img.example/thumb.jpg"
 
-print("XVideos creator plugin routing and normalized flat-entry contract passed.")
+print("XVideos creator plugin discovery, routing and flat-entry contract passed.")
