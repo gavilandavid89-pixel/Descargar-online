@@ -34,6 +34,7 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
     rm -rf "$TMP_VENV" "$BACKUP_VENV"
     if python3 -m venv "$TMP_VENV" \
       && "$TMP_VENV/bin/pip" install --no-cache-dir "yt-dlp[default,curl-cffi]==$NEW_VERSION" \
+      && "$TMP_VENV/bin/pip" install --no-cache-dir "bgutil-ytdlp-pot-provider==2.0.0" \
       && [ "$("$TMP_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$NEW_VERSION" ] \
       && "$TMP_VENV/bin/python" -c 'import curl_cffi' \
       && "$TMP_VENV/bin/python" /app/yt_dlp_instrumented.py --version >/dev/null; then
