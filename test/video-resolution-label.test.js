@@ -13,7 +13,7 @@ test('uses the short edge for portrait and landscape resolution labels', () => {
 
 test('uses the provider tier when pixel dimensions are unavailable', () => {
     assert.equal(getVideoResolutionLabel({ quality: '1080p' }), '1080p');
-    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt', height: 720 }), 'Archivo original · Cobalt');
+    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt' }), 'Archivo original · Cobalt');
 });
 
 test('normalizes dimensions found in a provider label', () => {
