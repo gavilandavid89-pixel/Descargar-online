@@ -4,12 +4,12 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 
 const CASES = [
-  ['x', 'https://twitter.com/i/videos/tweet/705235433198714880'],
+  ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
   ['douyin', 'https://www.douyin.com/video/6961737553342991651'],
-  ['reddit', 'https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/'],
-  ['xhamster', 'https://xhamster.com/videos/femaleagent-shy-beauty-takes-the-bait-1509445'],
-  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=ph5af5fef7c2aa7'],
-  ['xvideos', 'https://www.xvideos.com/video65982001/what_s_her_name'],
+  ['reddit', 'https://www.reddit.com/r/aww/comments/90bu6w/heat_index_was_110_degrees_so_we_offered_him_a/'],
+  ['xhamster', 'https://xhamster.com/videos/britney-spears-sexy-booty-2221348?hd='],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
+  ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
   ['redtube', 'https://www.redtube.com/38864951'],
   ['youporn', 'https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/'],
@@ -18,7 +18,7 @@ const CASES = [
   ['eporner', 'https://www.eporner.com/hd-porn/95008/Infamous-Tiffany-Teen-Strip-Tease-Video/'],
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'https://www.xnxx.com/video-55awb78/skyrim_test_video'],
-  ['generic', 'https://vimeo.com/56015672']
+  ['generic', 'https://vimeo.com/144579403/ec02229140']
 ];
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
@@ -84,11 +84,11 @@ function runYtDlp(url) {
   return new Promise(resolve => {
     const child = spawn(process.env.YTDLP_BINARY || 'yt-dlp', [
       '--no-warnings', '--no-playlist', '--skip-download', '--dump-single-json',
-      '--socket-timeout', '12', '--extractor-retries', '1', '--', url
+      '--socket-timeout', '30', '--extractor-retries', '0', '--retries', '0', '--fragment-retries', '0', '--', url
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), 35000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), Math.max(30000, Number(process.env.YTDLP_METADATA_TIMEOUT_MS) || 180000));
     child.stdout.on('data', chunk => { if (stdout.length < 8 * 1024 * 1024) stdout += chunk.toString(); });
     child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += chunk.toString(); });
     child.on('error', error => {
@@ -116,7 +116,7 @@ function runYtDlp(url) {
 
 async function runGenDownload(url) {
   const controller = new AbortController();
-  const timeoutMs = Math.max(10000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 60000);
+  const timeoutMs = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
   const startedAt = Date.now();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -171,7 +171,7 @@ function cleanInputUrl(value) {
     purpose: 'Metadata-only comparison. No media files are downloaded.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
     completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
-    genDownloadTimeoutMs: Math.max(10000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 60000),
+    genDownloadTimeoutMs: Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000),
     total: CASES.length,
     results: []
   };
