@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
   ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
-  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
   ['redtube', 'https://www.redtube.com/38864951'], 
