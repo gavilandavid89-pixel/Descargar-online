@@ -27,18 +27,7 @@ const SENSITIVE_KEY = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|auth
 function describeRedactedUrl(value) {
   try {
     const parsed = new URL(value);
-    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-    const hostAllowed = ALLOWED_MEDIA_HOSTS.some(domain => host === domain || host.endsWith('.' + domain));
-    const signedGenDownload = ['gendownload.com', 'dl.gendownload.com'].includes(host) &&
-      parsed.pathname === '/api/stream' && Boolean(parsed.searchParams.get('t')) &&
-      /^\d+$/.test(parsed.searchParams.get('i') || '');
-    return {
-      redacted: true,
-      protocol: parsed.protocol,
-      host,
-      allowedByCurrentPolicy: parsed.protocol === 'https:' && hostAllowed &&
-        (!host.endsWith('gendownload.com') || signedGenDownload)
-    };
+    return { redacted: true, protocol: parsed.protocol, host: parsed.hostname.toLowerCase().replace(/\.$/, '') };
   } catch {
     return '[redacted]';
   }
@@ -83,7 +72,7 @@ function compareFieldPresence(left, right) {
   const a = new Set(left?.present || []);
   const b = new Set(right?.present || []);
   return {
-    onlyYtDlp: [...a].filter(path => !b.has(path)).slice(0, 500),
+    onlyYtDlp: [...a].filter(path => !b.has(path)),
     onlyGenDownload: [...b].filter(path => !a.has(path)),
     common: [...a].filter(path => b.has(path)).length,
     onlyYtDlpCount: [...a].filter(path => !b.has(path)).length,
@@ -159,11 +148,15 @@ async function runGenDownload(url) {
 
 function redactDiagnosticText(value) {
   return String(value || '')
-    .replace(/https?:\\/\\/[^\\s'\"<>]+/gi, match => {
-      try { const parsed = new URL(match); return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : ''); }
-      catch { return '[url-redacted]'; }
+    .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
+      try {
+        const parsed = new URL(match);
+        return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+      } catch {
+        return '[url-redacted]';
+      }
     })
-    .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]');
+    .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
 }
 
 function cleanInputUrl(value) {
