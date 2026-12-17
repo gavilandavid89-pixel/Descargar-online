@@ -54,7 +54,18 @@ La vista de creador usa un flujo de fuentes escalonado, independiente del provee
 - **Datos incompletos:** los campos que la fuente no entrega permanecen vacíos. No se inventan seguidores, fechas, visualizaciones ni otros valores.
 - **Paginación:** se procesa una página limitada de publicaciones por solicitud y se cachea brevemente para evitar consultas repetidas.
 
-### Presupuesto de yt-dlp para YouTube
+#### Extractores ligeros de perfiles (sin APIs externas)
+
+- **XVideos:** se incorpora `yt_dlp_plugins/extractor/creator_profiles.py`, un plugin local para perfiles públicos, canales y modelos. Enumera publicaciones con la lista pública del sitio y entrega cada URL al extractor individual upstream de yt-dlp. No añade paquetes, navegador, servicio externo ni proceso residente. El Dockerfile lo instala junto al binario standalone y comprueba que yt-dlp lo detecte al construir la imagen.
+- **XHamster:** se conserva el extractor upstream de yt-dlp para las rutas públicas `/users/` y `/creators/`. No se copia el plugin de terceros encontrado para `/pornstars/` porque ese repositorio no declara una licencia de reutilización verificable; esa variante queda pendiente de una implementación propia con pruebas.
+- **Douyin:** no se integra todavía el repositorio `jiji262/douyin-downloader`. Su CLI actual documenta bloqueos de verificación para descargas individuales y el fallback de perfiles depende de Playwright/Chromium, lo que añade memoria y complejidad en Render sin garantizar resultados. Se mantiene fuera hasta encontrar un extractor ligero que funcione sin navegador.
+- **Reddit y X:** se mantiene yt-dlp como primera vía donde sus extractores de perfil funcionen. No se añade `reddit-dl` porque exige Node.js 22.14+ y el contenedor actual usa Node 20; tampoco se añade gallery-dl como dependencia de producción en esta etapa. Las alternativas se pueden probar aisladas antes de asumir su coste y obligaciones de licencia.
+- **RedGifs:** no se incorpora el servicio de API no documentada. No queremos añadir un servicio residente que dependa de endpoints internos cambiantes.
+- No se añaden proveedores de pago, claves nuevas, APIs comerciales, Playwright, Chromium ni nuevos servicios externos para estas mejoras.
+
+La integración de XVideos solo amplía la lectura de perfiles: el extractor upstream de yt-dlp sigue resolviendo los vídeos, formatos y descargas. Los perfiles vacíos, privados, bloqueados o sin publicaciones públicas deben devolver el error real; no se inventan datos ni se eluden controles de acceso.
+
+## Presupuesto de yt-dlp para YouTube
 
 Todas las llamadas de yt-dlp usadas para analizar un vídeo de YouTube y consultar su feed de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Esto solo limita yt-dlp en YouTube: no cambia los tiempos de otras plataformas, GenDownload, Cobalt ni YouTube Data API. Si se agota, el sistema pasa a las fuentes de respaldo disponibles y conserva los metadatos oficiales si los obtuvo.
 
