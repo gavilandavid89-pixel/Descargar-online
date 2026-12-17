@@ -5,15 +5,15 @@ const { spawn } = require('node:child_process');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
-  ['xhamster', 'https://xhamster.com/videos/19th-birthday-present-xhLpyUg'], 
+  ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
-  ['redtube', 'https://www.redtube.com/66418'], 
-  ['youporn', 'https://www.youporn.com/watch/196345611/'], 
+  ['redtube', 'https://www.redtube.com/38864951'], 
+  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'], 
   ['tube8', 'https://www.tube8.com/shemale/teen/blonde-cd-gets-kidnapped-by-two-blacks-and-punished-for-being-a-slutty-girl/19569151/'], 
   ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'], 
-  ['eporner', 'https://www.eporner.com/video-X3RKhEVEAkE/get-ready-for-life-in-the-barracks-bruh-matthew-ellis-kenzo-alvarez'], 
+  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'], 
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
