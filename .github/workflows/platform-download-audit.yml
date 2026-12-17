@@ -1,9 +1,5 @@
 name: Isolated failing-platform end-to-end audits
 
-concurrency:
-  group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
-  cancel-in-progress: false
-
 on:
   pull_request:
     branches:
@@ -18,6 +14,9 @@ permissions:
 
 jobs:
   platform-e2e:
+    concurrency:
+      group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: false
     name: E2E — ${{ matrix.platform }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
