@@ -84,6 +84,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
+# Install the lightweight creator extractors as a yt-dlp plugin for the standalone binary.
+# No browser, API service, or extra runtime dependency is required.
+RUN mkdir -p /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor \
+ && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /usr/local/bin/yt-dlp-plugins/creator-profiles/yt_dlp_plugins/extractor/creator_profiles.py \
+ && /usr/local/bin/yt-dlp --list-extractors | grep -Fx 'xvideos:creator' \
+ && /usr/local/bin/yt-dlp --list-extractors | grep -Fx 'xhamster:pornstar'
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
  && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
  && test "$(/opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version)" = "$(/usr/local/bin/yt-dlp --version)"
