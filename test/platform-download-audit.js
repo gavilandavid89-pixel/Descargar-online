@@ -130,7 +130,7 @@ function chooseGenVideoFormat(payload) {
   if (!videos.length) return { format: null, basis: 'no_video_format' };
   const withHeight = videos.map((format, index) => {
     const label = String(format.label || '');
-    const match = label.match(/(?:^|\\D)(\\d{3,4})\\s*p(?:\\b|$)/i);
+    const match = label.match(/(?:^|\D)(\d{3,4})\s*p(?:\b|$)/i);
     return { format, index, height: match ? Number(match[1]) : null };
   }).filter(item => item.height !== null)
     .sort((a, b) => b.height - a.height || a.index - b.index);
