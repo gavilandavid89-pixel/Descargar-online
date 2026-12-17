@@ -41,7 +41,7 @@ class XVideosCreatorIE(InfoExtractor):
         (?:{_KIND_RE}/)?
         (?!video[.\d])
         (?!{_RESERVED_RE}(?:[/?\#]|$))
-        (?P<id>[^/?\#]+)(?:[/?\#].*)?$
+        (?P<id>[^/?\#]+)/?(?:[?\#].*)?$
     """
     _TESTS = [
         {"url": "https://www.xvideos.com/primalfetish", "only_matching": True},
