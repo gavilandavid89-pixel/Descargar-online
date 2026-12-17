@@ -22,7 +22,7 @@ test('normalizes dimensions found in a provider label', () => {
 });
 
 test('does not invent a p-tier from only one dimension', () => {
-    assert.equal(getVideoResolutionLabel({ height: 1920 }), 'Alto: 1920 px');
-    assert.equal(getVideoResolutionLabel({ width: 1080 }), 'Ancho: 1080 px');
+    assert.equal(getVideoResolutionLabel({ height: 1920, quality: '1920p' }), 'H: 1920 px');
+    assert.equal(getVideoResolutionLabel({ width: 1920, quality: '1920p' }), 'W: 1920 px');
     assert.equal(getVideoResolutionLabel({}), '');
 });
