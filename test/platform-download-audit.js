@@ -19,7 +19,11 @@ const CASES = [
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
 
-const OUT = process.env.PLATFORM_DOWNLOAD_AUDIT_OUT || '/tmp/platform-download-audit.json';
+const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
+  ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
+  : CASES;
+if (process.env.PLATFORM_AUDIT_CASE && ACTIVE_CASES.length !== 1) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + process.env.PLATFORM_AUDIT_CASE);
+const OUT = process.env.PLATFORM_DOWNLOAD_AUDIT_OUT || '/tmp/platform-download-audit-' + (process.env.PLATFORM_AUDIT_CASE || 'all') + '.json';
 const GEN_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
 const YTDLP_TIMEOUT = Math.max(30000, Number(process.env.YTDLP_DOWNLOAD_TIMEOUT_MS) || 180000);
 const GEN_MEDIA_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_MEDIA_TIMEOUT_MS) || 180000);
@@ -31,8 +35,27 @@ function safeUrl(value) {
 }
 function redact(value) {
   return String(value || '')
-    .replace(/https?:\/\/[^\s'"<>]+/gi, match => safeUrl(match))
+    .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
+      try { const u = new URL(match); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); }
+      catch { return '[url-redacted]'; }
+    })
     .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
+}
+function sanitizeRecord(value, key = '') {
+  if (/(^|_)(cookie|cookies|authorization|token|signature|password|api[_-]?key|secret)(_|$)/i.test(key)) return '[redacted]';
+  if (typeof value === 'string') {
+    if (/(^|_)(url|uri|manifest)(_|$)/i.test(key)) {
+      try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch {}
+    }
+    return redact(value);
+  }
+  if (Array.isArray(value)) return value.map(item => sanitizeRecord(item));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [childKey, childValue] of Object.entries(value)) out[childKey] = sanitizeRecord(childValue, childKey);
+    return out;
+  }
+  return value;
 }
 function spawnBounded(command, args, timeoutMs) {
   return new Promise(resolve => {
@@ -41,15 +64,15 @@ function spawnBounded(command, args, timeoutMs) {
     let stderr = '';
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
-    child.stdout.on('data', chunk => { if (stdout.length < 128 * 1024) stdout += chunk.toString(); });
-    child.stderr.on('data', chunk => { if (stderr.length < 48 * 1024) stderr += chunk.toString(); });
+    child.stdout.on('data', chunk => { if (stdout.length < 16 * 1024 * 1024) stdout += chunk.toString(); });
+    child.stderr.on('data', chunk => { if (stderr.length < 4 * 1024 * 1024) stderr += chunk.toString(); });
     child.on('error', error => {
       clearTimeout(timer);
       resolve({ code: null, timedOut, error: redact(error.message), stderr: redact(stderr), stdout });
     });
     child.on('close', code => {
       clearTimeout(timer);
-      resolve({ code, timedOut, stderr: redact(stderr.slice(-12000)), stdout });
+      resolve({ code, timedOut, stderr: redact(stderr), stdout });
     });
   });
 }
@@ -83,18 +106,21 @@ async function tryYtDlp(url, dir) {
     '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
     '--extractor-retries', '0', '--socket-timeout', '30',
     '--download-sections', '*0-' + CLIP_SECONDS, '--force-keyframes-at-cuts',
-    '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part',
+    '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part', '--write-info-json',
     '-o', output, '--', url
   ], YTDLP_TIMEOUT);
   const files = (await fs.promises.readdir(dir)).filter(name => /\.(mp4|mkv|webm|mov)$/i.test(name));
   if (result.code === 0 && files.length) {
-    const verified = await verifyVideo(path.join(dir, files[0]));
-    return verified.ok ? { status: 'downloaded', ...verified } : { status: 'invalid_file', ...verified };
+    const mediaPath = path.join(dir, files[0]);
+    let metadata = null;
+    try { metadata = sanitizeRecord(JSON.parse(await fs.promises.readFile(mediaPath.replace(/\.[^.]+$/, '.info.json'), 'utf8'))); } catch {}
+    const verified = await verifyVideo(mediaPath);
+    return { status: verified.ok ? 'downloaded' : 'invalid_file', metadata, providerLog: redact(result.stderr), ...verified };
   }
   const detail = result.error || result.stderr || (result.timedOut ? 'timeout_' + YTDLP_TIMEOUT + 'ms' : 'exit_' + result.code);
   return {
     status: result.timedOut ? 'timeout' : (isRateOrAccessBlock(detail) ? 'blocked' : 'failed'),
-    error: detail
+    error: detail, providerLog: redact(result.stderr)
   };
 }
 async function callGenDownload(url) {
@@ -112,7 +138,7 @@ async function callGenDownload(url) {
     try { payload = JSON.parse(raw); } catch { payload = { message: redact(raw.slice(0, 2000)) }; }
     return {
       ok: response.ok, httpStatus: response.status, elapsedMs: Date.now() - started,
-      payload, blocked: response.status === 403 || response.status === 429
+      payload: sanitizeRecord(payload), blocked: response.status === 403 || response.status === 429
     };
   } catch (error) {
     return {
@@ -143,7 +169,7 @@ async function tryGenDownload(url, dir) {
     return {
       extractionStatus: extracted.blocked ? 'blocked' : (extracted.httpStatus ? 'http_' + extracted.httpStatus : 'failed'),
       httpStatus: extracted.httpStatus || null, elapsedMs: extracted.elapsedMs,
-      error: redact((extracted.payload && extracted.payload.message) || extracted.error || 'no_error_message')
+      error: redact((extracted.payload && extracted.payload.message) || extracted.error || 'no_error_message'), providerResponse: extracted.payload || null
     };
   }
   const choice = chooseGenVideoFormat(extracted.payload);
@@ -153,7 +179,7 @@ async function tryGenDownload(url, dir) {
     : 0;
   if (!format) return {
     extractionStatus: 'ok', downloadStatus: 'no_video_format',
-    offeredVideoFormats, elapsedMs: extracted.elapsedMs
+    offeredVideoFormats, elapsedMs: extracted.elapsedMs, providerResponse: extracted.payload || null
   };
   const output = path.join(dir, 'gendownload-sample.mp4');
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
@@ -164,7 +190,7 @@ async function tryGenDownload(url, dir) {
     const detail = media.error || media.stderr || (media.timedOut ? 'timeout_' + GEN_MEDIA_TIMEOUT + 'ms' : 'exit_' + media.code);
     return {
       extractionStatus: 'ok', downloadStatus: media.timedOut ? 'timeout' : (isRateOrAccessBlock(detail) ? 'blocked' : 'failed'),
-      elapsedMs: extracted.elapsedMs, error: detail
+      elapsedMs: extracted.elapsedMs, error: detail, providerLog: redact(media.stderr), providerResponse: extracted.payload || null
     };
   }
   const verified = await verifyVideo(output);
@@ -172,7 +198,7 @@ async function tryGenDownload(url, dir) {
     extractionStatus: 'ok', downloadStatus: verified.ok ? 'downloaded' : 'invalid_file',
     elapsedMs: extracted.elapsedMs, label: String(format.label || '').slice(0, 80),
     selectionBasis: choice.basis, offeredVideoFormats,
-    ext: String(format.ext || '').slice(0, 12), ...verified
+    ext: String(format.ext || '').slice(0, 12), providerLog: redact(media.stderr), providerResponse: extracted.payload || null, ...verified
   };
 }
 (async () => {
@@ -182,10 +208,12 @@ async function tryGenDownload(url, dir) {
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
     providerPolicy: 'yt-dlp bestvideo*+bestaudio/best first; GenDownload only after a non-blocking yt-dlp failure. For GenDownload choose the highest explicit numeric p-label, otherwise test the provider first/single unlabeled video option. Stop on 403/429 and never retry the same platform.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
-    total: CASES.length,
+    total: ACTIVE_CASES.length,
+    caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
+    records: 'Retains yt-dlp sidecar metadata and stderr, complete sanitized GenDownload payload, FFmpeg stderr, FFprobe result, timeout and status. Credentials and signed URL query strings are redacted; media files are deleted after report creation.',
     results: []
   };
-  for (const [platform, url] of CASES) {
+  for (const [platform, url] of ACTIVE_CASES) {
     console.log('Testing ' + platform);
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'platform-' + platform + '-'));
     const started = Date.now();
