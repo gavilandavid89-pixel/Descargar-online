@@ -97,6 +97,21 @@ test('normaliza formatos de cada plataforma restante aunque falten metadatos opc
     }
 });
 
+test('conserva formatos con solo anchura y no convierte W=1920 en 1920p', () => {
+    const result = normalize({
+        formats: [
+            { format_id: 'width-only', width: 1920, height: null, quality: '1920p', vcodec: 'h264', ext: 'mp4' },
+            { format_id: 'height-only', width: null, height: 1080, quality: '1080p', vcodec: 'h264', ext: 'mp4' }
+        ]
+    }, 'generic');
+    assert.equal(result.formats.length, 2);
+    assert.equal(result.formats[0].width, 1920);
+    assert.equal(result.formats[0].height, null);
+    assert.equal(result.formats[0].quality, '');
+    assert.equal(result.formats[1].width, null);
+    assert.equal(result.formats[1].height, 1080);
+});
+
 test('tolera respuesta nula, formatos ausentes, null y arrays vacíos', () => {
     for (const input of [null, undefined, {}, { formats: null }, { formats: [] }, { formats: [null, undefined, {}, []] }]) {
         const result = normalize(input, 'reddit');
