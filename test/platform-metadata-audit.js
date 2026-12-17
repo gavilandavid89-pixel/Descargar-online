@@ -132,7 +132,7 @@ async function runGenDownload(url) {
       return { status: 'error', httpStatus: response.status, elapsedMs: Date.now() - startedAt, error: 'GenDownload response exceeded the 16 MiB audit safety limit', metadata: null };
     }
     let payload;
-    try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw.slice(0, 2000) }; }
+    try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw }; }
     return {
       status: response.ok ? 'ok' : 'http_error',
       httpStatus: response.status,
