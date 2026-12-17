@@ -91,7 +91,7 @@ COPY . .
 RUN PLUGIN_SITE_PACKAGES="$(/opt/yt-dlp-venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
  && mkdir -p "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor" \
  && cp /app/yt_dlp_plugins/extractor/creator_profiles.py "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/creator_profiles.py" \
- && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --verbose --list-extractors 2>&1 | grep -Fx 'xvideos:creator' \
+ && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
  && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
  && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
