@@ -774,8 +774,10 @@ function contentDisposition(name, height, extension = 'mp4') {    const safeExte
 function runBinary(args, options = {}) {
     return new Promise((resolve, reject) => {
         const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
-        const pluginDir = String(process.env.YTDLP_PLUGIN_DIRS || '').trim();
-        const child = spawn(binary, pluginDir ? ['--plugin-dirs', pluginDir, ...args] : args, {
+        // The standalone yt-dlp binary auto-loads packages from <binary-root>/yt-dlp-plugins/<package>/yt_dlp_plugins.
+        // Do not override --plugin-dirs here: that option expects a direct namespace-package root and
+        // would hide the executable's correctly nested plugin packages (including bgutil).
+        const child = spawn(binary, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: options.killProcessGroup === true,
             env: options.env ? { ...process.env, ...options.env } : process.env
@@ -2463,8 +2465,8 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
             id: String(raw.channel_id || raw.uploader_id || ''),
             url: sourceUrl || url,
             title: String(raw.channel || raw.uploader || raw.playlist_title || raw.title || 'Perfil del creador').slice(0, 200),
-            description: String(raw.channel_description || raw.description || '').slice(0, 5000),
-            thumbnail: String(raw.channel_thumbnail || raw.uploader_thumbnail || ''),
+            description: String(raw.channel_description || raw.playlist_description || raw.description || '').slice(0, 5000),
+            thumbnail: String(raw.channel_thumbnail || raw.uploader_thumbnail || raw.thumbnail || raw.thumbnails?.find?.(item => item && item.url)?.url || ''),
             subscribers: Number(raw.channel_follower_count || raw.follower_count || 0) || null,
             platform
         },
