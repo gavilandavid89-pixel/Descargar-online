@@ -2462,7 +2462,7 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
     }));
     return {
         creator: {
-            id: String(raw.channel_id || raw.uploader_id || ''),
+            id: String(raw.channel_id || raw.uploader_id || raw.id || ''),
             url: sourceUrl || url,
             title: String(raw.channel || raw.uploader || raw.playlist_title || raw.title || 'Perfil del creador').slice(0, 200),
             description: String(raw.channel_description || raw.playlist_description || raw.description || '').slice(0, 5000),
