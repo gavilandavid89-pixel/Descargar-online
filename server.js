@@ -957,7 +957,7 @@ function normalizeFormats(output, platform = '') {
     return candidates.map(f => ({
         quality: f.width && f.height ? String(f.width) + '×' + String(f.height) : '',
         resolutionVerified: Boolean(f.width && f.height),
-        height: f.height,
+        height: f.height || null,
         width: f.width || null,
         fps: f.fps || null,
         ext: f.ext || '',
