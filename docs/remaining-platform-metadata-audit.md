@@ -59,3 +59,38 @@ Se observaron formatos etiquetados 144p y 240p, con altura disponible pero anchu
 - Los datos anteriores son observaciones de una extracción concreta, no una promesa de que los mismos campos estarán siempre disponibles.
 - El informe más reciente del artefacto de Actions es la fuente de verdad para cada ejecución.
 - La política de hosts de `gendownload-policy.js` valida URLs de medios entregadas por GenDownload. No debe aplicarse a URLs de yt-dlp. Por eso el host `media.redgifs.com` visto en yt-dlp no justifica ampliar esa allowlist.
+
+## Resultados de la segunda auditoría completa (17 de diciembre de 2026)
+
+Artefacto: ejecución de GitHub Actions `50130445873`, informe generado `2026-12-17T18:49:08.996Z`, 15 casos, timeout de GenDownload configurado en 60.000 ms. El job terminó correctamente y subió el artefacto. Un resultado HTTP 422 es una respuesta real del proveedor, no un timeout ni una extracción satisfactoria.
+
+### GenDownload: esquema real observado
+
+En las dos respuestas satisfactorias, GenDownload devolvió exactamente estas claves raíz: `title`, `thumbnail`, `duration`, `source`, `formats`. Cada elemento de `formats` observado contenía: `label`, `type`, `ext`, `filesize`, `url`. No devolvió dimensiones explícitas (`width`/`height`) ni FPS, codec o bitrate en estos ejemplos.
+
+- **RedGifs:** HTTP 200, 6.229 ms. `title="Hotwife Legs Thick"`, `thumbnail=null`, `duration=null`, `source="default"`. Un formato: `label="Video"`, `type="video"`, `ext="mp4"`, `filesize=null`. No hay calidad/resolución explícita en la respuesta de GenDownload.
+- **XNXX:** HTTP 200, 10.645 ms. `title="Skyrim Test Video"`, `thumbnail` presente, `duration=null`, `source="twitter"`. Ocho formatos: 1080p, 720p, 480p, 360p, 250p, HIGH, LOW (todos `type="video"`, `ext="mp4"`) y Audio (`type="audio"`, `ext="mp3"`). `filesize=null` en los ocho. Las URLs de medios se guardan redactadas por seguridad.
+
+### GenDownload: respuestas no satisfactorias
+
+Los otros 13 casos devolvieron HTTP 422. Respuestas de error observadas:
+
+- X: `Could not fetch this link. Please check it and try again.`
+- Douyin: `Douyin is currently blocking automated downloads for this video. This is a Douyin-side restriction — please try again later.`
+- Reddit, XHamster, Pornhub, XVideos, RedTube, YouPorn, Tube8, SpankBang, Eporner, TNAFlix y Vimeo genérico: `Could not fetch this link. Please check it and try again.`
+
+Por tanto, el resultado real de esta ejecución es **2/15 extracciones satisfactorias de GenDownload** (RedGifs y XNXX), no 15/15.
+
+### yt-dlp: extracción adicional
+
+En esta ejecución yt-dlp también extrajo metadatos para RedTube, además de RedGifs y TNAFlix. RedTube devolvió 8 formatos: cuatro etiquetas directas 240p/480p/720p/1080p (solo altura indicada) y cuatro variantes HLS con dimensiones 426×240, 854×480, 1280×720 y 1920×1080; las HLS declararon 59,96 FPS, codec de vídeo AVC y audio AAC. Los campos de bitrate de vídeo/audio fueron null en los formatos observados, y varios campos opcionales (format_index, preference, quality) también fueron null.
+
+Los fallos de yt-dlp en los otros 12 casos fueron específicos de las muestras: X redirigió a un host no soportado; Douyin pidió cookies recientes; Reddit pidió autenticación; XHamster tuvo un KeyError del extractor; Pornhub informó que el vídeo estaba deshabilitado; XVideos y XNXX devolvieron 404; YouPorn indicó página no disponible; Tube8 no encontró formatos; SpankBang devolvió 403; Eporner no pudo extraer el hash; Vimeo pidió sesión autenticada. No se debe generalizar una muestra no disponible como incompatibilidad total de la plataforma.
+
+### Comparación y calidad de evidencia
+
+- GenDownload aportó una respuesta utilizable para RedGifs y XNXX, mientras yt-dlp falló en XNXX por 404 y tuvo éxito en RedGifs.
+- Para RedTube y TNAFlix solo hubo extracción útil de yt-dlp en esta ejecución.
+- El esquema GenDownload observado no garantiza dimensiones; las etiquetas de XNXX son etiquetas de proveedor, no dimensiones numéricas verificadas. Para el selector de calidad, conservar la etiqueta original cuando falten ancho y alto; no fabricar dimensiones ni calcular el lado menor a partir de una etiqueta.
+- Los errores HTTP 422 deben conservarse como fallos del proveedor y activar el fallback secuencial según la política existente; no son evidencia para quitar plataformas de la lista.
+- Los campos nulos y ausentes permanecen distintos. El informe completo es el artefacto de la ejecución; esta sección resume las observaciones importantes sin reemplazarlo.
