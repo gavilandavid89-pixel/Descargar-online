@@ -4029,7 +4029,6 @@ app.post('/api/download-audio', async (req, res) => {
                         providerName: 'gendownload'
                     };
                     cacheInfoEntry(url, refreshedEntry);
-                    if (tokenEntry && typeof tokenEntry === 'object') tokenEntry.cacheEntry = refreshedEntry;
                     providerFormat = refreshedCandidate;
                     await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
                     result = await downloadSelectedTrack();
