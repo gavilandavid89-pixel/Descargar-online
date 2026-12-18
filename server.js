@@ -17,6 +17,7 @@ const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./ge
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
+const { isSameGenDownloadAudioTrack, shouldRefreshGenDownloadAudioUrl } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
@@ -3990,12 +3991,7 @@ app.post('/api/download-audio', async (req, res) => {
                 result = await downloadSelectedTrack();
             } catch (primaryError) {
                 const status = Number(primaryError?.status || 0);
-                const retryableSignedUrlFailure = [401, 403, 404, 410].includes(status) ||
-                    (status >= 500 && status <= 599) ||
-                    /AbortError|TimeoutError|timed out|tiempo límite|GENDOWNLOAD_.*TIMEOUT/i.test(
-                        String(primaryError?.name || '') + ' ' + String(primaryError?.code || '') + ' ' + String(primaryError?.message || '')
-                    );
-                if (platform !== 'youtube' || !retryableSignedUrlFailure ||
+                if (platform !== 'youtube' || !shouldRefreshGenDownloadAudioUrl(primaryError) ||
                     controller.signal.aborted || clientDisconnected) throw primaryError;
 
                 console.warn('[youtube GenDownload audio signed URL refresh]', JSON.stringify({
@@ -4012,13 +4008,7 @@ app.post('/api/download-audio', async (req, res) => {
                     const refreshedCandidate = refreshedExternal.providerAudioFormats.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
-                    const sameTrack = refreshedCandidate &&
-                        String(refreshedCandidate.ext || '').toLowerCase() === String(selected.ext || '').toLowerCase() &&
-                        ['audioCodec', 'bitrateKbps', 'sampleRateHz', 'bitDepth', 'channels'].every(key => {
-                            const expected = selected[key] == null ? null : selected[key];
-                            const actual = refreshedCandidate[key] == null ? null : refreshedCandidate[key];
-                            return expected === actual;
-                        }) &&
+                    const sameTrack = isSameGenDownloadAudioTrack(selected, refreshedCandidate) &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url);
                     console.info('[youtube GenDownload audio refreshed format match]', JSON.stringify({
                         selectedFormatId: selected.formatId,
