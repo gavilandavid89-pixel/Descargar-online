@@ -44,6 +44,24 @@ const publicFormatTokens = new Map();
 const publicAudioFormatTokens = new Map();
 // Transcription gets its own short-lived capability; it is not a download/audio-track token.
 const publicTranscriptionSourceTokens = new Map();
+const transcriptionSourceTokenRateLimits = new Map();
+function allowTranscriptionSourceTokenRequest(req) {
+    const now = Date.now();
+    const windowMs = 60 * 60 * 1000;
+    for (const [key, entry] of transcriptionSourceTokenRateLimits) {
+        if (now - entry.startedAt >= windowMs) transcriptionSourceTokenRateLimits.delete(key);
+    }
+    const key = String(req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 128);
+    const entry = transcriptionSourceTokenRateLimits.get(key);
+    if (entry && entry.count >= 10) return false;
+    transcriptionSourceTokenRateLimits.set(key, entry
+        ? { ...entry, count: entry.count + 1 }
+        : { startedAt: now, count: 1 });
+    while (transcriptionSourceTokenRateLimits.size > 4096) {
+        transcriptionSourceTokenRateLimits.delete(transcriptionSourceTokenRateLimits.keys().next().value);
+    }
+    return true;
+}
 const CREATOR_FEED_CACHE_TTL = 60 * 1000;
 const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
@@ -2818,13 +2836,10 @@ app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
     res.json({ cancelled, status: job.status });
 });
 
-app.post('/api/transcription/source-token', rateLimit({
-    windowMs: 60 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-7',
-    legacyHeaders: false,
-    message: { error: 'Has alcanzado el límite temporal de preparación de enlaces para transcripción.' }
-}), async (req, res) => {
+app.post('/api/transcription/source-token', async (req, res) => {
+    if (!allowTranscriptionSourceTokenRequest(req)) {
+        return res.status(429).json({ error: 'Has alcanzado el límite temporal de preparación de enlaces para transcripción.' });
+    }
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
     try {
