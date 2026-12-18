@@ -12,10 +12,10 @@ test('download audit covers the 12 configured non-YouTube sample sites', () => {
         'x', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'redtube',
         'youporn', 'tube8', 'spankbang', 'eporner', 'tnaflix', 'xnxx'
     ]) {
-        assert.match(audit, new RegExp("\\\\['" + platform + "',"));
+        assert.ok(audit.includes("['" + platform + "',"));
     }
     assert.doesNotMatch(audit, /youtube/i);
-    assert.match(audit, /view_video\\.php\\?viewkey=648719015'/);
+    assert.ok(audit.includes('view_video.php?viewkey=648719015'));
 });
 
 test('download audit skips GenDownload after a classified source access restriction', () => {
