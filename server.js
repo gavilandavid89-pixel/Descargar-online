@@ -2801,7 +2801,7 @@ app.post('/api/formats', async (req, res) => {
         if (extractionCache) extractionCache.diagnosticId = diagnosticId;
         // El token conserva el snapshot exacto durante toda su vida útil.
         // La caché general puede vencer a los 2 min; el permiso mínimo dura 5 min.
-        const tokenCacheEntry = analysisJob?.cacheEntry || analysisCacheEntry;
+        const tokenCacheEntry = analysisJob?.cacheEntry || analysisCacheEntry || extractionCache;
         // Si GenDownload es necesario, su inspección FFprobe se ejecuta en segundo plano
         // con presupuesto y concurrencia acotados. Nunca bloquea la respuesta de formatos.
         // La calidad definitiva siempre se valida sobre el archivo descargado antes de entregarlo.
