@@ -1621,6 +1621,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }));
             return data;
         } catch (error) {
+            if (providerSignal?.aborted) throw error;
             console.warn('[provider attempt failed]', JSON.stringify({
                 diagnosticId, provider: 'gendownload',
                 role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
@@ -1817,9 +1818,9 @@ app.post('/api/info', async (req, res) => {
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[analysis start]', JSON.stringify({ diagnosticId, platform, host }));
 
-    // YouTube: devolver primero los metadatos oficiales para mostrar la ficha
-    // sin esperar a las calidades. La petición posterior de formatos ya no vuelve
-    // a esperar esta API: getInfo arranca directamente la carrera de extractores.
+    // YouTube: devolver por separado los metadatos oficiales para la ficha inicial.
+    // La petición posterior de formatos usa exclusivamente GenDownload; nunca
+    // fusionamos la ficha de la API con la respuesta del proveedor de extracción.
     if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
         try {
             const apiInfo = await getYouTubeApiInfo(url);
