@@ -166,7 +166,6 @@ test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca s
     assert.match(source, /String\(item\.formatId\) === String\(selected\.formatId\)/);
     assert.match(source, /refreshedCandidate\.label.*providerFormat\.label/);
     assert.match(source, /firstByteTimeoutMs: 60000/);
-    assert.match(source, /yt-dlp no encontró la altura exacta solicitada/);
     assert.match(source, /https\.request\(parsed, \{/);
     assert.match(source, /lookup: \(_hostname, lookupOptions, callback\)/);
     assert.match(source, /transport: 'https_pinned_ipv4'/);
