@@ -42,7 +42,7 @@ Referencias de ejecución:
 - Descargas aisladas de sitios adicionales: Actions '50392789636'. RedTube y XNXX descargaron; XHamster, XVideos, YouPorn, Tube8 y SpankBang no obtuvieron descarga verificada.
 - Auditoría de metadatos: Actions '50392789179'. En aquella ejecución GenDownload devolvió HTTP 200 para RedGifs y XNXX y HTTP 422 para los otros casos. Un 422 genérico 'Could not fetch this link' es rechazo de esa muestra, no demostración de incompatibilidad permanente.
 
-**Desajuste de cobertura detectado:** el documento histórico de metadatos describe 15 casos (incluidos Douyin, Reddit y Vimeo genérico), pero la versión actual de 'test/platform-metadata-audit.js' contiene 12. El arnés de descargas aisladas sí amplía ahora la matriz a 14 sitios e incorpora muestras públicas de Douyin y Reddit; la auditoría de metadatos sigue pendiente de reconciliar. No se debe presentar ese informe histórico como si la lista actual siguiera siendo de 15; la cobertura pendiente queda explícita para la siguiente pasada.
+**Desajuste de cobertura detectado:** el documento histórico de metadatos describe 15 casos (incluidos Douyin, Reddit y Vimeo genérico), pero la versión actual de 'test/platform-metadata-audit.js' contenía 12. Ahora ambos arneses quedan alineados en 14 sitios, incorporan muestras públicas de Douyin y Reddit y detienen el segundo proveedor cuando el primero informa una restricción explícita. No se debe presentar ese informe histórico como si la lista actual siguiera siendo de 15; la cobertura pendiente queda explícita para la siguiente pasada.
 
 ## Regla para retirar una plataforma
 
@@ -60,7 +60,7 @@ La decisión final se registra como **conservar**, **corregir integración**, **
 
 1. Ejecutar la nueva matriz de 14 muestras y revisar cada artefacto individual.
 2. Incorporar enlaces de prueba públicos actuales para X, Douyin y Reddit en el E2E de la aplicación; hoy son opt-in y no se ejecutaron en el run citado.
-3. Reconciliar la auditoría de metadatos (12 casos actuales frente a los 15 históricos).
+3. Ejecutar y revisar la auditoría de metadatos actualizada (14 casos frente a los 15 históricos).
 4. Corregir errores de integración que aparezcan en los logs.
 5. Solo después decidir qué plataformas deben desaparecer de la interfaz y de la política de proveedores.
 
