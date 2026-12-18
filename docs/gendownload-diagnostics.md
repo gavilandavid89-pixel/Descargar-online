@@ -12,15 +12,15 @@ The output separates:
 - DNS lookup, TCP connect, TLS handshake and time to response headers (TTFB).
 - Response-body duration, byte count, HTTP status, content type and JSON parse outcome.
 - Health response keys, queue running/waiting counts and a safely summarized proxy-pool object when present.
-- Extraction metadata shape, format count, format types, labels and non-URL format keys.
+- Extraction metadata shape, format count, format types, labels and non-URL format keys. A short, sanitized provider error message is retained for failed JSON responses (URLs, query strings and credential-like values are redacted).
 
 **Security:** the runner never prints submitted URLs, signed stream URLs, tokens, cookies or raw response bodies. The JSON artifact contains only the sanitized summary.
 
 ## GitHub Actions
 
-The `GenDownload upstream diagnostics` workflow runs on pushes to the isolated audit branch and can be run manually where GitHub permits workflow dispatch. It uploads the sanitized report as a short-lived artifact.
+The `GenDownload upstream diagnostics` workflow runs for pull requests targeting `main` and can also be started manually with `workflow_dispatch`. It uploads the sanitized report as a short-lived artifact.
 
-A GitHub-hosted runner tests the provider from GitHub's network. It does **not** represent Render's outbound network path. Compare its timings with Render only after running the same script from a shell attached to the Render service (or a temporary, isolated diagnostic worker). Do not add a public unauthenticated diagnostic route to the production web service.
+A GitHub-hosted runner tests the provider from GitHub's network. It does **not** represent Render's outbound network path. Compare its timings with Render only after running the same script from a shell attached to the Render service (or a temporary, isolated diagnostic worker). The currently connected Render controls expose logs and service management, but not an interactive container shell; therefore this repository workflow cannot itself claim a Render-network measurement. Do not add a public unauthenticated diagnostic route to the production web service.
 
 ## Reading results
 
