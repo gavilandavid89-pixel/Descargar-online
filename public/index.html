@@ -482,6 +482,19 @@
             return new Intl.NumberFormat('es-ES', { notation: 'compact' }).format(num);
         }
 
+        async function requestIndependentTranscriptionSource(url, signal) {
+            const response = await fetch('/api/transcription/source-token', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url }),
+                signal,
+                cache: 'no-store'
+            });
+            if (!response.ok) return null;
+            const source = await response.json();
+            return /^[a-f0-9]{36}$/.test(String(source?.formatId || '')) ? source : null;
+        }
+
         let infoAbortController = null;
         let formatsAbortController = null;
         let youtubeFormatsPollTimer = null;
@@ -686,10 +699,13 @@
                         if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                         if (!formatsResponse.ok || formatsData.error) {
                             stopYoutubeFormatsStatus();
+                            let transcriptionSource = null;
+                            try { transcriptionSource = await requestIndependentTranscriptionSource(analyzedUrl, formatsController.signal); } catch {}
+                            if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                             mostrarResultados({
-                                ...data,
+                                ...data, transcriptionSource,
                                 infoOnly: false,
-                                notice: formatsData.error || 'No se pudieron obtener enlaces de descarga. Vuelve a intentarlo.'
+                                notice: formatsData.error || 'No se pudieron obtener enlaces de descarga. Puedes intentar transcribir el audio directamente.'
                             });
                             return;
                         }
@@ -708,13 +724,16 @@
                         if (formatsData.analysisId) {
                             startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
                         }
-                    }).catch(() => {
+                    }).catch(async () => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
+                        let transcriptionSource = null;
+                        try { transcriptionSource = await requestIndependentTranscriptionSource(analyzedUrl, formatsController.signal); } catch {}
+                        if (currentUrl !== analyzedUrl || formatsController.signal.aborted) return;
                         mostrarResultados({
-                            ...data,
+                            ...data, transcriptionSource,
                             infoOnly: false,
-                            notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Comprueba tu conexión e inténtalo de nuevo.'
+                            notice: 'La información está disponible, pero no se pudieron obtener los enlaces de descarga. Puedes intentar transcribir el audio directamente.'
                         });
                     }).finally(() => {
                         stopYoutubeFormatsStatus();
