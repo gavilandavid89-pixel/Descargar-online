@@ -20,7 +20,7 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
 
 function getReportedQualityHeight(label) {
     const text = String(label || '');
-    const tier = /\\b(\\d{3,4})p\\b/i.exec(text);
+    const tier = /\b(\d{3,4})p\b/i.exec(text);
     if (tier) return Number(tier[1]);
     if (/\\b4k\\b/i.test(text)) return 2160;
     if (/\\b2k\\b/i.test(text)) return 1440;
