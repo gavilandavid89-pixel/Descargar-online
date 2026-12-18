@@ -45,6 +45,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Install local XVideos creator extractor
+        if: matrix.platform == 'xvideos'
+        run: |
+          mkdir -p /tmp/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor
+          cp yt_dlp_plugins/extractor/creator_profiles.py /tmp/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor/creator_profiles.py
+      - name: Verify public XVideos creator profile listing without downloading media
+        if: matrix.platform == 'xvideos'
+        run: |
+          yt-dlp --plugin-dirs /tmp/yt-dlp-plugins/xvideos \
+            --flat-playlist --skip-download --playlist-end 3 --dump-single-json \
+            https://www.xvideos.com/channels/jadekink \
+            > /tmp/xvideos-creator-profile.json
+          jq -e '._type == "playlist" and (.entries | length) > 0 and (.entries[0].id | length) > 0 and (.entries[0].url | startswith("https://www.xvideos.com/video"))' /tmp/xvideos-creator-profile.json
+          jq -r '"XVideos creator listing: " + (.title // "untitled") + "; entries=" + (.entries | length | tostring)'
       - name: Verify audit syntax
         run: node --check test/platform-download-audit.js
       - name: Run isolated end-to-end test
