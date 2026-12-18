@@ -278,11 +278,12 @@ async function testPlatform(platform,rawUrl,hosts){
   const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
   const expectedQualityHeight=selectedHeight||reportedTierHeight;
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
-  const widthKnown=Number(selected.width)>0;
+  const reportedWidth=Number(selected.providerReportedWidth||selected.width||0);
+  const widthKnown=reportedWidth>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
   const heightMatches=expectedQualityHeight===0?qualityHeight>0:(widthKnown?actualHeight===expectedQualityHeight:qualityHeight===expectedQualityHeight);
   const headerMatches=actualHeightHeader===actualHeight;
-  const widthMatches=!widthKnown||actualWidth===Number(selected.width);
+  const widthMatches=!widthKnown||actualWidth===reportedWidth;
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
    providerReportedWidth:Number(selected.providerReportedWidth||selected.width||0),providerReportedHeight:expectedQualityHeight,
