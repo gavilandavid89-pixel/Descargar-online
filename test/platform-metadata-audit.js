@@ -2,11 +2,14 @@
 
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../extraction-errors');
 
 const CASES = [
-  ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
+  ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
+  ['douyin', 'https://v.douyin.com/na_Yz2IVnwI/'],
+  ['reddit', 'https://www.reddit.com/r/commandline/comments/1gzg8wu/docfd_900rc1_tui_multiline_fuzzy_document_finder/'],
   ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
-  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015?viewkey=648719015'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
   ['redtube', 'https://www.redtube.com/38864951'], 
@@ -175,7 +178,11 @@ function cleanInputUrl(value) {
   for (const [platform, url] of CASES) {
     console.log('Auditing', platform);
     const ytDlp = await runYtDlp(url);
-    const genDownload = await runGenDownload(url);
+    const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || '');
+    const skipGenDownload = shouldSkipProviderFallback(primaryFailure);
+    const genDownload = skipGenDownload
+      ? {status: 'not_attempted', reason: primaryFailure.code, metadata: null}
+      : await runGenDownload(url);
     if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
     if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
     report.results.push({
@@ -183,6 +190,7 @@ function cleanInputUrl(value) {
       inputUrl: cleanInputUrl(url),
       fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
       ytDlp,
+      primaryFailureCode: primaryFailure?.code || null,
       genDownload
     });
   }
