@@ -1035,9 +1035,12 @@
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
-                if (data.cacheMode) { actionBtn.disabled = true; actionBtn.textContent = 'Solo datos'; actionBtn.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.'; }
                 actionBtn.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
-                actionBtn.innerText = 'Descargar';
+                actionBtn.innerText = data.cacheMode ? 'Solo datos' : 'Descargar';
+                if (data.cacheMode) {
+                    actionBtn.disabled = true;
+                    actionBtn.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
+                }
                 if (!data.cacheMode) actionBtn.onclick = () => {
                     if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
                     return isImage
