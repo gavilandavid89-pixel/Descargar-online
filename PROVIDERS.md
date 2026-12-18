@@ -16,7 +16,28 @@ La extracción de metadatos y formatos utiliza **un único proveedor por intento
 
 El grupo **Resto de plataformas compatibles** incluye X/Twitter, Douyin, Reddit, XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp.
 
-Esta matriz regula la extracción de formatos y la descarga de vídeo/audio seleccionados. El buscador de perfiles y la obtención de audio para transcripción son flujos independientes: no deben interpretarse como fallbacks de esta matriz ni se debe tratar GenDownload como proveedor de transcripción.
+Esta matriz regula exclusivamente la extracción de información y formatos para la descarga normal de medios. No gobierna el buscador de perfiles, la descarga/selección de audio ni la transcripción. Esos tres flujos mantienen sus propios puntos de entrada, lógica y proveedores; no heredan automáticamente la prioridad ni los fallbacks de esta matriz.
+
+### Separación obligatoria de los cuatro flujos
+
+La aplicación tiene cuatro secciones funcionales independientes. Compartir utilidades técnicas (por ejemplo, yt-dlp o FFmpeg) no las convierte en un único flujo ni autoriza a reutilizar entre ellas la política de proveedores.
+
+| Sección | Responsabilidad | Límite de proveedores y datos |
+|---|---|---|
+| Descarga normal de vídeo | Analizar una URL, obtener metadatos y formatos de vídeo y descargar el formato elegido. | Es la única sección gobernada por la matriz de proveedores de vídeo de este documento. Un intento exitoso usa la respuesta de un solo proveedor; no se mezclan resultados. |
+| Descarga de audio | Presentar las pistas de audio disponibles y sus bitrates/calidades para que la persona elija y obtener el audio correspondiente. | Es independiente de la matriz de fallback de vídeo. Debe reutilizar el audio/pista que ya ofrece el recurso y proveedor del análisis principal, o extraerlo del vídeo descargado cuando ya contiene audio. No debe llamar a un proveedor de respaldo solo para crear otra ruta de audio. Si el análisis determina que no hay una pista válida, se conserva ese estado y no se busca audio en otro proveedor. |
+| Transcripción | Obtener texto a partir de subtítulos disponibles o del audio según el flujo propio de transcripción. | Mantiene su propio proveedor y configuración (Groq en el flujo configurado). No se cambia, sustituye ni invoca GenDownload para transcribir. La lógica de transcripción no debe modificar la selección de proveedores de descarga normal ni de audio. |
+| Perfil de creadores | Resolver el perfil público, sus datos y la lista/paginación de publicaciones. | Mantiene sus extractores, fuentes y proveedores específicos por plataforma. No utiliza la matriz de fallback de descarga normal. Los cambios en esa matriz no deben alterar el descubrimiento del creador, la lectura del feed ni sus extractores especializados. |
+
+#### Reglas de aislamiento
+
+1. Un cambio en la matriz de descarga normal solo puede afectar la ruta de análisis/formatos de esa sección; no debe cambiar el proveedor, orden de fuentes, timeout, caché, paginación ni normalización propios del perfil de creadores.
+2. El flujo de audio no debe provocar una segunda consulta a GenDownload ni a otro proveedor para completar una pista ausente. Se reutiliza el recurso ya resuelto; si no contiene audio válido, se informa/respeta la ausencia.
+3. La transcripción conserva sus proveedores, credenciales, consentimiento y pasos actuales. No se debe redirigir audio de transcripción a GenDownload ni modificar la integración de Groq como parte de cambios de descarga.
+4. El perfil de creadores puede utilizar yt-dlp u otros extractores propios cuando corresponda, incluso para plataformas cuyo flujo de descarga normal tenga otra política. Ese uso no constituye un fallback de descarga de vídeo.
+5. Las pruebas deben identificar explícitamente qué sección cubren. Una prueba de descarga normal no demuestra que perfil, audio o transcripción funcionen; y una modificación en una sección debe incluir comprobaciones de no-regresión de las demás cuando comparta código.
+
+
 
 La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
 
