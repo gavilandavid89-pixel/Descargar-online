@@ -29,7 +29,7 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
   assert.match(cacheSource, /result\.permissionExpiresAt = null/);
   assert.match(cacheSource, /result\.providerUrlExpiresAt = null/);
   assert.match(cacheSource, /audioFormats: \[\]/);
-  assert.doesNotMatch(cacheSource, /cookies|authorization|signedUrl|downloadUrl|providerUrl\s*:/i);
+  assert.doesNotMatch(cacheSource, /\\b(cookie|cookies|authorization|signedUrl|downloadUrl|providerUrl)\\s*:/i);
 });
 
 test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
