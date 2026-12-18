@@ -673,7 +673,7 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.release\(\)/);
 });
 
-test('YouTube tries GenDownload first and yt-dlp only as a sequential fallback', () => {
+test('YouTube uses GenDownload exclusively without a yt-dlp fallback', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const policy = getPlatformProviderPolicy('youtube');
