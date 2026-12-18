@@ -890,11 +890,18 @@
             return new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp));
         }
         function expirationNotice(format) {
-            const permission = formatExpiryTimestamp(format?.permissionExpiresAt);
-            const provider = formatExpiryTimestamp(format?.providerUrlExpiresAt);
+            const describe = (label, value) => {
+                const timestamp = Number(value);
+                if (!Number.isFinite(timestamp) || timestamp <= 0) return label + ': caducidad no informada';
+                const remaining = timestamp - Date.now();
+                const relative = remaining <= 0
+                    ? 'vencido'
+                    : (remaining < 60000 ? 'menos de 1 min restante' : '≈ ' + Math.ceil(remaining / 60000) + ' min restantes');
+                return label + ': hasta ' + formatExpiryTimestamp(timestamp) + ' (' + relative + ')';
+            };
             return [
-                permission ? 'Permiso temporal: hasta ' + permission : 'Permiso temporal: no disponible',
-                provider ? 'Enlace del proveedor: hasta ' + provider : 'Enlace del proveedor: caducidad no informada'
+                describe('Permiso temporal', format?.permissionExpiresAt),
+                describe('Enlace del proveedor', format?.providerUrlExpiresAt)
             ].join(' · ');
         }
 
