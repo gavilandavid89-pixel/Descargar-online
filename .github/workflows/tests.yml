@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - diagnostics/provider-e2e
+      - audit/non-youtube-download-capabilities
   pull_request:
     branches:
       - main
+      - audit/remaining-platforms-null-metadata
 
 permissions:
   contents: read
