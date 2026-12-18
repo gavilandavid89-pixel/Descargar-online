@@ -24,6 +24,7 @@ const cases = [
     ['SERVER_ERROR', 'Internal server error HTTP Error 500'],
     ['EXTRACTOR_TIMEOUT', 'The extractor timed out'],
     ['PRIVATE_CONTENT', 'This video is private'],
+    ['NON_PUBLIC_CONTENT', 'La plataforma indica que este contenido no es público o requiere acceso.'],
     ['ACCOUNT_SUSPENDED', 'User has been suspended'],
     ['ACCOUNT_DELETED', 'Account has been deleted'],
     ['CONTENT_DELETED', 'This video has been removed'],
@@ -72,7 +73,7 @@ test('las rutas públicas usan un fallback legible para errores desconocidos', (
     assert.equal(String(diagnosticCode(null)), 'EXTRACTION_FAILED');
 });
 
-test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => {
+test('los 17 errores nuevos muestran exactamente los mensajes acordados', () => {
     const messages = {
         QUALITY_NOT_AVAILABLE: 'La calidad seleccionada ya no está disponible. Analiza el enlace otra vez o elige otra resolución.',
         PROVIDER_QUALITY_MISMATCH: 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.',
@@ -89,7 +90,8 @@ test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => 
         UNSUPPORTED_FORMAT: 'Formato de archivo no compatible.',
         STORAGE_ERROR: 'No se pudo guardar el archivo.',
         NETWORK_ERROR: 'Fallo de conexión con el servidor o la plataforma.',
-        SERVER_ERROR: 'Error interno del servidor de nuestra web.'
+        SERVER_ERROR: 'Error interno del servidor de nuestra web.',
+        NON_PUBLIC_CONTENT: 'La plataforma indica que este contenido no es público o requiere acceso.'
     };
     const examples = {
         QUALITY_NOT_AVAILABLE: 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.',
@@ -107,7 +109,8 @@ test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => 
         UNSUPPORTED_FORMAT: 'Unsupported format',
         STORAGE_ERROR: 'ENOSPC: no space left on device',
         NETWORK_ERROR: 'ECONNRESET: network error',
-        SERVER_ERROR: 'Internal server error HTTP Error 500'
+        SERVER_ERROR: 'Internal server error HTTP Error 500',
+        NON_PUBLIC_CONTENT: 'The content is not public or requires access'
     };
     for (const [code, message] of Object.entries(messages)) {
         assert.equal(classifyExtractionFailure('youtube', examples[code]).code, code);
