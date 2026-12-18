@@ -1,0 +1,42 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const cacheSource = fs.readFileSync(path.join(root, 'public/download-cache.js'), 'utf8');
+const htmlSource = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+const workflowSource = fs.readFileSync(path.join(root, '.github/workflows/provider-tests.yml'), 'utf8');
+
+test('la caché persistente vive en IndexedDB del navegador', () => {
+  assert.match(cacheSource, /indexedDB\.open\(DB_NAME, DB_VERSION\)/);
+  assert.match(cacheSource, /const DB_NAME = 'mediagrab-local-cache'/);
+  assert.match(cacheSource, /const MAX_ENTRIES = 120/);
+  assert.match(cacheSource, /const MAX_AGE_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
+  assert.match(htmlSource, /<script src="\/download-cache\.js"><\/script>/);
+});
+
+test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de descarga', () => {
+  assert.match(cacheSource, /const allowed = \[/);
+  assert.match(cacheSource, /result\.formatId = ''/);
+  assert.match(cacheSource, /result\.directDownload = false/);
+  assert.match(cacheSource, /result\.permissionExpiresAt = null/);
+  assert.match(cacheSource, /result\.providerUrlExpiresAt = null/);
+  assert.match(cacheSource, /audioFormats: \[\]/);
+  assert.doesNotMatch(cacheSource, /cookies|authorization|signedUrl|downloadUrl|providerUrl\s*:/i);
+});
+
+test('la interfaz muestra primero datos locales y bloquea descargas con permisos caducables ausentes', () => {
+  assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
+  assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
+  assert.match(htmlSource, /if \(data\.cacheMode\) \{ actionBtn\.disabled = true/);
+  assert.match(htmlSource, /if \(!data\.cacheMode\) actionBtn\.onclick/);
+  assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
+  assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
+});
+
+test('el E2E de YouTube usa un segundo enlace público en lugar del Short que fallaba', () => {
+  assert.match(workflowSource, /https:\/\/www\.youtube\.com\/watch\?v=aqz-KE-bpKQ/);
+  assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
+});
