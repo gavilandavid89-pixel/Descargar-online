@@ -33,6 +33,8 @@ jobs:
       matrix:
         platform:
           - x
+          - douyin
+          - reddit
           - xhamster
           - pornhub
           - xvideos
