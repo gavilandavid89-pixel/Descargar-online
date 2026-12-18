@@ -57,7 +57,7 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
-      - name: Obtain opaque audio selection token from the format analysis
+      - name: Obtain independent transcription source token from format analysis
         env:
           TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
@@ -67,11 +67,11 @@ jobs:
             http://127.0.0.1:3000/api/formats \
             -o /tmp/long-video-test/formats.json
           FORMAT_ID="$(jq -er '
-            [.audioFormats[]? | select((.formatId // "") | type == "string" and length > 0)]
-            | if length == 0 then error("No se devolvieron pistas de audio") else .[0].formatId end
+            .transcriptionSource.formatId // empty
+            | if type == "string" and length > 0 then . else error("No se emitió un token de extracción independiente para transcripción") end
           ' /tmp/long-video-test/formats.json)"
           test -n "$FORMAT_ID"
-          echo "A valid opaque audio selection token was received; no media file was downloaded."
+          echo "A valid opaque transcription-source token was received; no media file was downloaded."
           jq -n --arg formatId "$FORMAT_ID" '{formatId:$formatId}' \
             > /tmp/long-video-test/transcription-request.json
 
