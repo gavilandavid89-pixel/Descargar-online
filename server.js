@@ -19,7 +19,7 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
-const { buildPublicError } = require('./extraction-errors');
+const { buildPublicError, classifyExtractionFailure, shouldSkipProviderFallback } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
@@ -1766,13 +1766,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             detail: detail.slice(0, 1200)
         }));
 
-        const audienceRestricted =
-            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(detail)) ||
-            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(detail));
-        if (audienceRestricted) {
-            primaryError.code = 'AUDIENCE_RESTRICTED';
+        const classifiedPrimaryFailure = classifyExtractionFailure(platform, detail);
+        if (shouldSkipProviderFallback(classifiedPrimaryFailure)) {
+            primaryError.code = classifiedPrimaryFailure.code;
             console.warn('[provider fallback skipped]', JSON.stringify({
-                diagnosticId, platform, reason: 'audience_restriction'
+                diagnosticId, platform, reason: classifiedPrimaryFailure.code,
+                availability: classifiedPrimaryFailure.availability
             }));
             throw primaryError;
         }
