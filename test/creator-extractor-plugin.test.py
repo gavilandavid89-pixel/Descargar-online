@@ -1,19 +1,23 @@
 """Smoke tests for the bundled XVideos creator extractor and yt-dlp plugin loader."""
 from yt_dlp.globals import plugin_dirs
+
+# Exercise the same default plugin discovery used by the yt-dlp CLI. Set this
+# before importing any yt_dlp_plugins namespace modules.
+plugin_dirs.value = ["default"]
+
 from yt_dlp.extractor import gen_extractor_classes
 from yt_dlp.extractor.xvideos import XVideosIE
-from yt_dlp_plugins.extractor.creator_profiles import XVideosCreatorIE
 
-
-# gen_extractor_classes() is a library API; unlike the CLI it does not parse
-# options and therefore does not populate plugin_dirs. Mirror yt-dlp's default
-# CLI setting before exercising the real plugin discovery path.
-plugin_dirs.value = ["default"]
 loaded_extractors = gen_extractor_classes()
-assert any(
-    getattr(extractor, "IE_NAME", "") == "xvideos:creator"
-    for extractor in loaded_extractors
-), "yt-dlp did not register the XVideos creator plugin"
+creator_classes = [
+    extractor for extractor in loaded_extractors
+    if getattr(extractor, "IE_NAME", "") == "xvideos:creator"
+]
+assert len(creator_classes) == 1, (
+    "yt-dlp did not register the XVideos creator plugin; "
+    f"plugin_dirs={plugin_dirs.value!r}"
+)
+XVideosCreatorIE = creator_classes[0]
 
 creator_urls = (
     "https://www.xvideos.com/samplecreator",
