@@ -10,6 +10,7 @@ const {
     getPlatformProviderPolicy,
     canUseFallback
 } = require('../platform-provider-policy');
+const { getProviderUrlExpiresAt } = require('../download-expiration');
 
 test('cada plataforma pública tiene un extractor principal explícito', () => {
     for (const [platform, policy] of Object.entries(PLATFORM_PROVIDER_POLICIES)) {
@@ -483,7 +484,7 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
     assert.ok(start >= 0 && end > start, 'debe deduplicar antes de renderizar cada formato');
     const key = ui.slice(start, end);
     assert.match(key, /Object\.keys\(value\)/);
-    assert.match(key, /filter\(key => key !== 'formatId'\)/);
+    assert.match(key, /filter\(key => !\['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'\]\.includes\(key\)\)/);
     assert.match(key, /receivedFormats\.filter\(format =>/);
     assert.match(key, /seenFormatVariants\.has\(key\)/);
     assert.match(key, /seenFormatVariants\.add\(key\)/);
@@ -523,11 +524,11 @@ test('las opciones de audio se deduplican con una huella técnica que ignora sol
     const end = source.indexOf('function deduplicateAudioFormats(', start);
     const block = source.slice(start, end);
     assert.ok(start >= 0 && end > start);
-    assert.ok(block.includes(".filter(key =>") && block.includes("key !== 'formatId'"));
+    assert.match(block, /filter\(key => !\['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'\]\.includes\(key\)\)/);
     assert.ok(block.includes('Object.keys(value)'));
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.ok(ui.includes('function deduplicateAudioChoices(formats)'));
-    assert.ok(ui.includes("Object.keys(value).filter(key => key !== 'formatId')"));
+    assert.ok(ui.includes("Object.keys(value).filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))"));
 });
 test('los menús de audio y transcripción solo muestran atributos técnicos existentes', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
@@ -554,7 +555,7 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     const router = fs.readFileSync(path.join(__dirname, '..', 'transcription', 'router.js'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const AUDIO_SELECTION_TOKEN_TTL_MS = 30 \* 60 \* 1000/);
-    assert.match(server, /expiresAt: now \+ AUDIO_SELECTION_TOKEN_TTL_MS/);
+    assert.match(server, /getTemporaryPermissionExpiresAt\(now, AUDIO_SELECTION_TOKEN_TTL_MS\)/);
     assert.match(server, /availableAudioFormats\.find\(f => audioFormatFingerprint\(f\) === tokenEntry\.fingerprint\)/);
     assert.match(router, /router\.post\('\/jobs\/from-source'/);
     assert.match(router, /options\.resolveSource\(formatId\)/);
@@ -576,7 +577,7 @@ test('la normalización de pistas de audio conserva únicamente metadatos técni
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function normalizeAudioFormats(');
     const end = source.indexOf('\nfunction isAllowedGenDownloadStreamUrl', start);
-    const normalize = new Function(source.slice(start, end) + '; return normalizeAudioFormats;')();
+    const normalize = new Function('getProviderUrlExpiresAt', source.slice(start, end) + '; return normalizeAudioFormats;')(getProviderUrlExpiresAt);
     const formats = normalize({ formats: [
         { format_id: 'aac-a', vcodec: 'none', acodec: 'aac', abr: 128, asr: 44100, audio_channels: 2, bits_per_sample: 16, ext: 'm4a' },
         { format_id: 'opus-a', vcodec: 'none', acodec: 'opus', abr: 160, asr: 48000, audio_channels: 2, ext: 'webm' },
