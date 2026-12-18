@@ -573,6 +573,9 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
     assert.match(server, /toPublicTranscriptionSource\(url\)/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
+    assert.match(server, /gendownload extraction request started/);
+    assert.match(server, /gendownload extraction response received/);
+    assert.match(server, /gendownload extraction request failed/);
     assert.match(ui, /requestIndependentTranscriptionSource\(analyzedUrl, formatsController\.signal\)/);
     assert.match(ui, /transcriptionSource,\s*infoOnly: false/);
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
