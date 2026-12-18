@@ -257,6 +257,7 @@
                             <i id="audioMenuChevron" class="fa-solid fa-chevron-down shrink-0 text-[10px] hidden"></i>
                         </button>
                         <div id="audioFormatsMenu" class="hidden absolute z-30 left-0 right-0 top-full mt-2 rounded-xl border border-slate-600 bg-slate-900 p-2 shadow-2xl space-y-2" role="menu" aria-label="Pistas de audio disponibles"></div>
+                        <p id="audioExpiryNotice" class="mt-2 text-[10px] leading-snug text-slate-400" hidden></p>
                     </div>
                     <div id="transcriptionActionWrap" class="w-full" hidden>
                         <button id="openTranscriptionButton" type="button" class="w-full min-h-[58px] rounded-xl border border-slate-600 bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-100 transition hover:border-amber-300/60 hover:bg-slate-800 flex items-center justify-center gap-2">
@@ -809,7 +810,7 @@
             const fingerprint = value => {
                 if (Array.isArray(value)) return '[' + value.map(fingerprint).join(',') + ']';
                 if (value && typeof value === 'object') {
-                    return '{' + Object.keys(value).filter(key => key !== 'formatId').sort()
+                    return '{' + Object.keys(value).filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key)).sort()
                         .map(key => JSON.stringify(key) + ':' + fingerprint(value[key])).join(',') + '}';
                 }
                 return JSON.stringify(value);
@@ -883,6 +884,20 @@
             select.disabled = currentAudioFormats.length <= 1 || !available;
             if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
         }
+        function formatExpiryTimestamp(value) {
+            const timestamp = Number(value);
+            if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
+            return new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(timestamp));
+        }
+        function expirationNotice(format) {
+            const permission = formatExpiryTimestamp(format?.permissionExpiresAt);
+            const provider = formatExpiryTimestamp(format?.providerUrlExpiresAt);
+            return [
+                permission ? 'Permiso temporal: hasta ' + permission : 'Permiso temporal: no disponible',
+                provider ? 'Enlace del proveedor: hasta ' + provider : 'Enlace del proveedor: caducidad no informada'
+            ].join(' · ');
+        }
+
         function mostrarResultados(data, options = {}) {
             const isImage = data.mediaType === 'image';
             const preserveInteraction = options.preserveInteraction === true;
@@ -938,7 +953,7 @@
                 if (Array.isArray(value)) return '[' + value.map(fingerprint).join(',') + ']';
                 if (value && typeof value === 'object') {
                     return '{' + Object.keys(value)
-                        .filter(key => key !== 'formatId')
+                        .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
                         .sort()
                         .map(key => JSON.stringify(key) + ':' + fingerprint(value[key]))
                         .join(',') + '}';
@@ -1008,7 +1023,13 @@
                         : ejecutarDescargaDirecta(f.height, f.formatId);
                 };
 
-                btn.appendChild(label);
+                const rowContent = document.createElement('div');
+                rowContent.className = 'min-w-0 flex-1';
+                const expiry = document.createElement('span');
+                expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                expiry.textContent = expirationNotice(f);
+                rowContent.append(label, expiry);
+                btn.appendChild(rowContent);
                 btn.appendChild(actionBtn);
                 if (data.metadataVerificationPending) {
                     const loadingTrack = document.createElement('span');
@@ -1053,11 +1074,14 @@
             const audioActionWrap = document.getElementById('audioActionWrap');
             const audioMenu = document.getElementById('audioFormatsMenu');
             const audioChevron = document.getElementById('audioMenuChevron');
+            const audioExpiryNotice = document.getElementById('audioExpiryNotice');
             const availableAudioFormats = deduplicateAudioChoices(data.audioFormats);
             audioMenu.replaceChildren();
             audioMenu.classList.add('hidden');
             audioButton.setAttribute('aria-expanded', 'false');
             audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
+            audioExpiryNotice.hidden = isImage || availableAudioFormats.length !== 1;
+            audioExpiryNotice.textContent = availableAudioFormats.length === 1 ? expirationNotice(availableAudioFormats[0]) : '';
             document.getElementById('transcriptionActionWrap').hidden = isImage;
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
@@ -1079,12 +1103,18 @@
                 option.setAttribute('role', 'menuitem');
                 option.className = 'w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-3 text-left text-sm transition hover:border-amber-300/60 hover:bg-slate-800';
                 const label = document.createElement('span');
-                label.className = 'min-w-0 text-slate-200';
+                label.className = 'block text-slate-200';
                 label.textContent = audioTechnicalLabel(format, true);
+                const expiry = document.createElement('span');
+                expiry.className = 'mt-1 block text-[10px] leading-snug text-slate-400';
+                expiry.textContent = expirationNotice(format);
+                const labelWrap = document.createElement('span');
+                labelWrap.className = 'min-w-0';
+                labelWrap.append(label, expiry);
                 const action = document.createElement('span');
                 action.className = 'shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white';
                 action.textContent = 'MP3';
-                option.append(label, action);
+                option.append(labelWrap, action);
                 option.addEventListener('click', () => {
                     audioMenu.classList.add('hidden');
                     audioButton.setAttribute('aria-expanded', 'false');
