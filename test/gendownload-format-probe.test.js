@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
-test('the default GenDownload format probe is background-only and tightly budgeted', () => {
+test('GenDownload signed stream URLs are not consumed by background FFprobe before download', () => {
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
     assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
