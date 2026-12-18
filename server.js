@@ -42,6 +42,8 @@ function cacheInfoEntry(url, entry) {
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
 const publicFormatTokens = new Map();
 const publicAudioFormatTokens = new Map();
+// Transcription gets its own short-lived capability; it is not a download/audio-track token.
+const publicTranscriptionSourceTokens = new Map();
 const CREATOR_FEED_CACHE_TTL = 60 * 1000;
 const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
@@ -134,6 +136,27 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     if (!cacheEntry || cacheEntry.providerName !== 'gendownload' ||
         !Array.isArray(cacheEntry.providerFormats) || !cacheEntry.providerFormats.length ||
         !Array.isArray(cacheEntry.data?.formats) || !cacheEntry.data.formats.length) return null;
+
+    // GenDownload /api/stream is sequential and does not support byte ranges.
+    // FFprobe consumes a prefix of that signed URL; probing it before the user
+    // downloads can invalidate the very stream we later need to deliver.
+    const hasSequentialSignedStream = cacheEntry.providerFormats.some(format => {
+        try {
+            const stream = new URL(format.url);
+            return ['gendownload.com', 'dl.gendownload.com'].includes(stream.hostname.toLowerCase()) &&
+                stream.pathname === '/api/stream';
+        } catch { return false; }
+    });
+    if (hasSequentialSignedStream) {
+        for (const format of cacheEntry.data.formats) format.metadataVerificationPending = false;
+        console.info('[gendownload remote probe skipped]', JSON.stringify({
+            diagnosticId, platform: 'youtube', reason: 'signed-stream-endpoint-does-not-support-range',
+            formats: cacheEntry.providerFormats.length,
+            verification: 'final-downloaded-file'
+        }));
+        return null;
+    }
+
     const existing = genDownloadAnalysisJobs.get(diagnosticId);
     if (existing && existing.url === url) return existing;
     if (existing && existing.status === 'running') cancelGenDownloadAnalysis(diagnosticId, 'superseded');
@@ -1904,7 +1927,13 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
         const publicData = Array.isArray(data.formats)
-            ? { ...data, extractionProvider: undefined, formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)), audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)) }
+            ? {
+                ...data, extractionProvider: undefined,
+                formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
+                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+                ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
+                    ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
+            }
             : data;
         res.json({
             ...publicData, diagnosticId,
@@ -2672,6 +2701,18 @@ function toPublicAudioFormat(format, sourceUrl) {
     };
 }
 
+function toPublicTranscriptionSource(sourceUrl) {
+    const now = Date.now();
+    for (const [token, entry] of publicTranscriptionSourceTokens) {
+        if (entry.expiresAt <= now) publicTranscriptionSourceTokens.delete(token);
+    }
+    if (!sourceUrl) return null;
+    const token = crypto.randomBytes(18).toString('hex');
+    const permissionExpiresAt = getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS);
+    publicTranscriptionSourceTokens.set(token, { sourceUrl, expiresAt: permissionExpiresAt });
+    return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };
+}
+
 function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
@@ -2821,6 +2862,8 @@ app.post('/api/formats', async (req, res) => {
             formats: data.formats.filter(isAdvertisableVideoFormat)
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, tokenCacheEntry)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+            ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
+                ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
         };
         res.json({
@@ -3619,8 +3662,12 @@ async function runFfmpeg(args, options = {}) {
 }
 
 async function resolveAudioSourceForTranscription(formatToken) {
-    const tokenEntry = publicAudioFormatTokens.get(String(formatToken || ''));
+    const token = String(formatToken || '');
+    const independentSource = publicTranscriptionSourceTokens.get(token);
+    const audioSelection = publicAudioFormatTokens.get(token);
+    const tokenEntry = independentSource || audioSelection;
     if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
+    if (independentSource) publicTranscriptionSourceTokens.delete(token);
     const url = tokenEntry.sourceUrl;
     await assertPublicHttpUrl(url);
     const platform = detectPlatform(url);
@@ -3631,7 +3678,9 @@ async function resolveAudioSourceForTranscription(formatToken) {
         // Transcription must obtain media independently of GenDownload/Cobalt direct
         // URLs. Provider-generated IDs are translated to yt-dlp's best audio selector;
         // native yt-dlp IDs keep the exact audio format chosen by the user.
-        const formatSelector = getTranscriptionFormatSelector(tokenEntry.formatId);
+        const formatSelector = independentSource
+            ? 'bestaudio/best'
+            : getTranscriptionFormatSelector(tokenEntry.formatId);
         const outputTemplate = path.join(tempDir, 'source.%(ext)s');
         const base = buildBaseArgs(platform);
         const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
@@ -4247,8 +4296,13 @@ app.post('/api/download-best', async (req, res) => {
         // que el archivo recibido conserva exactamente la calidad seleccionada.
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
+        const reportedTier = /\b(\d{3,4})p\b/i.exec(String(selected.quality || selected.label || ''));
+        const reportedHeight = Number(selected.providerReportedHeight || reportedTier?.[1] || 0);
+        const reportedWidth = Number(selected.providerReportedWidth || 0);
         const qualityVerification = selected.qualityUnverified === true
-            ? assertDetectedVideoDimensions(finalProbe.height, finalProbe.width)
+            ? (reportedHeight > 0
+                ? assertDeliveredVideoHeight(reportedHeight, finalProbe.height, reportedWidth, finalProbe.width)
+                : assertDetectedVideoDimensions(finalProbe.height, finalProbe.width))
             : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
