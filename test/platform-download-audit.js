@@ -7,6 +7,8 @@ const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../ex
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
+  ['douyin', 'https://v.douyin.com/na_Yz2IVnwI/'],
+  ['reddit', 'https://www.reddit.com/r/commandline/comments/1gzg8wu/docfd_900rc1_tui_multiline_fuzzy_document_finder/'],
   ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
