@@ -19,7 +19,7 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
-const { buildPublicError, classifyExtractionFailure, shouldSkipProviderFallback } = require('./extraction-errors');
+const { buildPublicError, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('./extraction-errors');
 const { readProviderErrorSummary } = require('./gendownload-error-response');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
@@ -1798,6 +1798,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
         if (fallback) return fallback;
         throw primaryError;
+    }
+
+    const providerAvailability = String(output?.availability || '').trim().toLowerCase();
+    if (isExplicitlyRestrictedAvailability(providerAvailability)) {
+        const error = new Error('La plataforma indica que este contenido no es público o requiere acceso.');
+        error.code = 'NON_PUBLIC_CONTENT';
+        throw error;
     }
 
     if (isAdultVideoPlatform(platform)) {
