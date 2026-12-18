@@ -5,9 +5,9 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const CASES = [
-  ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
+  ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
   ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
-  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015?viewkey=648719015'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
   ['redtube', 'https://www.redtube.com/38864951'], 
@@ -100,6 +100,19 @@ async function verifyVideo(file) {
 function isRateOrAccessBlock(value) {
   return /\b(HTTP Error 403|HTTP Error 429|status code 403|status code 429|Too Many Requests|Forbidden)\b/i.test(String(value || ''));
 }
+function classifyEvidence(ytDlp, genDownload) {
+  if (ytDlp?.status === 'downloaded' || genDownload?.downloadStatus === 'downloaded') return 'verified_download';
+  if (ytDlp?.status === 'blocked' || genDownload?.extractionStatus === 'blocked' || genDownload?.downloadStatus === 'blocked') return 'explicit_access_block';
+  const attempts = [ytDlp, genDownload].filter(Boolean);
+  if (attempts.some(item => item.timedOut || item.status === 'timeout' ||
+      /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(item.error || '')))) return 'transient_timeout_or_network';
+  if (Number(genDownload?.httpStatus) >= 500) return 'transient_provider_server_error';
+  if (Number(genDownload?.httpStatus) === 422) return 'provider_rejected_single_sample';
+  if (genDownload?.downloadStatus === 'no_video_format') return 'no_video_format_returned';
+  if (ytDlp?.status === 'invalid_file' || genDownload?.downloadStatus === 'invalid_file') return 'invalid_media_output';
+  return 'no_verified_download';
+}
+
 async function tryYtDlp(url, dir) {
   const output = path.join(dir, '%(id)s.%(ext)s');
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
@@ -206,11 +219,11 @@ async function tryGenDownload(url, dir) {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp bestvideo*+bestaudio/best first; GenDownload only after a non-blocking yt-dlp failure. For GenDownload choose the highest explicit numeric p-label, otherwise test the provider first/single unlabeled video option. Stop on 403/429 and never retry the same platform.',
+    providerPolicy: 'yt-dlp first; GenDownload is attempted only after non-restriction failures. Never invoke another provider after an explicit 403/429, login, audience, age, private-content or anti-bot restriction. This audit records one sample per site and cannot authorize platform removal by itself.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: ACTIVE_CASES.length,
     caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
-    records: 'Retains yt-dlp sidecar metadata and stderr, complete sanitized GenDownload payload, FFmpeg stderr, FFprobe result, timeout and status. Credentials and signed URL query strings are redacted; media files are deleted after report creation.',
+    records: 'Retains yt-dlp sidecar metadata and stderr, complete sanitized GenDownload payload, FFmpeg stderr, FFprobe result, timeout, status and evidence classification. Credentials and signed URL query strings are redacted; media files are deleted after report creation. A single sample is never marked removable.',
     results: []
   };
   for (const [platform, url] of ACTIVE_CASES) {
@@ -222,16 +235,18 @@ async function tryGenDownload(url, dir) {
       const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
+      } else if (ytDlp.status === 'blocked') {
+        item.genDownload = {notAttempted: true, reason: 'primary_access_restriction'};
+        item.result = 'primary_blocked_no_fallback';
       } else {
-        // One GenDownload fallback is still tested after a yt-dlp access block:
-        // it is a separate provider, not a retry against the blocked origin.
         item.genDownload = await tryGenDownload(url, dir);
         item.result = item.genDownload.downloadStatus === 'downloaded'
           ? 'downloaded_by_gendownload'
-          : (item.genDownload.extractionStatus === 'blocked'
-            ? 'stopped_after_gendownload_block'
-            : (ytDlp.status === 'blocked' ? 'primary_blocked_no_verified_download' : 'no_verified_download'));
+          : (item.genDownload.extractionStatus === 'blocked' ? 'stopped_after_gendownload_block' : 'no_verified_download');
       }
+      item.evidenceClass = classifyEvidence(ytDlp, item.genDownload);
+      item.removalCandidate = false;
+      item.removalDecision = 'insufficient_evidence_single_sample';
       report.results.push(item);
       console.log(platform + ': ' + item.result);
     } catch (error) {
