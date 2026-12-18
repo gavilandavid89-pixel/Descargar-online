@@ -1528,8 +1528,8 @@
             let inboxData = null;
             if (isPendingShare && 'caches' in window) {
                 try {
-                    const inbox = await caches.open('mediagrab-share-inbox-v1');
-                    const key = new Request(new URL('/__share-inbox__', window.location.origin));
+                    const inbox = await window.caches.open('mediagrab-share-inbox-v1');
+                    const key = new window.Request(new URL('/__share-inbox__', window.location.origin));
                     const response = await inbox.match(key);
                     if (response) {
                         const stored = await response.json();
