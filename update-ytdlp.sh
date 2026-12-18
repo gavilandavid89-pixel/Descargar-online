@@ -34,6 +34,7 @@ if curl -fL --retry 3 --connect-timeout 10 "$LATEST_URL" -o "$TMP_PATH"; then
     rm -rf "$TMP_VENV" "$BACKUP_VENV"
     if python3 -m venv "$TMP_VENV" \
       && "$TMP_VENV/bin/pip" install --no-cache-dir "yt-dlp[default,curl-cffi]==$NEW_VERSION" \
+      && "$TMP_VENV/bin/pip" install --no-cache-dir "bgutil-ytdlp-pot-provider==2.0.0" \
       && [ "$("$TMP_VENV/bin/python" -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$NEW_VERSION" ] \
       && "$TMP_VENV/bin/python" -c 'import curl_cffi' \
       && "$TMP_VENV/bin/python" /app/yt_dlp_instrumented.py --version >/dev/null; then
@@ -73,4 +74,16 @@ else
     echo "[yt-dlp] No hay ejecutable disponible y la actualización falló." >&2
     exit 1
   fi
+fi
+
+# Keep the custom extractor in its own documented system-plugin package.
+# This avoids merging it into bgutil's installed namespace package.
+PYTHON_VENV="${PYTHON_VENV:-/opt/yt-dlp-venv}"
+PLUGIN_ROOT="/etc/yt-dlp-plugins/xvideos"
+PLUGIN_SOURCE="/app/yt_dlp_plugins/extractor/creator_profiles.py"
+if [ -f "$PLUGIN_SOURCE" ]; then
+  mkdir -p "$PLUGIN_ROOT/yt_dlp_plugins/extractor"
+  cp "$PLUGIN_SOURCE" "$PLUGIN_ROOT/yt_dlp_plugins/extractor/creator_profiles.py"
+  "$PYTHON_VENV/bin/python" -c 'from yt_dlp.globals import plugin_dirs; plugin_dirs.value = ["default"]; from yt_dlp.extractor import gen_extractor_classes; from yt_dlp.plugins import load_all_plugins; load_all_plugins(); assert any(getattr(cls, "IE_NAME", "") == "xvideos:creator" for cls in gen_extractor_classes()), "XVideos creator plugin was not loaded"'
+  echo "[yt-dlp] XVideos creator plugin ready."
 fi

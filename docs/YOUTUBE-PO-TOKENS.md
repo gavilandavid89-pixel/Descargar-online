@@ -33,11 +33,14 @@ failure.
 - The provider is stopped with the app process.
 - Test from the actual Render service network before treating cookie-free YouTube
   extraction as supported.
-- GenDownload is the primary YouTube extractor. yt-dlp is attempted sequentially
-  only if GenDownload cannot return downloadable formats; the two providers share
-  a 120-second extraction budget and are never raced in parallel.
-- If GenDownload cannot resolve the video, yt-dlp remains the independent
-  fallback. Do not silently reintroduce account cookies or increase retries.
-- When GenDownload is used, remote format probing is background-only, capped at
-  15 seconds with two workers. Final dimensions and audio/video integrity are
-  verified against the downloaded file before delivery.
+- The yt-dlp PO Token runtime described here is used only by independent
+  workflows that explicitly invoke yt-dlp, such as creator-profile/feed lookup
+  and the separate transcription audio-source path. It does not participate in
+  normal YouTube video format extraction or delivery.
+- Normal YouTube video extraction and delivery use GenDownload exclusively.
+  There is no yt-dlp fallback if GenDownload fails; this is the provider matrix
+  documented in `PROVIDERS.md`. Do not silently reintroduce account cookies,
+  cross-wire the independent workflows, or increase retries.
+- When GenDownload is used for normal video analysis, remote format probing is
+  background-only, capped by its own inspection budget. Final dimensions and
+  audio/video integrity are verified against the downloaded file before delivery.

@@ -2,28 +2,75 @@
 
 ## Proveedores de video
 
-MediaGrab usa un flujo escalonado para que un único extractor no sea un punto único de fallo:
+### Política de selección por plataforma
 
-1. **GenDownload**: proveedor externo ya integrado que puede devolver metadatos y formatos descargables. Puede cambiar, limitar solicitudes o dejar de funcionar; no se considera una garantía.
-2. **yt-dlp**: extractor autoalojado del proyecto. Es el respaldo general para los sitios que soporta y permite mantener el procesamiento bajo nuestro control.
-3. **YouTube Data API**: fuente oficial de metadatos cuando se configura `YOUTUBE_API_KEY`. No entrega por sí misma los archivos de video ni las calidades descargables.
-4. **Cobalt (opcional)**: respaldo final para obtener un enlace directo cuando fallan los anteriores. Se activa configurando `COBALT_API_URL` con la URL de una instancia propia o autorizada compatible con la API actual de Cobalt. No se llama a una instancia pública por defecto.
+La extracción de metadatos y formatos utiliza **un único proveedor por intento exitoso**. Los proveedores no se ejecutan en paralelo ni se consultan ambos para enriquecer, comparar o fusionar sus respuestas.
 
-### Configuración opcional de Cobalt
+| Plataforma | Proveedor principal | Respaldo | Política |
+|---|---|---|---|
+| YouTube | GenDownload | Ninguno | GenDownload es la única vía de extracción admitida en esta aplicación. yt-dlp no se consulta para YouTube porque, en las condiciones actuales del proyecto, no consigue extraer sus datos. |
+| Facebook | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| TikTok | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| Instagram | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| Resto de plataformas compatibles | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
 
-Añade a las variables de entorno de Render:
+El grupo **Resto de plataformas compatibles** incluye X/Twitter, Douyin, Reddit, XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp.
 
-- `COBALT_API_URL`: URL HTTPS de la API de tu instancia Cobalt, por ejemplo la raíz o ruta de API que indique la documentación de esa instancia.
+Esta matriz regula exclusivamente la extracción de información y formatos para la descarga normal de medios. No gobierna el buscador de perfiles, la descarga/selección de audio ni la transcripción. Esos tres flujos mantienen sus propios puntos de entrada, lógica y proveedores; no heredan automáticamente la prioridad ni los fallbacks de esta matriz.
 
-Cobalt entrega un archivo directo y no siempre proporciona una lista de calidades. En ese caso MediaGrab muestra **Archivo original · Cobalt** sin afirmar que conoce la resolución real.
+### Separación obligatoria de los cuatro flujos
 
-**Licencias y uso:** Cobalt es software libre bajo AGPL-3.0; revisa sus condiciones si modificas o alojas una instancia. La instancia pública de Cobalt no es un servicio gratuito universal para sitios monetizados: no dependas de ella en producción comercial. GenDownload es un servicio externo, no una API libre garantizada. yt-dlp es software libre, pero cada plataforma mantiene sus propios límites y reglas.
+La aplicación tiene cuatro secciones funcionales independientes. Compartir utilidades técnicas (por ejemplo, yt-dlp o FFmpeg) no las convierte en un único flujo ni autoriza a reutilizar entre ellas la política de proveedores.
 
-Fuentes:
-- Cobalt: https://github.com/imputnet/cobalt
-- API y despliegue de Cobalt: https://github.com/imputnet/cobalt/tree/main/api
-- yt-dlp: https://github.com/yt-dlp/yt-dlp
-- Ejemplo de API autoalojada para yt-dlp: https://github.com/fvadicamo/yt-dlp-api
+| Sección | Responsabilidad | Límite de proveedores y datos |
+|---|---|---|
+| Descarga normal de vídeo | Analizar una URL, obtener metadatos y formatos de vídeo y descargar el formato elegido. | Es la única sección gobernada por la matriz de proveedores de vídeo de este documento. Un intento exitoso usa la respuesta de un solo proveedor; no se mezclan resultados. |
+| Descarga de audio | Presentar las pistas de audio disponibles y sus bitrates/calidades para que la persona elija y obtener el audio correspondiente. | Es independiente de la matriz de fallback de vídeo. Debe reutilizar el audio/pista que ya ofrece el recurso y proveedor del análisis principal, o extraerlo del vídeo descargado cuando ya contiene audio. No debe llamar a un proveedor de respaldo solo para crear otra ruta de audio. Si el análisis determina que no hay una pista válida, se conserva ese estado y no se busca audio en otro proveedor. |
+| Transcripción | Obtener texto a partir de subtítulos disponibles o del audio según el flujo propio de transcripción. | Mantiene su propio proveedor y configuración (Groq en el flujo configurado). No se cambia, sustituye ni invoca GenDownload para transcribir. La lógica de transcripción no debe modificar la selección de proveedores de descarga normal ni de audio. |
+| Perfil de creadores | Resolver el perfil público, sus datos y la lista/paginación de publicaciones. | Mantiene sus extractores, fuentes y proveedores específicos por plataforma. No utiliza la matriz de fallback de descarga normal. Los cambios en esa matriz no deben alterar el descubrimiento del creador, la lectura del feed ni sus extractores especializados. |
+
+#### Reglas de aislamiento
+
+1. Un cambio en la matriz de descarga normal solo puede afectar la ruta de análisis/formatos de esa sección; no debe cambiar el proveedor, orden de fuentes, timeout, caché, paginación ni normalización propios del perfil de creadores.
+2. El flujo de audio no debe provocar una segunda consulta a GenDownload ni a otro proveedor para completar una pista ausente. Se reutiliza el recurso ya resuelto; si no contiene audio válido, se informa/respeta la ausencia.
+3. La transcripción conserva sus proveedores, credenciales, consentimiento y pasos actuales. No se debe redirigir audio de transcripción a GenDownload ni modificar la integración de Groq como parte de cambios de descarga.
+4. El perfil de creadores puede utilizar yt-dlp u otros extractores propios cuando corresponda, incluso para plataformas cuyo flujo de descarga normal tenga otra política. Ese uso no constituye un fallback de descarga de vídeo.
+5. Las pruebas deben identificar explícitamente qué sección cubren. Una prueba de descarga normal no demuestra que perfil, audio o transcripción funcionen; y una modificación en una sección debe incluir comprobaciones de no-regresión de las demás cuando comparta código.
+
+
+
+La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
+
+**Ficha inicial de YouTube:** cuando `YOUTUBE_API_KEY` está configurada, `POST /api/info` puede mostrar por separado metadatos oficiales básicos antes de solicitar formatos. Esa ficha no es un proveedor de formatos ni de descarga: no se fusiona con la respuesta de GenDownload y no habilita yt-dlp como respaldo.
+
+### Reglas de ejecución
+
+1. **Ejecución secuencial:** se intenta primero el proveedor principal. El respaldo no se ejecuta mientras el principal entregue un resultado utilizable.
+2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional. La excepción son las restricciones explícitas de privacidad o audiencia: no se reenvía contenido restringido a otro proveedor ni se intenta eludir el control de la plataforma.
+3. **Sin fallback para YouTube:** no se intenta yt-dlp después de un fallo de GenDownload. No existe una segunda vía de extracción configurada para YouTube.
+4. **Resultados separados:** se conserva el resultado del proveedor que resolvió el intento. No se combinan metadatos de GenDownload y yt-dlp, no se hace una segunda extracción para completar campos y el respaldo no sobrescribe parcialmente la respuesta del principal.
+5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
+6. **Sin llamadas redundantes:** un resultado exitoso del principal termina la selección de proveedor; no se llama al respaldo para comparar calidades ni para buscar datos adicionales.
+
+### YouTube: enlaces firmados y verificación de calidad
+
+GenDownload entrega YouTube mediante enlaces firmados del endpoint secuencial `/api/stream`, que no admite rangos de bytes. No se debe ejecutar FFprobe remoto sobre esos enlaces antes de la descarga: la inspección consume un prefijo del stream y puede invalidar el enlace que después necesita la descarga. La calidad se verifica sobre el archivo recibido, antes de entregarlo; si el proveedor declaró una etiqueta como 720p, las dimensiones reales deben coincidir con ese nivel. Mientras no se descargue el archivo, la calidad se presenta como no verificada.
+
+La transcripción tiene un permiso opaco independiente del token de descarga/audio. Cuando GenDownload no ofrece una pista de audio separada, yt-dlp puede extraer `bestaudio/best` directamente desde la URL original para transcripción. Esto no cambia el proveedor exclusivo de descarga de YouTube ni crea una opción de descarga de audio; Groq continúa siendo el proveedor de transcripción configurado.
+
+### Papel de FFprobe
+
+FFprobe no es un proveedor de extracción de metadatos ni participa en la selección/fallback de proveedores. Se reserva para verificaciones técnicas que lo necesiten, por ejemplo confirmar que un archivo descargado contiene las pistas esperadas, comprobar códecs, dimensiones o duración, o validar la integridad del resultado.
+
+Estas verificaciones pueden requerir abrir o inspeccionar el medio y añadir latencia. Por eso no se ejecuta FFprobe como una consulta preventiva para completar los metadatos de cada plataforma ni se usa para justificar una segunda extracción con otro proveedor.
+
+### Calidad y dimensiones
+
+La normalización de calidad respeta los datos que entrega el proveedor seleccionado. Cuando existen ancho y alto, la dimensión comparable se calcula con el lado menor. Si solo existe una dimensión, se conserva y se identifica como ancho o alto; no se inventa la dimensión ausente ni se convierten etiquetas genéricas del proveedor en resoluciones supuestas. Los valores originales, incluidos null, ausentes, vacíos y cero, deben permanecer distinguibles en la auditoría.
+
+### Consideraciones de disponibilidad
+
+GenDownload es un servicio externo y puede cambiar, limitar solicitudes o dejar de funcionar; no se considera una garantía. yt-dlp es software libre, pero la disponibilidad depende del extractor y de los controles de cada plataforma. Los errores de acceso, restricciones o verificaciones se registran como fallos; no se deben eludir controles de acceso.
 
 ## Enlaces directos a imágenes
 
@@ -54,9 +101,22 @@ La vista de creador usa un flujo de fuentes escalonado, independiente del provee
 - **Datos incompletos:** los campos que la fuente no entrega permanecen vacíos. No se inventan seguidores, fechas, visualizaciones ni otros valores.
 - **Paginación:** se procesa una página limitada de publicaciones por solicitud y se cachea brevemente para evitar consultas repetidas.
 
-### Presupuesto de yt-dlp para YouTube
+#### Extractores ligeros de perfiles (sin APIs externas)
 
-Todas las llamadas de yt-dlp usadas para analizar un vídeo de YouTube y consultar su feed de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Esto solo limita yt-dlp en YouTube: no cambia los tiempos de otras plataformas, GenDownload, Cobalt ni YouTube Data API. Si se agota, el sistema pasa a las fuentes de respaldo disponibles y conserva los metadatos oficiales si los obtuvo.
+- **XVideos:** se incorpora `yt_dlp_plugins/extractor/creator_profiles.py`, un plugin local para perfiles públicos, canales y modelos. Enumera publicaciones con la lista pública del sitio y entrega cada URL al extractor individual upstream de yt-dlp. No añade paquetes, navegador, servicio externo ni proceso residente. El Dockerfile lo instala junto al binario standalone y comprueba que yt-dlp lo detecte al construir la imagen.
+- **XHamster:** se conserva el extractor upstream de yt-dlp para las rutas públicas `/users/` y `/creators/`. No se copia el plugin de terceros encontrado para `/pornstars/` porque ese repositorio no declara una licencia de reutilización verificable; esa variante queda pendiente de una implementación propia con pruebas.
+- **Douyin:** no se integra todavía el repositorio `jiji262/douyin-downloader`. Su CLI actual documenta bloqueos de verificación para descargas individuales y el fallback de perfiles depende de Playwright/Chromium, lo que añade memoria y complejidad en Render sin garantizar resultados. Se mantiene fuera hasta encontrar un extractor ligero que funcione sin navegador.
+- **Reddit y X:** se mantiene yt-dlp como primera vía donde sus extractores de perfil funcionen. No se añade `reddit-dl` porque exige Node.js 22.14+ y el contenedor actual usa Node 20; tampoco se añade gallery-dl como dependencia de producción en esta etapa. Las alternativas se pueden probar aisladas antes de asumir su coste y obligaciones de licencia.
+- **RedGifs:** no se incorpora el servicio de API no documentada. No queremos añadir un servicio residente que dependa de endpoints internos cambiantes.
+- No se añaden proveedores de pago, claves nuevas, APIs comerciales, Playwright, Chromium ni nuevos servicios externos para estas mejoras.
+
+La integración de XVideos solo amplía la lectura de perfiles: el extractor upstream de yt-dlp sigue resolviendo los vídeos, formatos y descargas. Los perfiles vacíos, privados, bloqueados o sin publicaciones públicas deben devolver el error real; no se inventan datos ni se eluden controles de acceso.
+
+## Presupuesto de yt-dlp para perfiles de YouTube
+
+El presupuesto de yt-dlp de esta sección aplica únicamente a la consulta del feed público de creador cuando se usa el buscador de perfiles, no al análisis ni a la descarga de vídeos de YouTube. En el flujo de vídeo, la matriz de proveedores establece GenDownload como única vía; yt-dlp no se consulta como respaldo.
+
+Las llamadas de yt-dlp usadas para consultar el feed público de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Si se agota, el buscador de perfiles puede recurrir a las fuentes de perfil que tenga disponibles y conserva los metadatos oficiales si los obtuvo. Esta excepción de perfiles no modifica la política de proveedores de vídeo.
 
 ## Subtítulos nativos de TikTok
 
@@ -74,27 +134,29 @@ Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el REA
 
 El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
 
-### Proveedor integrado
+### Proveedores integrados
 
-- **Speechmatics Batch API** — recibe el audio WAV preparado por FFmpeg, crea un trabajo, consulta su estado y recupera el resultado TXT cuando el proveedor lo marca como completado.
-- La aplicación usa por defecto la región `eu1`, el idioma `es` y el modelo `standard`. Se pueden ajustar mediante variables de entorno sin modificar el código.
-- Si la clave falta, el trabajo externo falla, el proveedor rechaza el audio o vence el tiempo máximo, el flujo continúa con Whisper local. No se entrega una transcripción externa vacía ni un trabajo incompleto.
-- La consulta de estado respeta un intervalo de 1,5 segundos para no saturar la API. El tiempo máximo de espera es de 12 horas por trabajo, configurable a un valor menor.
-- No se configura facturación, recarga automática ni sobreconsumo. El nivel de cuenta y la cuota gratuita deben verificarse en el portal; la aplicación no intenta elevar el plan ni eludir los límites.
+- **Groq Whisper API** — primer proveedor externo cuando existe `GROQ_API_KEY`. Recibe el WAV preparado por FFmpeg y devuelve la transcripción en una solicitud.
+- **Speechmatics Batch API** — proveedor externo secundario opcional. Solo se intenta si `SPEECHMATICS_API_KEY` está configurada y Groq no está disponible o falla.
+- El orden efectivo es Groq y después Speechmatics, según las claves presentes en el entorno. Si ningún proveedor externo está configurado o ambos fallan, continúa Whisper local.
+- La clave se lee únicamente desde variables privadas del servidor; nunca se expone al navegador ni se guarda en el repositorio.
 
 ### Variables privadas del servidor
 
-- `SPEECHMATICS_API_KEY` (obligatoria)
+- `GROQ_API_KEY` (opcional; habilita el primer proveedor externo)
+- `GROQ_TRANSCRIPTION_MODEL` (opcional; por defecto `whisper-large-v3-turbo`)
+- `GROQ_TRANSCRIPTION_LANGUAGE` (opcional; por defecto `es`)
+- `SPEECHMATICS_API_KEY` (opcional; habilita el proveedor externo secundario)
 - `SPEECHMATICS_REGION` (opcional: `eu1`, `us1` o `au1`; por defecto `eu1`)
 - `SPEECHMATICS_LANGUAGE` (opcional; por defecto `es`)
-- `SPEECHMATICS_MODEL` (opcional: modelo habilitado en la cuenta; por defecto `standard`)
+- `SPEECHMATICS_MODEL` (opcional; por defecto `standard`)
 - `SPEECHMATICS_JOB_TIMEOUT_MS` (opcional; máximo 12 horas)
 
-El adaptador usa el endpoint Batch v2 y autenticación Bearer. Nunca registres ni publiques la clave. Si una clave se expone, revócala y crea otra. Las cuentas y la aceptación de sus condiciones deben gestionarse por una persona con autoridad legal para hacerlo.
+El adaptador de Speechmatics usa el endpoint Batch v2 y autenticación Bearer. Nunca registres ni publiques claves. Si una clave se expone, revócala y crea otra. Las cuentas y la aceptación de sus condiciones deben gestionarse por una persona con autoridad legal para hacerlo.
 
 ### Proveedores retirados
 
-Se retiraron IBM Watson, Azure, Gemini, Cloudflare Workers AI, Cartesia, YouTubeTranscript.dev, Groq y ElevenLabs según la selección y los requisitos de elegibilidad y coste. No se deben crear cuentas ni aceptar términos que no correspondan a la persona responsable de la cuenta.
+Se retiraron IBM Watson, Azure, Gemini, Cloudflare Workers AI, Cartesia, YouTubeTranscript.dev y ElevenLabs según la selección y los requisitos de elegibilidad y coste. Groq no está retirado: permanece como primer proveedor externo cuando su clave está configurada.
 
 ### Subtítulos de YouTube: situación actual
 

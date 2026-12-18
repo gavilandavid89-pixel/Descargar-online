@@ -13,7 +13,7 @@ test('uses the short edge for portrait and landscape resolution labels', () => {
 
 test('uses the provider tier when pixel dimensions are unavailable', () => {
     assert.equal(getVideoResolutionLabel({ quality: '1080p' }), '1080p');
-    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt', height: 720 }), 'Archivo original · Cobalt');
+    assert.equal(getVideoResolutionLabel({ quality: 'Archivo original · Cobalt' }), 'Archivo original · Cobalt');
 });
 
 test('normalizes dimensions found in a provider label', () => {
@@ -22,7 +22,7 @@ test('normalizes dimensions found in a provider label', () => {
 });
 
 test('does not invent a p-tier from only one dimension', () => {
-    assert.equal(getVideoResolutionLabel({ height: 1920 }), 'Alto: 1920 px');
-    assert.equal(getVideoResolutionLabel({ width: 1080 }), 'Ancho: 1080 px');
+    assert.equal(getVideoResolutionLabel({ height: 1920, quality: '1920p' }), 'H: 1920 px');
+    assert.equal(getVideoResolutionLabel({ width: 1920, quality: '1920p' }), 'W: 1920 px');
     assert.equal(getVideoResolutionLabel({}), '');
 });

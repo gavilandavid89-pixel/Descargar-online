@@ -1,0 +1,80 @@
+name: Isolated failing-platform end-to-end audits
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'test/platform-download-audit.js'
+      - '.github/workflows/platform-download-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  platform-e2e:
+    concurrency:
+      group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
+      cancel-in-progress: false
+    name: E2E — ${{ matrix.platform }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        platform:
+          - xhamster
+          - xvideos
+          - redtube
+          - youporn
+          - tube8
+          - spankbang
+          - xnxx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install media tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Install local XVideos creator extractor
+        if: matrix.platform == 'xvideos'
+        run: |
+          mkdir -p /tmp/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor
+          cp yt_dlp_plugins/extractor/creator_profiles.py /tmp/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor/creator_profiles.py
+      - name: Verify public XVideos creator profile listing without downloading media
+        if: matrix.platform == 'xvideos'
+        run: |
+          yt-dlp --verbose --plugin-dirs /tmp/yt-dlp-plugins \
+            --flat-playlist --skip-download --playlist-end 3 --dump-single-json \
+            https://www.xvideos.com/channels/jadekink \
+            > /tmp/xvideos-creator-profile.json
+          jq -e '._type == "playlist" and (.entries | length) > 0 and (.entries[0].id | length) > 0 and (.entries[0].url | startswith("https://www.xvideos.com/video"))' /tmp/xvideos-creator-profile.json
+          jq -r '"XVideos creator listing: " + (.title // "untitled") + "; entries=" + (.entries | length | tostring)'
+      - name: Verify audit syntax
+        run: node --check test/platform-download-audit.js
+      - name: Run isolated end-to-end test
+        env:
+          PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
+          PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/platform-download-audit-${{ matrix.platform }}.json
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
+          YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
+          PLATFORM_TEST_CLIP_SECONDS: 5
+        run: node test/platform-download-audit.js
+      - name: Preserve complete redacted platform record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-e2e-${{ matrix.platform }}
+          path: /tmp/platform-download-audit-${{ matrix.platform }}.json
+          if-no-files-found: warn
+          retention-days: 30

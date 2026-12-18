@@ -36,7 +36,7 @@ RUN curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 -
 
 FROM node:20-slim
 ARG TARGETARCH
-ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
+ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 YTDLP_BINARY=/app/yt_dlp_instrumented.py WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip git && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
 COPY --from=whisper-builder /opt/whisper-avx2-install/ /usr/local/whisper-avx2/
@@ -84,6 +84,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
+# Keep the XVideos creator extractor isolated from the bgutil package.
+# yt-dlp discovers this standard system plugin location without extra dependencies.
+RUN mkdir -p /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor \
+ && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor/creator_profiles.py \
+ && cp /usr/local/bin/yt-dlp.conf /etc/yt-dlp.conf \
+ && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
  && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
  && test "$(/opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version)" = "$(/usr/local/bin/yt-dlp --version)"
