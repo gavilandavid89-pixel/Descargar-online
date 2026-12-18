@@ -61,14 +61,14 @@ jobs:
         env:
           TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
-          curl --fail --silent --show-error --max-time 240 \
+          curl --fail --silent --show-error --max-time 30 \
             -H 'content-type: application/json' \
             -d "$(jq -n --arg url "$TEST_URL" '{url:$url}')" \
-            http://127.0.0.1:3000/api/formats \
-            -o /tmp/long-video-test/formats.json
+            http://127.0.0.1:3000/api/transcription/source-token \
+            -o /tmp/long-video-test/transcription-source.json
           FORMAT_ID="$(jq -er '
-            .transcriptionSource.formatId // empty
-            | if type == "string" and length > 0 then . else error("No se emitió un token de extracción independiente para transcripción") end
+            .formatId // empty
+            | if type == "string" and length == 36 then . else error("No se emitió un token opaco independiente para transcripción") end
           ' /tmp/long-video-test/formats.json)"
           test -n "$FORMAT_ID"
           echo "A valid opaque transcription-source token was received; no media file was downloaded."
