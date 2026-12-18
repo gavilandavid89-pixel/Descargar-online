@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { summarizeProviderEvidence } = require('./provider-attribution');
+const { getReportedQualityHeight } = require('../media-quality');
 const PLATFORM_TESTS = [
  ['youtube',process.env.TEST_YOUTUBE_URL,['youtube.com','youtu.be']],
  ['tiktok',process.env.TEST_TIKTOK_URL,['tiktok.com']],
@@ -33,7 +34,7 @@ function eventsFor(lines,id,platform){
  return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
-function fmt(f){return {formatId:String(f.formatId||''),provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
+function fmt(f){return {formatId:String(f.formatId||''),provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,providerReportedWidth:Number(f.providerReportedWidth||0),providerReportedHeight:Number(f.providerReportedHeight||0),metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
  const ev=eventsFor(logs(),diagnosticId,platform);
@@ -274,15 +275,17 @@ async function testPlatform(platform,rawUrl,hosts){
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const selectedHeight=Number(selected.height);
+  const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
+  const expectedQualityHeight=selectedHeight||reportedTierHeight;
   const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
   const widthKnown=Number(selected.width)>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
-  const heightMatches=selectedHeight===0?qualityHeight>0:(widthKnown?actualHeight===selectedHeight:qualityHeight===selectedHeight);
+  const heightMatches=expectedQualityHeight===0?qualityHeight>0:(widthKnown?actualHeight===expectedQualityHeight:qualityHeight===expectedQualityHeight);
   const headerMatches=actualHeightHeader===actualHeight;
   const widthMatches=!widthKnown||actualWidth===Number(selected.width);
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
-   providerReportedWidth:Number(selected.width||0),providerReportedHeight:selectedHeight,
+   providerReportedWidth:Number(selected.providerReportedWidth||selected.width||0),providerReportedHeight:expectedQualityHeight,
    actualWidth,actualHeight,actualHeightHeader,
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
