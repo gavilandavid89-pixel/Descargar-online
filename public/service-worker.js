@@ -36,7 +36,7 @@ self.addEventListener('fetch', event => {
   if (request.mode !== 'navigate' && request.destination !== 'script' &&
       request.destination !== 'style' && !url.pathname.startsWith('/')) return;
 
-  const cacheKey = request.mode === 'navigate' ? '/' : request;
+  const cacheKey = request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html') ? '/' : request;
   const refresh = caches.open(CACHE_NAME).then(cache =>
     fetch(request).then(response => {
       if (response && response.ok) cache.put(cacheKey, response.clone());
