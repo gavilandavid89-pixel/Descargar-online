@@ -2,7 +2,7 @@
 
 importScripts('/share-target.js');
 
-const CACHE_NAME = 'mediagrab-shell-v2';
+const CACHE_NAME = 'mediagrab-shell-v3';
 const SHARE_INBOX_CACHE = 'mediagrab-share-inbox-v1';
 const SHARE_INBOX_PATH = '/__share-inbox__';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/share-target.js', '/video-resolution.js', '/download-cache.js', '/creator-feed.js', '/text-tone.css'];
