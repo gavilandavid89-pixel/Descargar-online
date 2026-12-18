@@ -17,7 +17,7 @@ const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./ge
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
-const { isSameGenDownloadAudioTrack, shouldRefreshGenDownloadAudioUrl } = require('./gendownload-audio-policy');
+const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
@@ -3988,63 +3988,54 @@ app.post('/api/download-audio', async (req, res) => {
             });
             let result;
             try {
-                result = await downloadSelectedTrack();
-            } catch (primaryError) {
-                const status = Number(primaryError?.status || 0);
-                if (platform !== 'youtube' || !shouldRefreshGenDownloadAudioUrl(primaryError) ||
-                    controller.signal.aborted || clientDisconnected) throw primaryError;
-
-                console.warn('[youtube GenDownload audio signed URL refresh]', JSON.stringify({
-                    formatId: selected.formatId, status: status || null,
-                    reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
-                }));
-                try {
-                    const refreshedExternal = await getGenDownloadInfo(url, platform, controller.signal, {
-                        timeoutMs: 60000, diagnosticId: info?.diagnosticId
-                    });
-                    if (!refreshedExternal?.data || !Array.isArray(refreshedExternal.providerAudioFormats)) {
-                        throw new Error('GenDownload no devolvió pistas de audio válidas al renovar el enlace firmado.');
-                    }
-                    const refreshedCandidate = refreshedExternal.providerAudioFormats.find(item =>
-                        String(item.formatId) === String(selected.formatId)
-                    );
-                    const sameTrack = isSameGenDownloadAudioTrack(selected, refreshedCandidate) &&
-                        isAllowedGenDownloadStreamUrl(refreshedCandidate.url);
-                    console.info('[youtube GenDownload audio refreshed format match]', JSON.stringify({
-                        selectedFormatId: selected.formatId,
-                        candidateFound: Boolean(refreshedCandidate),
-                        sameTrack: Boolean(sameTrack),
-                        extMatches: Boolean(refreshedCandidate &&
-                            String(refreshedCandidate.ext || '').toLowerCase() === String(selected.ext || '').toLowerCase()),
-                        audioCodecMatches: Boolean(refreshedCandidate &&
-                            (refreshedCandidate.audioCodec || null) === (selected.audioCodec || null)),
-                        candidateUrlAllowed: Boolean(refreshedCandidate && isAllowedGenDownloadStreamUrl(refreshedCandidate.url))
-                    }));
-                    if (!sameTrack) throw new Error('GenDownload no devolvió la misma pista de audio al renovar el enlace firmado.');
-                    const refreshedEntry = {
-                        time: Date.now(), data: refreshedExternal.data,
-                        providerFormats: refreshedExternal.providerFormats || [],
-                        providerAudioFormats: refreshedExternal.providerAudioFormats,
-                        providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
-                        providerName: 'gendownload'
-                    };
-                    cacheInfoEntry(url, refreshedEntry);
-                    providerFormat = refreshedCandidate;
-                    await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
-                    result = await downloadSelectedTrack();
-                    console.info('[youtube GenDownload audio signed URL refresh success]', JSON.stringify({
-                        formatId: selected.formatId, sourceHost: result.sourceHost,
-                        bytes: result.bytes, elapsedMs: result.elapsedMs
-                    }));
-                } catch (refreshError) {
-                    console.warn('[youtube GenDownload audio signed URL refresh failed]', JSON.stringify({
+                const outcome = await downloadGenDownloadAudioWithRefresh({
+                    platform, selected, initialFormat: providerFormat,
+                    download: format => downloadGenDownloadAudio(format.url, sourcePath, controller.signal, {
+                        platform, formatId: selected.formatId
+                    }),
+                    refresh: async () => {
+                        const refreshed = await getGenDownloadInfo(url, platform, controller.signal, {
+                            timeoutMs: 60000, diagnosticId: info?.diagnosticId
+                        });
+                        if (!refreshed?.data || !Array.isArray(refreshed.providerAudioFormats)) {
+                            throw new Error('GenDownload no devolvió pistas de audio válidas al renovar el enlace firmado.');
+                        }
+                        return refreshed;
+                    },
+                    isAllowed: isAllowedGenDownloadStreamUrl,
+                    canRetry: () => !controller.signal.aborted && !clientDisconnected,
+                    onRefreshStart: primaryError => console.warn('[youtube GenDownload audio signed URL refresh]', JSON.stringify({
                         formatId: selected.formatId,
-                        code: refreshError?.code || refreshError?.name || 'refresh_failed',
-                        status: Number.isInteger(refreshError?.status) ? refreshError.status : null,
-                        message: String(refreshError?.message || refreshError).slice(0, 220)
-                    }));
-                    throw refreshError;
-                }
+                        status: Number.isInteger(primaryError?.status) ? primaryError.status : null,
+                        reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
+                    })),
+                    onRefreshed: async (refreshedExternal, refreshedCandidate) => {
+                        const refreshedEntry = {
+                            time: Date.now(), data: refreshedExternal.data,
+                            providerFormats: refreshedExternal.providerFormats || [],
+                            providerAudioFormats: refreshedExternal.providerAudioFormats,
+                            providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
+                            providerName: 'gendownload'
+                        };
+                        cacheInfoEntry(url, refreshedEntry);
+                        providerFormat = refreshedCandidate;
+                        await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
+                    }
+                });
+                result = outcome.result;
+                providerFormat = outcome.format;
+                if (outcome.refreshed) console.info('[youtube GenDownload audio signed URL refresh success]', JSON.stringify({
+                    formatId: selected.formatId, sourceHost: result.sourceHost,
+                    bytes: result.bytes, elapsedMs: result.elapsedMs
+                }));
+            } catch (refreshError) {
+                console.warn('[GenDownload audio download failed]', JSON.stringify({
+                    platform, formatId: selected.formatId,
+                    code: refreshError?.code || refreshError?.name || 'audio_download_failed',
+                    status: Number.isInteger(refreshError?.status) ? refreshError.status : null,
+                    message: String(refreshError?.message || refreshError).slice(0, 220)
+                }));
+                throw refreshError;
             }
             console.info('[audio provider download]', JSON.stringify({
                 provider: 'gendownload', platform, ext: selected.ext || null,
