@@ -21,7 +21,7 @@ La matriz describe la política general vigente. Si las pruebas demuestran que u
 ### Reglas de ejecución
 
 1. **Ejecución secuencial:** se intenta primero el proveedor principal. El respaldo no se ejecuta mientras el principal entregue un resultado utilizable.
-2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional.
+2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional. La excepción son las restricciones explícitas de privacidad o audiencia: no se reenvía contenido restringido a otro proveedor ni se intenta eludir el control de la plataforma.
 3. **Sin fallback para YouTube:** no se intenta yt-dlp después de un fallo de GenDownload. No existe una segunda vía de extracción configurada para YouTube.
 4. **Resultados separados:** se conserva el resultado del proveedor que resolvió el intento. No se combinan metadatos de GenDownload y yt-dlp, no se hace una segunda extracción para completar campos y el respaldo no sobrescribe parcialmente la respuesta del principal.
 5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
