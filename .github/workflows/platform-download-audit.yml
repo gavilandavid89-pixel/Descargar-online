@@ -1,12 +1,6 @@
 name: Isolated failing-platform end-to-end audits
 
 on:
-  push:
-    branches:
-      - audit/non-youtube-download-capabilities
-    paths:
-      - 'test/platform-download-audit.js'
-      - '.github/workflows/platform-download-audit.yml'
   pull_request:
     branches:
       - main
@@ -23,7 +17,7 @@ jobs:
   platform-e2e:
     concurrency:
       group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
-      cancel-in-progress: false
+      cancel-in-progress: true
     name: E2E — ${{ matrix.platform }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
