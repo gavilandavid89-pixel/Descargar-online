@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyExtractionFailure, shouldSkipProviderFallback, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
+const { classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
 
 const cases = [
     ['QUALITY_NOT_AVAILABLE', 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.'],
@@ -209,4 +209,24 @@ test('server imports the bounded GenDownload error body reader used by non-2xx r
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /require\('\.\/gendownload-error-response'\)/);
     assert.match(server, /readProviderErrorSummary\(response\)/);
+});
+
+test('explicit availability states block non-public content across platforms', () => {
+    for (const value of ['private', 'restricted', 'login_required', 'requires_authentication', 'age-restricted', 'region_restricted', 'subscriber_only', 'members_only', 'premium_only', 'unavailable']) {
+        assert.equal(isExplicitlyRestrictedAvailability(value), true, value);
+    }
+    for (const value of ['', 'public', 'unlisted', 'unknown']) {
+        assert.equal(isExplicitlyRestrictedAvailability(value), false, value);
+    }
+    const classified = classifyExtractionFailure('reddit', 'La plataforma indica que este contenido no es público o requiere acceso.');
+    assert.equal(classified.code, 'NON_PUBLIC_CONTENT');
+    assert.equal(shouldSkipProviderFallback(classified), true);
+});
+
+test('server rejects explicit non-public availability before returning extracted formats', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /isExplicitlyRestrictedAvailability\(providerAvailability\)/);
+    assert.match(server, /error\.code = 'NON_PUBLIC_CONTENT'/);
 });
