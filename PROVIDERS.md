@@ -128,27 +128,29 @@ Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el REA
 
 El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
 
-### Proveedor integrado
+### Proveedores integrados
 
-- **Speechmatics Batch API** — recibe el audio WAV preparado por FFmpeg, crea un trabajo, consulta su estado y recupera el resultado TXT cuando el proveedor lo marca como completado.
-- La aplicación usa por defecto la región `eu1`, el idioma `es` y el modelo `standard`. Se pueden ajustar mediante variables de entorno sin modificar el código.
-- Si la clave falta, el trabajo externo falla, el proveedor rechaza el audio o vence el tiempo máximo, el flujo continúa con Whisper local. No se entrega una transcripción externa vacía ni un trabajo incompleto.
-- La consulta de estado respeta un intervalo de 1,5 segundos para no saturar la API. El tiempo máximo de espera es de 12 horas por trabajo, configurable a un valor menor.
-- No se configura facturación, recarga automática ni sobreconsumo. El nivel de cuenta y la cuota gratuita deben verificarse en el portal; la aplicación no intenta elevar el plan ni eludir los límites.
+- **Groq Whisper API** — primer proveedor externo cuando existe `GROQ_API_KEY`. Recibe el WAV preparado por FFmpeg y devuelve la transcripción en una solicitud.
+- **Speechmatics Batch API** — proveedor externo secundario opcional. Solo se intenta si `SPEECHMATICS_API_KEY` está configurada y Groq no está disponible o falla.
+- El orden efectivo es Groq y después Speechmatics, según las claves presentes en el entorno. Si ningún proveedor externo está configurado o ambos fallan, continúa Whisper local.
+- La clave se lee únicamente desde variables privadas del servidor; nunca se expone al navegador ni se guarda en el repositorio.
 
 ### Variables privadas del servidor
 
-- `SPEECHMATICS_API_KEY` (obligatoria)
+- `GROQ_API_KEY` (opcional; habilita el primer proveedor externo)
+- `GROQ_TRANSCRIPTION_MODEL` (opcional; por defecto `whisper-large-v3-turbo`)
+- `GROQ_TRANSCRIPTION_LANGUAGE` (opcional; por defecto `es`)
+- `SPEECHMATICS_API_KEY` (opcional; habilita el proveedor externo secundario)
 - `SPEECHMATICS_REGION` (opcional: `eu1`, `us1` o `au1`; por defecto `eu1`)
 - `SPEECHMATICS_LANGUAGE` (opcional; por defecto `es`)
-- `SPEECHMATICS_MODEL` (opcional: modelo habilitado en la cuenta; por defecto `standard`)
+- `SPEECHMATICS_MODEL` (opcional; por defecto `standard`)
 - `SPEECHMATICS_JOB_TIMEOUT_MS` (opcional; máximo 12 horas)
 
-El adaptador usa el endpoint Batch v2 y autenticación Bearer. Nunca registres ni publiques la clave. Si una clave se expone, revócala y crea otra. Las cuentas y la aceptación de sus condiciones deben gestionarse por una persona con autoridad legal para hacerlo.
+El adaptador de Speechmatics usa el endpoint Batch v2 y autenticación Bearer. Nunca registres ni publiques claves. Si una clave se expone, revócala y crea otra. Las cuentas y la aceptación de sus condiciones deben gestionarse por una persona con autoridad legal para hacerlo.
 
 ### Proveedores retirados
 
-Se retiraron IBM Watson, Azure, Gemini, Cloudflare Workers AI, Cartesia, YouTubeTranscript.dev, Groq y ElevenLabs según la selección y los requisitos de elegibilidad y coste. No se deben crear cuentas ni aceptar términos que no correspondan a la persona responsable de la cuenta.
+Se retiraron IBM Watson, Azure, Gemini, Cloudflare Workers AI, Cartesia, YouTubeTranscript.dev y ElevenLabs según la selección y los requisitos de elegibilidad y coste. Groq no está retirado: permanece como primer proveedor externo cuando su clave está configurada.
 
 ### Subtítulos de YouTube: situación actual
 
