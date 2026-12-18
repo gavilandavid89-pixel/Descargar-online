@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const cacheSource = fs.readFileSync(path.join(root, 'public/download-cache.js'), 'utf8');
 const htmlSource = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
 const workflowSource = fs.readFileSync(path.join(root, '.github/workflows/provider-tests.yml'), 'utf8');
+const serviceWorkerSource = fs.readFileSync(path.join(root, 'public/service-worker.js'), 'utf8');
 
 test('la caché persistente vive en IndexedDB del navegador', () => {
   assert.match(cacheSource, /indexedDB\.open\(DB_NAME, DB_VERSION\)/);
@@ -15,6 +16,9 @@ test('la caché persistente vive en IndexedDB del navegador', () => {
   assert.match(cacheSource, /const MAX_ENTRIES = 120/);
   assert.match(cacheSource, /const MAX_AGE_MS = 30 \* 24 \* 60 \* 60 \* 1000/);
   assert.match(htmlSource, /<script src="\/download-cache\.js"><\/script>/);
+  assert.match(htmlSource, /navigator\.serviceWorker\.register\('\/service-worker\.js'\)/);
+  assert.match(serviceWorkerSource, /caches\.open\(CACHE_NAME\)/);
+  assert.match(serviceWorkerSource, /if \(url\.pathname\.startsWith\('\/api\/'\)\) return/);
 });
 
 test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de descarga', () => {
@@ -27,10 +31,11 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
   assert.doesNotMatch(cacheSource, /cookies|authorization|signedUrl|downloadUrl|providerUrl\s*:/i);
 });
 
-test('la interfaz muestra primero datos locales y bloquea descargas con permisos caducables ausentes', () => {
+test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
   assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
   assert.match(htmlSource, /if \(data\.cacheMode\) \{ actionBtn\.disabled = true/);
+  assert.match(htmlSource, /imageDownload\.disabled = Boolean\(data\.cacheMode\)/);
   assert.match(htmlSource, /if \(!data\.cacheMode\) actionBtn\.onclick/);
   assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
