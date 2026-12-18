@@ -38,6 +38,10 @@ function classifyExtractionFailure(platform, detail) {
         return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
     }
 
+    if (/content is not public|not public content|availability.*(?:private|restricted|login|required|subscriber|premium)|contenido no es p[uú]blico|no p[uú]blico o requiere acceso/.test(text)) {
+        return result('NON_PUBLIC_CONTENT', 'restricted', 'La plataforma indica que este contenido no es público o requiere acceso.');
+    }
+
     // Restricciones de disponibilidad confirmadas por la propia plataforma.
     if (/this (?:video|post|photo|picture|story|reel|image|content|media) is private|(?:video|post|photo|picture|image|media) is private|private (?:video|post|photo|picture|image|media)|private video|video is private|this tweet is protected|protected tweet|protected account|private account|account is private|this account is private|this content is private|marcado como privado|est[aá] en privado|v[ií]deo.*privad|video.*privad|foto.*privad|imagen.*privad|publicaci[oó]n.*privad|publicaci[oó]n.*protegida|contenido.*privado/.test(text)) {
         return result('PRIVATE_CONTENT', 'private', platform === 'x'
@@ -130,6 +134,11 @@ function classifyExtractionFailure(platform, detail) {
     return null;
 }
 
+function isExplicitlyRestrictedAvailability(value) {
+    const availability = String(value || '').trim().toLowerCase().replace(/[\\s-]+/g, '_');
+    return /^(?:private|restricted|login_required|requires_auth(?:entication)?|age_restricted|region_restricted|subscriber_only|members_only|premium_only|paid_only|unavailable|deleted|removed)$/.test(availability);
+}
+
 function shouldSkipProviderFallback(classified) {
     if (!classified) return false;
     if (classified.availability === 'restricted' || classified.availability === 'private') return true;
@@ -151,4 +160,4 @@ function buildPublicError(platform, detail) {
     };
 }
 
-module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, shouldSkipProviderFallback, diagnosticCode, buildPublicError };
+module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback, diagnosticCode, buildPublicError };
