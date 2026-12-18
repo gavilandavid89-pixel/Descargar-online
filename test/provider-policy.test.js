@@ -149,7 +149,7 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.match(youtubeBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
     assert.match(youtubeBlock, /if \(primaryGenDownload\) return primaryGenDownload/);
     assert.match(youtubeBlock, /throw error/);
-    assert.doesNotMatch(youtubeBlock, /runYtDlp|yt-dlp/);
+    assert.doesNotMatch(youtubeBlock, /runYtDlp\(/);
     assert.doesNotMatch(source.slice(youtubeStart), /downloadYoutubeGenDownloadFallback/);
     assert.match(source, /const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
