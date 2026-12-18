@@ -2439,7 +2439,7 @@ async function getFlatCreatorPage(url, platform, cursor, limit, options = {}) {
         // donde yt-dlp esperaba JSON. No mostrar al usuario el token interno ni
         // el traceback: conservar el detalle únicamente en los logs del servidor.
         const extractorDetail = String(lastError?.stderr || lastError?.message || lastError || '');
-        if (platform === 'tiktok' && /Failed to parse JSON|JSONDecodeError|<!doctype\\s+html|<html[\\s>]/i.test(extractorDetail)) {
+        if (platform === 'tiktok' && /Failed to parse JSON|JSONDecodeError|<!doctype\s+html|<html[\s>]/i.test(extractorDetail)) {
             const error = new Error('TikTok devolvió una página de verificación o bloqueo en lugar de los datos del perfil. No parece un problema con tu enlace; puede ser una restricción temporal de TikTok. Inténtalo más tarde.');
             error.statusCode = 502;
             throw error;
@@ -2693,7 +2693,7 @@ app.post('/api/creator/feed', async (req, res) => {
             let handle = '';
             try {
                 const parsed = new URL(url);
-                handle = parsed.pathname.match(/^\\/@([A-Za-z0-9._-]{1,64})\\/?$/)?.[1] || '';
+                handle = parsed.pathname.match(/^\/@([A-Za-z0-9._-]{1,64})\/?$/)?.[1] || '';
             } catch {}
             if (handle) {
                 const partial = {
