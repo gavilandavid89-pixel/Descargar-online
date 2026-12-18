@@ -11,7 +11,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
-const { assertDeliveredVideoHeight, assertDetectedVideoDimensions } = require('./media-quality');
+const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
@@ -4295,8 +4295,7 @@ app.post('/api/download-best', async (req, res) => {
         // que el archivo recibido conserva exactamente la calidad seleccionada.
         // Si GenDownload u otro proveedor etiqueta mal una pista, nunca la
         // entregamos como si fuera la resolución pedida.
-        const reportedTier = /\b(\d{3,4})p\b/i.exec(String(selected.quality || selected.label || ''));
-        const reportedHeight = Number(selected.providerReportedHeight || reportedTier?.[1] || 0);
+        const reportedHeight = Number(selected.providerReportedHeight || getReportedQualityHeight(selected.quality || selected.label) || 0);
         const reportedWidth = Number(selected.providerReportedWidth || 0);
         const qualityVerification = selected.qualityUnverified === true
             ? (reportedHeight > 0
