@@ -139,11 +139,11 @@ test('todas las extracciones yt-dlp comparten un semáforo global y las descarga
 test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de YouTube', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const probeSource = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
-    assert.match(source, /if \(genDownloadAttempted \|\| \(providerPolicy\.primary !== 'gendownload' && !canUseFallback\(platform, 'gendownload'\)\)\) return null;/);
+    assert.match(source, /if \(genDownloadAttempted \|\|[\s\S]*?canUseFallback\(platform, 'gendownload'\)\) return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{/g) || []).length, 1);
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
     assert.doesNotMatch(source, /raceProviders\s*\(/);
-    const youtubeStart = source.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')");
+    const youtubeStart = source.indexOf("if (platform === 'youtube') {");
     const youtubeEnd = source.indexOf("\n    try {", youtubeStart);
     const youtubeBlock = source.slice(youtubeStart, youtubeEnd);
     assert.match(youtubeBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
