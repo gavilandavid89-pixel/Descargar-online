@@ -426,8 +426,10 @@
 
     <!-- Script Lógica Frontend; calidad mostrada con dimensiones reales -->
     <script src="/video-resolution.js"></script>
+    <script src="/download-cache.js"></script>
     <script>
         let currentUrl = '';
+        let localCachedResult = null;
         let downloadStatusTimer = null;
 
         const videoUrlInput = document.getElementById('videoUrl');
@@ -635,6 +637,12 @@
             document.getElementById('errorMessage').classList.add('hidden');
 
             try {
+                localCachedResult = await window.MediaGrabLocalCache?.get(currentUrl) || null;
+                if (controller.signal.aborted) return;
+                if (localCachedResult) {
+                    mostrarResultados(localCachedResult);
+                    document.getElementById('loading').classList.add('hidden');
+                }
                 const response = await fetch('/api/info', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -714,6 +722,11 @@
             } catch (err) {
                 if (controller.signal.aborted && infoAbortController !== controller) return;
                 const errDiv = document.getElementById('errorMessage');
+                if (localCachedResult) {
+                    mostrarResultados(localCachedResult);
+                    errDiv.classList.add('hidden');
+                    return;
+                }
                 const safeMessage = controller.signal.aborted
                     ? 'El análisis tardó demasiado. Inténtalo de nuevo; algunas plataformas pueden tardar más en responder.'
                     : mensajeAmigable(err.message, 'No se pudo analizar este enlace. Inténtalo de nuevo.');
@@ -1021,9 +1034,10 @@
 
                 const actionBtn = document.createElement('button');
                 actionBtn.type = 'button';
+                if (data.cacheMode) { actionBtn.disabled = true; actionBtn.textContent = 'Solo datos'; actionBtn.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.'; }
                 actionBtn.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
                 actionBtn.innerText = 'Descargar';
-                actionBtn.onclick = () => {
+                if (!data.cacheMode) actionBtn.onclick = () => {
                     if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
                     return isImage
                         ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
@@ -1034,7 +1048,8 @@
                 rowContent.className = 'min-w-0 flex-1';
                 const expiry = document.createElement('span');
                 expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
-                expiry.textContent = expirationNotice(f);
+                expiry.textContent = data.cacheMode ? '' : expirationNotice(f);
+                expiry.hidden = Boolean(data.cacheMode);
                 rowContent.append(label, expiry);
                 btn.appendChild(rowContent);
                 btn.appendChild(actionBtn);
@@ -1089,7 +1104,7 @@
             audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
             audioExpiryNotice.hidden = isImage || availableAudioFormats.length !== 1;
             audioExpiryNotice.textContent = availableAudioFormats.length === 1 ? expirationNotice(availableAudioFormats[0]) : '';
-            document.getElementById('transcriptionActionWrap').hidden = isImage;
+            document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode);
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
@@ -1134,6 +1149,15 @@
             const commentsSection = document.getElementById('commentsSection');
             if (commentsSection) commentsSection.classList.add('hidden');
 
+            if (data.cacheMode) {
+                const cachedNotice = document.createElement('p');
+                cachedNotice.className = 'text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3';
+                cachedNotice.setAttribute('role', 'status');
+                cachedNotice.textContent = data.notice || 'Datos guardados localmente. Los enlaces y permisos no se almacenan.';
+                formatsList.prepend(cachedNotice);
+            } else if (!data.infoOnly && !data.metadataVerificationPending && window.MediaGrabLocalCache) {
+                window.MediaGrabLocalCache.save(currentUrl, data);
+            }
             document.getElementById('resultContainer').classList.remove('hidden');
             const creatorModal = document.getElementById('creatorVideoModal');
             if (!preserveInteraction && (!creatorModal || creatorModal.classList.contains('hidden'))) {
