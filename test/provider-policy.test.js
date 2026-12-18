@@ -568,7 +568,11 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(router, /router\.post\('\/jobs\/from-source'/);
     assert.match(router, /options\.resolveSource\(formatId\)/);
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
-    assert.match(server, /publicAudioFormatTokens\.get\(String\(formatToken/);
+    assert.match(server, /publicTranscriptionSourceTokens\.get\(token\)/);
+    assert.match(server, /publicAudioFormatTokens\.get\(token\)/);
+    assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
+    assert.match(server, /toPublicTranscriptionSource\(url\)/);
+    assert.match(server, /await assertPublicHttpUrl\(url\)/);
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
     const sourceStart = server.indexOf('async function resolveAudioSourceForTranscription(formatToken)');
     const sourceEnd = server.indexOf("\napp.post('/api/download-audio'", sourceStart);
@@ -781,7 +785,7 @@ test('GenDownload download telemetry separates provider response, first byte and
     assert.ok(server.includes('transferTimings: received.transferTimings'));
     assert.ok(e2e.includes('p.download.providerTransfer'));
     assert.ok(e2e.includes('qualityUnverified===true'));
-    assert.ok(e2e.includes('selectedHeight===0?qualityHeight>0'));
+    assert.ok(e2e.includes('expectedQualityHeight===0?qualityHeight>0'));
     assert.ok(e2e.includes('VIDEO_ONLY_FORMATS_SUPPORTED'));
 });
 
