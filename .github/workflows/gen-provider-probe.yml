@@ -7,6 +7,7 @@ on:
     paths:
       - 'test/platform-download-audit.js'
       - '.github/workflows/gen-provider-probe.yml'
+      - 'test/gendownload-connectivity-probe.js'
   pull_request:
     branches:
       - audit/remaining-platforms-null-metadata
@@ -59,5 +60,27 @@ jobs:
         with:
           name: independent-provider-probe-${{ matrix.platform }}
           path: /tmp/provider-probe-${{ matrix.platform }}.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  gen-api-diagnostics:
+    name: GenDownload API health and timeout phases
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate diagnostic
+        run: node --check test/gendownload-connectivity-probe.js
+      - name: Probe API health and extraction endpoints
+        run: node test/gendownload-connectivity-probe.js
+      - name: Upload sanitized diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gendownload-api-connectivity-diagnostics
+          path: /tmp/gendownload-connectivity-probe.json
           if-no-files-found: warn
           retention-days: 30
