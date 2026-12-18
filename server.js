@@ -1257,6 +1257,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
+                providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 formatId
             };
         // Mantener el orden original de GenDownload: no inferimos una jerarquía
