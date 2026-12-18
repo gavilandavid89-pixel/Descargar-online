@@ -571,6 +571,9 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /publicTranscriptionSourceTokens\.get\(token\)/);
     assert.match(server, /publicAudioFormatTokens\.get\(token\)/);
     assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
+    assert.match(server, /allowTranscriptionSourceTokenRequest\(req\)/);
+    assert.match(server, /transcriptionSourceTokenRateLimits = new Map\(\)/);
+    assert.doesNotMatch(server, /rateLimit\(/);
     assert.match(server, /toPublicTranscriptionSource\(url\)/);
     assert.match(server, /await assertPublicHttpUrl\(url\)/);
     assert.match(server, /gendownload extraction request started/);
