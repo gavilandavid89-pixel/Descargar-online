@@ -1252,7 +1252,22 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             contentType: response.headers.get('content-type'),
             contentLength: Number(response.headers.get('content-length') || 0) || null
         }));
-        if (!response.ok) throw new Error('GenDownload respondió HTTP ' + response.status);
+        if (!response.ok) {
+            let errorSummary = { bodyBytes: 0, bodyTruncated: false, providerCode: null, providerError: null };
+            try { errorSummary = await readProviderErrorSummary(response); }
+            catch (bodyError) {
+                errorSummary.bodyReadError = String(bodyError?.code || bodyError?.name || 'BODY_READ_FAILED').slice(0, 80);
+            }
+            console.warn('[gendownload extraction provider error]', JSON.stringify({
+                platform, status: response.status,
+                contentType: response.headers.get('content-type'),
+                contentLength: Number(response.headers.get('content-length') || 0) || null,
+                ...errorSummary
+            }));
+            throw new Error('GenDownload respondió HTTP ' + response.status +
+                (errorSummary.providerCode ? ' (' + errorSummary.providerCode + ')' : '') +
+                (errorSummary.providerError ? ': ' + errorSummary.providerError : ''));
+        }
         const responseRead = await readJsonResponseLimited(response, 2 * 1024 * 1024);
         const payload = responseRead.payload;
         stage = 'response_body_complete';
