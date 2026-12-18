@@ -1705,8 +1705,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     // En YouTube, GenDownload vuelve a ser el proveedor principal. yt-dlp
     // queda como respaldo secuencial si GenDownload no devuelve formatos.
     if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-        const primaryGenDownload = await tryGenDownloadProvider('GenDownload es el proveedor principal de YouTube');
+        const primaryGenDownload = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube');
         if (primaryGenDownload) return primaryGenDownload;
+        const error = new Error('GenDownload no pudo extraer formatos de YouTube. No hay otro proveedor habilitado para esta plataforma.');
+        error.code = 'PRIMARY_PROVIDER_FAILED';
+        setYoutubeExtractionStatus(diagnosticId, { status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: null });
+        throw error;
     }
 
     try {
@@ -1873,17 +1877,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 const retry = await runYtDlp(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                 output = JSON.parse(retry.stdout);
             } catch (retryError) {
-                // TikTok puede devolver el HTML público aunque falle su extractor yt-dlp.
-                // Este respaldo mantiene los enlaces multimedia en el backend.
-                if (platform === 'tiktok') {
-                    try {
-                        const directInfo = await getTikTokWebInfo(url, signal);
-                        infoCache.set(url, { time: Date.now(), data: directInfo });
-                        return directInfo;
-                    } catch (fallbackError) {
-                        console.warn('[tiktok web fallback failed]', String(fallbackError?.message || fallbackError).slice(0, 400));
-                    }
-                }
                 // La API oficial aporta metadatos, pero no sustituye formatos descargables.
                 if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
                     try {
@@ -1946,15 +1939,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     protocol: String(f?.protocol || '').slice(0, 24)
                 }))
             }));
-        }
-        if (platform === 'tiktok') {
-            try {
-                const directInfo = await getTikTokWebInfo(url, signal);
-                infoCache.set(url, { time: Date.now(), data: directInfo });
-                return directInfo;
-            } catch (fallbackError) {
-                console.warn('[tiktok web fallback failed]', String(fallbackError?.message || fallbackError).slice(0, 400));
-            }
         }
         const providerFallback = await tryGenDownloadProvider('yt-dlp returned no normalized video formats');
         if (providerFallback) return providerFallback;
