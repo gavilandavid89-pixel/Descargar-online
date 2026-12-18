@@ -57,7 +57,7 @@ jobs:
           echo "Application did not become healthy"
           exit 1
 
-      - name: Obtain independent transcription source token from format analysis
+      - name: Obtain independent transcription source token without provider format analysis
         env:
           TEST_URL: ${{ inputs.youtube_url || 'https://youtu.be/t-3hoEW5w84?si=3rz59YPiQAKosMC5' }}
         run: |
