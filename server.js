@@ -3667,7 +3667,6 @@ async function resolveAudioSourceForTranscription(formatToken) {
     const audioSelection = publicAudioFormatTokens.get(token);
     const tokenEntry = independentSource || audioSelection;
     if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
-    if (independentSource) publicTranscriptionSourceTokens.delete(token);
     const url = tokenEntry.sourceUrl;
     await assertPublicHttpUrl(url);
     const platform = detectPlatform(url);
