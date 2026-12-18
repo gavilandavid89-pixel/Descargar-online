@@ -20,6 +20,10 @@ jobs:
         run: node --check server.js
       - name: Check creator feed frontend syntax
         run: node --check public/creator-feed.js
+      - name: Check browser cache and offline shell syntax
+        run: |
+          node --check public/download-cache.js
+          node --check public/service-worker.js
       - name: Validate package manifest
         run: node -e "JSON.parse(require('fs').readFileSync('package.json', 'utf8'))"
       - name: Check frontend script syntax
