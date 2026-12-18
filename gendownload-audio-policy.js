@@ -46,7 +46,7 @@ async function downloadGenDownloadAudioWithRefresh(options) {
         if (!isSameGenDownloadAudioTrack(selected, candidate) || !isAllowed(candidate?.url)) {
             throw new Error('GenDownload no devolvió la misma pista de audio al renovar el enlace firmado.');
         }
-        onRefreshed(refreshed, candidate);
+        await onRefreshed(refreshed, candidate);
         const result = await download(candidate);
         return { result, format: candidate, refreshed: true };
     }
