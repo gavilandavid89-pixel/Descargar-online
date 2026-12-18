@@ -2,28 +2,42 @@
 
 ## Proveedores de video
 
-MediaGrab usa un flujo escalonado para que un único extractor no sea un punto único de fallo:
+### Política de selección por plataforma
 
-1. **GenDownload**: proveedor externo ya integrado que puede devolver metadatos y formatos descargables. Puede cambiar, limitar solicitudes o dejar de funcionar; no se considera una garantía.
-2. **yt-dlp**: extractor autoalojado del proyecto. Es el respaldo general para los sitios que soporta y permite mantener el procesamiento bajo nuestro control.
-3. **YouTube Data API**: fuente oficial de metadatos cuando se configura `YOUTUBE_API_KEY`. No entrega por sí misma los archivos de video ni las calidades descargables.
-4. **Cobalt (opcional)**: respaldo final para obtener un enlace directo cuando fallan los anteriores. Se activa configurando `COBALT_API_URL` con la URL de una instancia propia o autorizada compatible con la API actual de Cobalt. No se llama a una instancia pública por defecto.
+La extracción de metadatos y formatos utiliza **un único proveedor por intento exitoso**. Los proveedores no se ejecutan en paralelo ni se consultan ambos para enriquecer, comparar o fusionar sus respuestas.
 
-### Configuración opcional de Cobalt
+| Plataforma | Proveedor principal | Respaldo | Política |
+|---|---|---|---|
+| YouTube | GenDownload | Ninguno | GenDownload es la única vía de extracción admitida en esta aplicación. yt-dlp no se consulta para YouTube porque, en las condiciones actuales del proyecto, no consigue extraer sus datos. |
+| Facebook | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| TikTok | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| Instagram | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| Resto de plataformas compatibles | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
 
-Añade a las variables de entorno de Render:
+La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
 
-- `COBALT_API_URL`: URL HTTPS de la API de tu instancia Cobalt, por ejemplo la raíz o ruta de API que indique la documentación de esa instancia.
+### Reglas de ejecución
 
-Cobalt entrega un archivo directo y no siempre proporciona una lista de calidades. En ese caso MediaGrab muestra **Archivo original · Cobalt** sin afirmar que conoce la resolución real.
+1. **Ejecución secuencial:** se intenta primero el proveedor principal. El respaldo no se ejecuta mientras el principal entregue un resultado utilizable.
+2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional.
+3. **Sin fallback para YouTube:** no se intenta yt-dlp después de un fallo de GenDownload. No existe una segunda vía de extracción configurada para YouTube.
+4. **Resultados separados:** se conserva el resultado del proveedor que resolvió el intento. No se combinan metadatos de GenDownload y yt-dlp, no se hace una segunda extracción para completar campos y el respaldo no sobrescribe parcialmente la respuesta del principal.
+5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
+6. **Sin llamadas redundantes:** un resultado exitoso del principal termina la selección de proveedor; no se llama al respaldo para comparar calidades ni para buscar datos adicionales.
 
-**Licencias y uso:** Cobalt es software libre bajo AGPL-3.0; revisa sus condiciones si modificas o alojas una instancia. La instancia pública de Cobalt no es un servicio gratuito universal para sitios monetizados: no dependas de ella en producción comercial. GenDownload es un servicio externo, no una API libre garantizada. yt-dlp es software libre, pero cada plataforma mantiene sus propios límites y reglas.
+### Papel de FFprobe
 
-Fuentes:
-- Cobalt: https://github.com/imputnet/cobalt
-- API y despliegue de Cobalt: https://github.com/imputnet/cobalt/tree/main/api
-- yt-dlp: https://github.com/yt-dlp/yt-dlp
-- Ejemplo de API autoalojada para yt-dlp: https://github.com/fvadicamo/yt-dlp-api
+FFprobe no es un proveedor de extracción de metadatos ni participa en la selección/fallback de proveedores. Se reserva para verificaciones técnicas que lo necesiten, por ejemplo confirmar que un archivo descargado contiene las pistas esperadas, comprobar códecs, dimensiones o duración, o validar la integridad del resultado.
+
+Estas verificaciones pueden requerir abrir o inspeccionar el medio y añadir latencia. Por eso no se ejecuta FFprobe como una consulta preventiva para completar los metadatos de cada plataforma ni se usa para justificar una segunda extracción con otro proveedor.
+
+### Calidad y dimensiones
+
+La normalización de calidad respeta los datos que entrega el proveedor seleccionado. Cuando existen ancho y alto, la dimensión comparable se calcula con el lado menor. Si solo existe una dimensión, se conserva y se identifica como ancho o alto; no se inventa la dimensión ausente ni se convierten etiquetas genéricas del proveedor en resoluciones supuestas. Los valores originales, incluidos null, ausentes, vacíos y cero, deben permanecer distinguibles en la auditoría.
+
+### Consideraciones de disponibilidad
+
+GenDownload es un servicio externo y puede cambiar, limitar solicitudes o dejar de funcionar; no se considera una garantía. yt-dlp es software libre, pero la disponibilidad depende del extractor y de los controles de cada plataforma. Los errores de acceso, restricciones o verificaciones se registran como fallos; no se deben eludir controles de acceso.
 
 ## Enlaces directos a imágenes
 
