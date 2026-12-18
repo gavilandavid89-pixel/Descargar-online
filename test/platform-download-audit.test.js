@@ -34,5 +34,6 @@ test('metadata audit uses the same no-bypass rule and includes Douyin and Reddit
     assert.ok(metadataAudit.includes("['douyin', 'https://v.douyin.com/"));
     assert.ok(metadataAudit.includes("['reddit', 'https://www.reddit.com/"));
     assert.ok(metadataAudit.includes('shouldSkipProviderFallback(primaryFailure)'));
+    assert.ok(metadataAudit.includes('isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability)'));
     assert.ok(metadataAudit.includes("status: 'not_attempted'"));
 });
