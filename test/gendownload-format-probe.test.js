@@ -9,8 +9,8 @@ test('the default GenDownload format probe is background-only and tightly budget
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
     assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
     const server = fs.readFileSync(require.resolve('../server'), 'utf8');
-    assert.match(server, /GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
-    assert.match(server, /concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS/);
+    assert.match(server, /signed-stream-endpoint-does-not-support-range/);
+    assert.match(server, /metadataVerificationPending = false/);
     assert.match(source, /timeoutMs: Math\.min\(60000, remainingMs\)/);
     assert.match(source, /upstreamTimeoutMs: Math\.min\(57000/);
 });
