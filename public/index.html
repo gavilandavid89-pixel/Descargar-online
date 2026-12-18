@@ -1121,7 +1121,7 @@
             audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
             audioExpiryNotice.hidden = isImage || availableAudioFormats.length !== 1;
             audioExpiryNotice.textContent = availableAudioFormats.length === 1 ? expirationNotice(availableAudioFormats[0]) : '';
-            document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode) || !data.transcriptionSource?.formatId;
+            document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode);
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
