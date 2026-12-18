@@ -53,7 +53,7 @@ jobs:
       - name: Verify public XVideos creator profile listing without downloading media
         if: matrix.platform == 'xvideos'
         run: |
-          yt-dlp --plugin-dirs /tmp/yt-dlp-plugins/xvideos \
+          yt-dlp --verbose --plugin-dirs /tmp/yt-dlp-plugins \
             --flat-playlist --skip-download --playlist-end 3 --dump-single-json \
             https://www.xvideos.com/channels/jadekink \
             > /tmp/xvideos-creator-profile.json
