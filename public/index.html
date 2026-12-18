@@ -1512,17 +1512,67 @@
             if (url && !transcriptionDownload.disabled) window.location.assign(url);
         });
 
-        // Clean the shared URL before starting so a reload cannot repeat analysis.
-        (() => {
+        // Consume the one-shot share inbox locally; never put the shared URL in a server request or log.
+        (async () => {
             const pageUrl = new URL(window.location.href);
-            const sharedValue = pageUrl.searchParams.get('shared_url');
-            if (!sharedValue) return;
+            const isPendingShare = pageUrl.searchParams.has('share_pending');
+            const legacySharedValue = pageUrl.searchParams.get('shared_url');
+            const shareError = pageUrl.searchParams.get('share_error');
+            if (!isPendingShare && !legacySharedValue && !shareError) return;
+
+            pageUrl.searchParams.delete('share_pending');
             pageUrl.searchParams.delete('shared_url');
+            pageUrl.searchParams.delete('share_error');
             window.history.replaceState({}, document.title, pageUrl.pathname + pageUrl.search + pageUrl.hash);
-            const sharedUrl = window.MediaGrabShareTarget?.normalizeSharedUrl(sharedValue);
-            if (!sharedUrl) {
+
+            let inboxData = null;
+            if (isPendingShare && 'caches' in window) {
+                try {
+                    const inbox = await caches.open('mediagrab-share-inbox-v1');
+                    const key = new Request(new URL('/__share-inbox__', window.location.origin));
+                    const response = await inbox.match(key);
+                    if (response) {
+                        inboxData = await response.json();
+                        await inbox.delete(key);
+                    }
+                } catch {}
+            }
+
+            const diagnostics = inboxData?.diagnostics;
+            if (diagnostics?.fields) {
+                const panel = document.createElement('section');
+                panel.className = 'mb-4 rounded-xl border border-amber-300/40 bg-slate-900/80 p-4 text-sm';
+                const heading = document.createElement('h3');
+                heading.className = 'font-semibold text-amber-100';
+                heading.textContent = 'Datos recibidos al compartir';
+                const note = document.createElement('p');
+                note.className = 'mt-1 text-xs text-slate-400';
+                note.textContent = 'Vista local y saneada. Los valores que parecen credenciales se ocultan; no se envían al servidor.';
+                const details = document.createElement('pre');
+                details.className = 'mt-3 whitespace-pre-wrap break-words text-xs text-slate-200';
+                const lines = ['Campos recibidos:'];
+                for (const name of ['url', 'text', 'title']) {
+                    const field = diagnostics.fields[name] || {};
+                    lines.push('- ' + name + ': ' + (field.present ? 'presente' : 'vacío') + ' · ' + (Number(field.length) || 0) + ' caracteres');
+                    if (field.preview) lines.push('  ' + field.preview);
+                }
+                lines.push('Enlace que se analizará: ' + (inboxData.sharedUrl || 'ninguno'));
+                details.textContent = lines.join('\n');
+                panel.append(heading, note, details);
+                const form = document.getElementById('fetchForm');
+                form?.parentElement?.insertBefore(panel, form);
+            }
+
+            const sharedUrl = inboxData?.sharedUrl ||
+                (legacySharedValue ? window.MediaGrabShareTarget?.normalizeSharedUrl(legacySharedValue) : null);
+            if (shareError || !sharedUrl) {
                 const error = document.getElementById('errorMessage');
-                if (error) { error.textContent = 'No se encontró un enlace público válido en el contenido compartido.'; error.classList.remove('hidden'); }
+                if (error) {
+                    error.textContent = shareError === 'invalid'
+                        ? 'No se pudieron leer los datos compartidos. Inténtalo otra vez.'
+                        : 'No se encontró un enlace público válido en el contenido compartido.';
+                    error.classList.remove('hidden');
+                }
                 return;
             }
             const input = document.getElementById('videoUrl');
