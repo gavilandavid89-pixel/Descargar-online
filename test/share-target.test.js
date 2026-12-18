@@ -36,7 +36,8 @@ test('service worker intercepts the share POST and forwards only the sanitized p
   assert.match(worker, /request\.formData\(\)/);
   assert.match(worker, /extractSharedUrl/);
   assert.match(worker, /inbox\.put\(inboxRequest/);
-  assert.match(worker, /share_pending=1/);\n  assert.match(worker, /createdAt: Date\.now\(\)/);\n  assert.doesNotMatch(worker, /searchParams\.set\('shared_url'/);
+  assert.match(worker, /share_pending=1/);
+  assert.match(worker, /createdAt: Date\.now\(\)/);\n  assert.doesNotMatch(worker, /searchParams\.set\('shared_url'/);
   assert.doesNotMatch(worker, /cookieStore|document\.cookie|Authorization/i);
 });
 
