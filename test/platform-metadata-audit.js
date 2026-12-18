@@ -2,7 +2,7 @@
 
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
-const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../extraction-errors');
+const { classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('../extraction-errors');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -179,9 +179,10 @@ function cleanInputUrl(value) {
     console.log('Auditing', platform);
     const ytDlp = await runYtDlp(url);
     const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || '');
-    const skipGenDownload = shouldSkipProviderFallback(primaryFailure);
+    const availabilityBlocked = isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability);
+    const skipGenDownload = shouldSkipProviderFallback(primaryFailure) || availabilityBlocked;
     const genDownload = skipGenDownload
-      ? {status: 'not_attempted', reason: primaryFailure.code, metadata: null}
+      ? {status: 'not_attempted', reason: primaryFailure?.code || 'NON_PUBLIC_CONTENT', metadata: null}
       : await runGenDownload(url);
     if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
     if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
@@ -190,7 +191,7 @@ function cleanInputUrl(value) {
       inputUrl: cleanInputUrl(url),
       fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
       ytDlp,
-      primaryFailureCode: primaryFailure?.code || null,
+      primaryFailureCode: primaryFailure?.code || (availabilityBlocked ? 'NON_PUBLIC_CONTENT' : null),
       genDownload
     });
   }
