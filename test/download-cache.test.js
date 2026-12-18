@@ -35,7 +35,7 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
 test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
   assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
-  assert.match(htmlSource, /if \(data\.cacheMode\) \{ actionBtn\.disabled = true/);
+  assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*actionBtn\.disabled = true/);
   assert.match(htmlSource, /imageDownload\.disabled = Boolean\(data\.cacheMode\)/);
   assert.match(htmlSource, /if \(!data\.cacheMode\) actionBtn\.onclick/);
   assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
