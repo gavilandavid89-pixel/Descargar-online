@@ -20,6 +20,7 @@ const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError, classifyExtractionFailure, shouldSkipProviderFallback } = require('./extraction-errors');
+const { readProviderErrorSummary } = require('./gendownload-error-response');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
