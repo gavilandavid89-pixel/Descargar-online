@@ -28,3 +28,11 @@ test('one failed sample is never enough to recommend platform removal', () => {
     assert.ok(audit.includes('item.removalCandidate = false'));
     assert.ok(audit.includes('insufficient_evidence_single_sample'));
 });
+
+test('metadata audit uses the same no-bypass rule and includes Douyin and Reddit', () => {
+    const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.ok(metadataAudit.includes("['douyin', 'https://v.douyin.com/"));
+    assert.ok(metadataAudit.includes("['reddit', 'https://www.reddit.com/"));
+    assert.ok(metadataAudit.includes('shouldSkipProviderFallback(primaryFailure)'));
+    assert.ok(metadataAudit.includes("status: 'not_attempted'"));
+});
