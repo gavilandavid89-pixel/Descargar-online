@@ -1576,210 +1576,120 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const cached = infoCache.get(url);
     if (!forceRefresh && cached && Date.now() - cached.time < INFO_CACHE_TTL) return cached.data;
 
-    // Cada plataforma define su extractor principal y sus respaldos permitidos.
-    // Los proveedores externos no pueden adelantarse al extractor especializado.
     const providerPolicy = getPlatformProviderPolicy(platform);
     console.info('[platform extraction policy]', JSON.stringify({
-        diagnosticId,
-        platform,
-        primary: providerPolicy.primary,
-        fallbacks: providerPolicy.fallbacks,
-        metadataProvider: providerPolicy.metadataProvider
+        diagnosticId, platform, primary: providerPolicy.primary,
+        fallbacks: providerPolicy.fallbacks, metadataProvider: providerPolicy.metadataProvider
     }));
 
-    // Cobalt es el último respaldo opcional, después de probar extracción y formatos.
-    // Solo se activa con una instancia propia o autorizada en COBALT_API_URL.
-    const tryCobaltFallback = async () => {
-        if (isAdultVideoPlatform(platform) || !canUseFallback(platform, 'cobalt') || !process.env.COBALT_API_URL) return null;
-        try {
-            const external = await getCobaltDirectInfo(url, platform, signal);
-            if (!external) return null;
-            const now = Date.now();
-            for (const [key, entry] of infoCache) {
-                if (now - entry.time >= INFO_CACHE_TTL) infoCache.delete(key);
-            }
-            infoCache.set(url, { time: now, data: external.data, providerFormats: external.providerFormats, providerName: 'cobalt' });
-            console.log('[extract provider success]', JSON.stringify({
-                diagnosticId, provider: 'cobalt', platform, formats: external.data.formats.length
-            }));
-            return external.data;
-        } catch (error) {
-            console.warn('[cobalt extract fallback]', JSON.stringify({
-                diagnosticId, platform, name: error?.name, code: error?.code, message: String(error?.message || error).slice(0, 500)
-            }));
-            return null;
-        }
-    };
-
     let genDownloadAttempted = false;
-    const tryGenDownloadProvider = async (reason, providerSignal = signal, options = {}) => {
-        if (genDownloadAttempted || (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
+    const tryGenDownloadProvider = async (reason, providerSignal = signal) => {
+        if (genDownloadAttempted ||
+            (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
         genDownloadAttempted = true;
         const startedAt = Date.now();
         try {
             const external = await getGenDownloadInfo(url, platform, providerSignal, {
-                timeoutMs: options.timeoutMs ?? (platform === 'youtube' ? remainingExtractorTimeout(120000) : undefined),
+                timeoutMs: platform === 'youtube' ? 120000 : undefined,
                 diagnosticId
             });
-            if (!external) return null;
+            if (!external) throw new Error('GenDownload no devolvió datos.');
             const data = external.data;
             const cacheEntry = {
-                time: Date.now(),
-                data,
+                time: Date.now(), data,
                 providerFormats: external.providerFormats,
                 providerAudioFormats: external.providerAudioFormats || [],
                 providerRawMetadata: external.rawProviderMetadata || null,
                 providerName: 'gendownload'
             };
-            if (!options.deferCache) cacheInfoEntry(url, cacheEntry);
-            if (platform === 'youtube' && !options.deferCache) {
+            cacheInfoEntry(url, cacheEntry);
+            if (platform === 'youtube') {
                 setYoutubeExtractionStatus(diagnosticId, {
-                    status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+                    status: 'completed', winner: 'gendownload',
+                    tickAt: Date.now(), elapsedMs: Date.now() - startedAt
                 });
                 console.info('[youtube provider selection]', JSON.stringify({
-                    diagnosticId, provider: 'gendownload', mode: providerPolicy.primary === 'gendownload' ? 'primary-before-yt-dlp' : 'sequential-fallback-after-yt-dlp',
+                    diagnosticId, provider: 'gendownload', mode: 'exclusive-primary',
                     elapsedMs: Date.now() - startedAt, formats: data.formats.length
                 }));
             }
             console.info('[provider attempt success]', JSON.stringify({
-                diagnosticId,
-                provider: 'gendownload',
+                diagnosticId, provider: 'gendownload',
                 role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
-                platform,
-                elapsedMs: Date.now() - startedAt,
-                formats: data.formats.length,
-                reason: String(reason || 'primary extractor unavailable').slice(0, 180)
+                platform, elapsedMs: Date.now() - startedAt,
+                formats: data.formats.length, reason: String(reason || 'primary provider unavailable').slice(0, 180)
             }));
-            return options.deferCache ? { data, cacheEntry } : data;
-        } catch (providerError) {
+            return data;
+        } catch (error) {
             console.warn('[provider attempt failed]', JSON.stringify({
-                diagnosticId,
-                provider: 'gendownload',
+                diagnosticId, provider: 'gendownload',
                 role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
-                platform,
-                elapsedMs: Date.now() - startedAt,
-                name: providerError?.name,
-                code: providerError?.code,
-                message: String(providerError?.message || providerError).slice(0, 400)
+                platform, elapsedMs: Date.now() - startedAt,
+                name: error?.name, code: error?.code,
+                message: String(error?.message || error).slice(0, 400)
             }));
             return null;
         }
     };
 
-    let output;
-    // YouTube: yt-dlp es el extractor principal; GenDownload solo se intenta como respaldo.
-    // Ambos comparten un presupuesto total de 120 s y nunca se ejecutan en paralelo.
-    let youtubeExtractorDeadline = platform === 'youtube' ? Date.now() + 120000 : null;
-    const remainingExtractorTimeout = fallbackMs => youtubeExtractorDeadline
-        ? Math.min(fallbackMs, Math.max(1, youtubeExtractorDeadline - Date.now()))
-        : fallbackMs;
-    const extractArgs = [
-        '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
-        ...(platform === 'youtube' ? ['--verbose'] : []),
-        '--js-runtimes', 'deno',
-        '--extractor-retries', '2',
-        '--socket-timeout', platform === 'youtube' ? '8' : '15',
-        ...cookieFileArgs(platform),
-        ...(platform === 'tiktok' ? ['--user-agent', TIKTOK_USER_AGENT] : []),
-        '--',
-        url
-    ];
-    // En YouTube, GenDownload vuelve a ser el proveedor principal. yt-dlp
-    // queda como respaldo secuencial si GenDownload no devuelve formatos.
-    if (platform === 'youtube' && providerPolicy.primary === 'gendownload') {
-        const primaryGenDownload = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube');
-        if (primaryGenDownload) return primaryGenDownload;
+    // YouTube tiene un único proveedor de extracción. No se consulta yt-dlp,
+    // ni se intenta otro proveedor si GenDownload no puede resolver el enlace.
+    if (platform === 'youtube') {
+        const result = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube');
+        if (result) return result;
+        setYoutubeExtractionStatus(diagnosticId, {
+            status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: null
+        });
         const error = new Error('GenDownload no pudo extraer formatos de YouTube. No hay otro proveedor habilitado para esta plataforma.');
         error.code = 'PRIMARY_PROVIDER_FAILED';
-        setYoutubeExtractionStatus(diagnosticId, { status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: null });
         throw error;
     }
 
+    const extractArgs = [
+        '--no-warnings', '--no-playlist', '--no-write-comments', '--dump-single-json', '--skip-download',
+        '--js-runtimes', 'deno', '--extractor-retries', '2', '--socket-timeout', '15',
+        ...cookieFileArgs(platform),
+        ...(platform === 'tiktok' ? ['--user-agent', TIKTOK_USER_AGENT] : []),
+        '--', url
+    ];
+
+    let output;
+    const extractorStartedAt = Date.now();
     try {
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
-        if (!output) {
-            const initialExtractorTimeout = remainingExtractorTimeout(45000);
-            console.info('[extractor attempt]', JSON.stringify({ diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: initialExtractorTimeout }));
-            const extractorStartedAt = Date.now();
-            const result = await runYtDlp(extractArgs, {
-                timeoutMs: initialExtractorTimeout, signal,
-                ...(platform === 'youtube' ? { killGraceMs: 250 } : {})
-            });
-            output = JSON.parse(result.stdout);
-            console.info('[provider response]', JSON.stringify({
-                diagnosticId, provider: 'yt-dlp', platform,
-                elapsedMs: Date.now() - extractorStartedAt,
-                formats: Array.isArray(output?.formats) ? output.formats.length : 0
-            }));
-        }
-    } catch (firstExtractError) {
-        if (signal?.aborted) throw firstExtractError;
-        const firstDetail = String(firstExtractError?.stderr || firstExtractError?.message || '');
-        console.warn('[extractor failed]', JSON.stringify({ diagnosticId, platform, name: firstExtractError?.name, code: firstExtractError?.code, message: String(firstExtractError?.message || firstExtractError).slice(0, 500), detail: firstDetail.slice(0, 1200) }));
+        console.info('[extractor attempt]', JSON.stringify({
+            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 45000
+        }));
+        const result = await runYtDlp(extractArgs, { timeoutMs: 45000, signal });
+        output = JSON.parse(result.stdout);
+        console.info('[provider response]', JSON.stringify({
+            diagnosticId, provider: 'yt-dlp', platform,
+            elapsedMs: Date.now() - extractorStartedAt,
+            formats: Array.isArray(output?.formats) ? output.formats.length : 0
+        }));
+    } catch (primaryError) {
+        if (signal?.aborted) throw primaryError;
+        const detail = String(primaryError?.stderr || primaryError?.message || '');
+        console.warn('[extractor failed]', JSON.stringify({
+            diagnosticId, platform, name: primaryError?.name, code: primaryError?.code,
+            message: String(primaryError?.message || primaryError).slice(0, 500),
+            detail: detail.slice(0, 1200)
+        }));
 
-        // Instagram can explicitly mark a post as unavailable to certain audiences.
-        // This is an access restriction, not a transient extractor failure: do not
-        // send the URL to third-party fallbacks or spend their full timeout budget.
         const audienceRestricted =
-            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(firstDetail)) ||
-            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(firstDetail));
+            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(detail)) ||
+            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(detail));
         if (audienceRestricted) {
-            firstExtractError.code = 'AUDIENCE_RESTRICTED';
+            primaryError.code = 'AUDIENCE_RESTRICTED';
             console.warn('[provider fallback skipped]', JSON.stringify({
-                diagnosticId, provider: 'external', platform,
-                reason: 'audience_restriction',
-                message: 'The source platform explicitly restricted this content.'
+                diagnosticId, platform, reason: 'audience_restriction'
             }));
-            throw firstExtractError;
+            throw primaryError;
         }
 
-        // Un timeout global no debe activar reintentos ni proveedores de respaldo:
-        // el presupuesto completo de extracción de YouTube ya se agotó.
-        if (platform === 'youtube' && firstExtractError.code === 'PROVIDER_RACE_TIMEOUT') {
-            firstExtractError.message = 'No se encontraron enlaces de descarga dentro de los 120 segundos.';
-            firstExtractError.statusCode = 504;
-            throw firstExtractError;
-        }
-
-        const youtubeBotChallenge = platform === 'youtube' &&
-            /sign in to confirm|not a bot|login required|confirm you.re not a bot/i.test(firstDetail);
-
-        // Si yt-dlp detecta un desafío anti-bot, probar GenDownload como segundo proveedor.
-        // Esto permite comprobar la descarga real desde la web sin cookies.
-        if (youtubeBotChallenge && !output) {
-            const challengeFallback = await tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot');
-            if (challengeFallback) return challengeFallback;
-        }
-
-        // Segundo intento de YouTube con clientes alternativos de player.
-        // Se conserva como respaldo si GenDownload no ofrece formatos utilizables.
-        if (youtubeBotChallenge && !output) {
-            try {
-                const alternateArgs = [
-                    '--extractor-args', 'youtube:player_client=ios,web_safari',
-                    ...extractArgs
-                ];
-                const alternate = await runYtDlp(alternateArgs, { timeoutMs: remainingExtractorTimeout(35000), signal, killGraceMs: 250 });
-                output = JSON.parse(alternate.stdout);
-                console.info('[youtube alternate player success]', JSON.stringify({
-                    diagnosticId,
-                    playerClients: 'ios,web_safari',
-                    formats: Array.isArray(output?.formats) ? output.formats.length : 0
-                }));
-            } catch (alternateError) {
-                console.warn('[youtube alternate player failed]', JSON.stringify({
-                    diagnosticId,
-                    playerClients: 'ios,web_safari',
-                    name: alternateError?.name,
-                    code: alternateError?.code,
-                    message: String(alternateError?.stderr || alternateError?.message || alternateError).slice(0, 500)
-                }));
-            }
-        }
-
-        // X posts may contain an image but no downloadable video. Try the public
-        // post preview once and route the image through the existing safe image downloader.
-        if (platform === 'x' && /no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/i.test(firstDetail)) {
+        // X puede publicar una imagen sin vídeo; este endpoint de vista previa
+        // no participa en la extracción ni en la selección de proveedores de vídeo.
+        if (platform === 'x' && /no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/i.test(detail)) {
             try {
                 const imageInfo = await getXPostImageInfo(url, signal);
                 if (imageInfo) {
@@ -1788,81 +1698,41 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                     return imageInfo;
                 }
             } catch (imageError) {
-                console.info('[x image fallback unavailable]', JSON.stringify({ diagnosticId, message: String(imageError?.message || imageError).slice(0, 250) }));
+                console.info('[x image fallback unavailable]', JSON.stringify({
+                    diagnosticId, message: String(imageError?.message || imageError).slice(0, 250)
+                }));
             }
         }
 
-        const providerFallback = !output
-            ? await tryGenDownloadProvider(firstExtractError?.message || 'yt-dlp failed')
-            : null;
-        if (providerFallback) return providerFallback;
-
-        // TikTok mantiene un único reintento; YouTube usa uno corto y no borra
-        // la caché global compartida con otras descargas.
-        if (!output && ['youtube', 'tiktok'].includes(platform) && firstExtractError.code !== 'ETIMEDOUT' && firstExtractError.code !== 'ABORT_ERR') {
-            try {
-                if (platform !== 'youtube') {
-                    await runYtDlp(['--rm-cache-dir'], { timeoutMs: 15000 });
-                }
-                const retry = await runYtDlp(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
-                output = JSON.parse(retry.stdout);
-            } catch (retryError) {
-                const retryProviderFallback = await tryGenDownloadProvider(retryError?.message || 'retry failed');
-                if (retryProviderFallback) return retryProviderFallback;
-                const cobaltData = await tryCobaltFallback();
-                if (cobaltData) return cobaltData;
-                throw retryError || firstExtractError;
-            }
-        } else if (!output) {
-            const providerFallback = await tryGenDownloadProvider(firstExtractError?.message || 'extractor failed');
-            if (providerFallback) return providerFallback;
-            const cobaltData = await tryCobaltFallback();
-            if (cobaltData) return cobaltData;
-            throw firstExtractError;
-        }
+        // Fallback directo: GenDownload se ejecuta solo después del fallo de yt-dlp.
+        const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
+        if (fallback) return fallback;
+        throw primaryError;
     }
 
-    // Solo exponemos metadatos públicos y estrictamente necesarios.
-    // Nunca devolvemos cookies, headers, URLs internas, formatos completos,
-    // rutas locales, datos de autenticación ni el objeto crudo de yt-dlp.
     if (isAdultVideoPlatform(platform)) {
         const availability = String(output?.availability || '').trim().toLowerCase();
         if (availability && availability !== 'public') {
-            const error = new Error('Solo se permiten vídeos públicos; la plataforma marca este contenido como no público o restringido.');            error.code = 'NON_PUBLIC_CONTENT';
+            const error = new Error('Solo se permiten vídeos públicos; la plataforma marca este contenido como no público o restringido.');
+            error.code = 'NON_PUBLIC_CONTENT';
             throw error;
         }
-        console.info('[adult public video check]', JSON.stringify({            diagnosticId, platform, availability: availability || 'not-reported',
-            cookiesUsed: false,
-            formats: Array.isArray(output?.formats) ? output.formats.length : 0
+        console.info('[adult public video check]', JSON.stringify({
+            diagnosticId, platform, availability: availability || 'not-reported',
+            cookiesUsed: false, formats: Array.isArray(output?.formats) ? output.formats.length : 0
         }));
-    }    const formats = normalizeFormats(output, platform);
+    }
+
+    const formats = normalizeFormats(output, platform);
     const audioFormats = normalizeAudioFormats(output);
     console.info('[provider normalized]', JSON.stringify({
         diagnosticId, provider: 'yt-dlp', platform, formats: formats.length
     }));
-    if (!formats.length) {
-        if (isAdultVideoPlatform(platform)) {
-            console.warn('[adult format normalization empty]', JSON.stringify({
-                diagnosticId, platform,
-                rawFormatCount: Array.isArray(output?.formats) ? output.formats.length : 0,
-                formats: (Array.isArray(output?.formats) ? output.formats : []).slice(0, 12).map(f => ({
-                    id: f?.format_id == null ? null : String(f.format_id).slice(0, 40),
-                    height: Number(f?.height || 0) || null,
-                    width: Number(f?.width || 0) || null,
-                    resolution: String(f?.resolution || '').slice(0, 40),
-                    formatNote: String(f?.format_note || '').slice(0, 60),
-                    ext: String(f?.ext || '').slice(0, 12),
-                    vcodec: String(f?.vcodec || '').slice(0, 40),
-                    acodec: String(f?.acodec || '').slice(0, 40),
-                    protocol: String(f?.protocol || '').slice(0, 24)
-                }))
-            }));
-        }
-        const providerFallback = await tryGenDownloadProvider('yt-dlp returned no normalized video formats');
-        if (providerFallback) return providerFallback;
-        const cobaltData = await tryCobaltFallback();
-        if (cobaltData) return cobaltData;
-        throw new Error('No se encontraron calidades de vídeo disponibles.');
+
+    if (!formats.length && !audioFormats.length) {
+        const fallback = await tryGenDownloadProvider('yt-dlp returned no usable formats');
+        if (fallback) return fallback;
+        throw new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.');
     }
 
     const data = {
@@ -1874,18 +1744,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         uploader: typeof output.uploader === 'string' ? output.uploader : 'Desconocido',
         creatorId: String(output.channel_id || output.uploader_id || ''),
         creatorUrl: String(output.channel_url || output.uploader_url || output.playlist_webpage_url || ''),
-        platform,
-        audioFormats,
+        platform, audioFormats,
         formats: formats.map(f => ({
-            quality: f.quality,
-            height: f.height,
-            width: f.width,
-            fps: f.fps,
-            ext: f.ext,
-            filesize: f.filesize,
-            hasAudio: f.hasAudio,
-            canCombineAudio: f.canCombineAudio,
-            bitrateKbps: f.bitrateKbps,
+            quality: f.quality, height: f.height, width: f.width, fps: f.fps,
+            ext: f.ext, filesize: f.filesize, hasAudio: f.hasAudio,
+            canCombineAudio: f.canCombineAudio, bitrateKbps: f.bitrateKbps,
             ...(platform === 'instagram' ? {
                 videoBitrateKbps: f.videoBitrateKbps,
                 totalBitrateKbps: f.totalBitrateKbps,
@@ -1893,9 +1756,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 dynamicRange: f.dynamicRange,
                 formatQuality: f.formatQuality
             } : {}),
-            vcodec: f.vcodec,
-            acodec: f.acodec,
-            formatId: f.formatId
+            vcodec: f.vcodec, acodec: f.acodec, formatId: f.formatId
         }))
     };
 
@@ -1903,9 +1764,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     for (const [key, entry] of infoCache) {
         if (now - entry.time >= INFO_CACHE_TTL) infoCache.delete(key);
     }
-    infoCache.set(url, {
-        time: now,
-        data,
+    cacheInfoEntry(url, {
+        time: now, data, providerName: 'yt-dlp',
+        providerRawMetadata: output
     });
     return data;
 }
