@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - main
+      - feature/android-share-target
 
 permissions:
   contents: read
