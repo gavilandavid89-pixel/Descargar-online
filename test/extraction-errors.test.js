@@ -8,6 +8,7 @@ const cases = [
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
+    ['LOGIN_REQUIRED', 'Fresh cookies (not necessarily logged in) are needed'],
     ['RATE_LIMITED', 'HTTP Error 429: Too Many Requests'],
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
     ['PROVIDER_ERROR', 'Provider returned API error'],
@@ -169,6 +170,7 @@ test('explicit access restrictions and rate limits stop provider fallback', () =
         'HTTP Error 403: Forbidden',
         'HTTP Error 429: Too Many Requests',
         'Sign in to confirm you are not a bot',
+        'Fresh cookies (not necessarily logged in) are needed',
         'This video is private',
         'Age-restricted video',
         'This video is unavailable in your country'
