@@ -30,7 +30,8 @@ const normalizers = [
 ].map(extractFunction).join('\n');
 
 function normalize(input, platform) {
-    const context = { input, platform, Number, String, Boolean, Array, Object };
+    const { getProviderUrlExpiresAt } = require('../download-expiration');
+    const context = { input, platform, Number, String, Boolean, Array, Object, getProviderUrlExpiresAt };
     vm.runInNewContext(
         normalizers + '\nresult = normalizeFormats(input, platform); audio = normalizeAudioFormats(input);',
         context
