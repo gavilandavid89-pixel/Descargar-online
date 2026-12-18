@@ -1213,6 +1213,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         else signal.addEventListener('abort', abortFromCaller, { once: true });
     }
 
+    let stage = 'waiting_for_response';
+    const requestStartedAt = Date.now();
+    console.info('[gendownload extraction request started]', JSON.stringify({ platform, timeoutMs }));
     try {
         const response = await fetch('https://gendownload.com/api/extract', {
             method: 'POST',
@@ -1221,6 +1224,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             redirect: 'error',
             signal: controller.signal
         });
+        stage = 'reading_response_body';
+        console.info('[gendownload extraction response received]', JSON.stringify({
+            platform, status: response.status, elapsedMs: Date.now() - requestStartedAt,
+            contentType: response.headers.get('content-type'),
+            contentLength: Number(response.headers.get('content-length') || 0) || null
+        }));
         if (!response.ok) throw new Error('GenDownload respondió HTTP ' + response.status);
         const payload = await readJsonResponseLimited(response, 2 * 1024 * 1024);
         if (!payload || typeof payload !== 'object' || !Array.isArray(payload.formats) || payload.formats.length > 100) {
@@ -1401,6 +1410,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             })
         };
         return { data, providerFormats, providerAudioFormats, rawProviderMetadata };
+    } catch (error) {
+        console.warn('[gendownload extraction request failed]', JSON.stringify({
+            platform, stage, timeoutMs, elapsedMs: Date.now() - requestStartedAt,
+            name: String(error?.name || 'Error'), code: String(error?.code || ''),
+            message: String(error?.message || error).slice(0, 300)
+        }));
+        throw error;
     } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener('abort', abortFromCaller);
