@@ -15,7 +15,7 @@ const browserGlobals = {
 const nodeGlobals = {
     require: 'readonly', module: 'readonly', exports: 'readonly',
     __dirname: 'readonly', __filename: 'readonly', process: 'readonly',
-    Buffer: 'readonly', console: 'readonly', fetch: 'readonly', URL: 'readonly', URLSearchParams: 'readonly',
+    Buffer: 'readonly', console: 'readonly', fetch: 'readonly', Response: 'readonly', URL: 'readonly', URLSearchParams: 'readonly',
     AbortController: 'readonly', AbortSignal: 'readonly',
     setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
     TextEncoder: 'readonly', TextDecoder: 'readonly', ReadableStream: 'readonly',
