@@ -3,6 +3,8 @@
 importScripts('/share-target.js');
 
 const CACHE_NAME = 'mediagrab-shell-v2';
+const SHARE_INBOX_CACHE = 'mediagrab-share-inbox-v1';
+const SHARE_INBOX_PATH = '/__share-inbox__';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/share-target.js', '/video-resolution.js', '/download-cache.js', '/creator-feed.js', '/text-tone.css'];
 
 self.addEventListener('install', event => {
@@ -22,11 +24,15 @@ self.addEventListener('fetch', event => {
     event.respondWith((async () => {
       try {
         const form = await request.formData();
-        const sharedUrl = self.MediaGrabShareTarget?.extractSharedUrl({url: form.get('url'), text: form.get('text'), title: form.get('title')});
-        if (!sharedUrl) return Response.redirect(new URL('/?share_error=missing', self.location.origin).toString(), 303);
-        const destination = new URL('/', self.location.origin);
-        destination.searchParams.set('shared_url', sharedUrl);
-        return Response.redirect(destination.toString(), 303);
+        const payload = {url: form.get('url'), text: form.get('text'), title: form.get('title')};
+        const sharedUrl = self.MediaGrabShareTarget?.extractSharedUrl(payload) || null;
+        const diagnostics = self.MediaGrabShareTarget?.describeSharedPayload(payload) || null;
+        const inbox = await caches.open(SHARE_INBOX_CACHE);
+        const inboxRequest = new Request(new URL(SHARE_INBOX_PATH, self.location.origin));
+        await inbox.put(inboxRequest, new Response(JSON.stringify({sharedUrl, diagnostics}), {
+          headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'}
+        }));
+        return Response.redirect(new URL('/?share_pending=1', self.location.origin).toString(), 303);
       } catch {
         return Response.redirect(new URL('/?share_error=invalid', self.location.origin).toString(), 303);
       }
