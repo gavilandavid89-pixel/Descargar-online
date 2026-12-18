@@ -14,6 +14,8 @@ La extracción de metadatos y formatos utiliza **un único proveedor por intento
 | Instagram | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
 | Resto de plataformas compatibles | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
 
+El grupo **Resto de plataformas compatibles** incluye X/Twitter, Douyin, Reddit, XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp.
+
 La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
 
 **Ficha inicial de YouTube:** cuando `YOUTUBE_API_KEY` está configurada, `POST /api/info` puede mostrar por separado metadatos oficiales básicos antes de solicitar formatos. Esa ficha no es un proveedor de formatos ni de descarga: no se fusiona con la respuesta de GenDownload y no habilita yt-dlp como respaldo.
