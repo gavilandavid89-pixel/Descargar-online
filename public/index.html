@@ -427,6 +427,7 @@
     <!-- Script Lógica Frontend; calidad mostrada con dimensiones reales -->
     <script src="/video-resolution.js"></script>
     <script src="/download-cache.js"></script>
+    <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js').catch(() => {}));</script>
     <script>
         let currentUrl = '';
         let localCachedResult = null;
@@ -1086,8 +1087,9 @@
                     const imageDownload = document.createElement('button');
                     imageDownload.type = 'button';
                     imageDownload.className = 'w-full mt-2 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-3 rounded-xl transition';
-                    imageDownload.textContent = 'Descargar imagen';
-                    imageDownload.addEventListener('click', () => ejecutarDescargaImagen(data.sourceUrl || currentUrl));
+                    imageDownload.textContent = data.cacheMode ? 'Solo datos guardados' : 'Descargar imagen';
+                    imageDownload.disabled = Boolean(data.cacheMode);
+                    if (!data.cacheMode) imageDownload.addEventListener('click', () => ejecutarDescargaImagen(data.sourceUrl || currentUrl));
                     formatsList.appendChild(imageDownload);
                 }
             }
