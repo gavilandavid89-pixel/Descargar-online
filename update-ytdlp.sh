@@ -84,6 +84,6 @@ PLUGIN_SOURCE="/app/yt_dlp_plugins/extractor/creator_profiles.py"
 if [ -f "$PLUGIN_SOURCE" ]; then
   mkdir -p "$PLUGIN_ROOT/yt_dlp_plugins/extractor"
   cp "$PLUGIN_SOURCE" "$PLUGIN_ROOT/yt_dlp_plugins/extractor/creator_profiles.py"
-  "$PYTHON_VENV/bin/python" -c 'from yt_dlp.globals import plugin_dirs; plugin_dirs.value = ["default"]; from yt_dlp.extractor import gen_extractor_classes; assert any(getattr(cls, "IE_NAME", "") == "xvideos:creator" for cls in gen_extractor_classes()), "XVideos creator plugin was not loaded"'
+  "$PYTHON_VENV/bin/python" -c 'from yt_dlp.globals import plugin_dirs; plugin_dirs.value = ["default"]; from yt_dlp.extractor import gen_extractor_classes; from yt_dlp.plugins import load_all_plugins; load_all_plugins(); assert any(getattr(cls, "IE_NAME", "") == "xvideos:creator" for cls in gen_extractor_classes()), "XVideos creator plugin was not loaded"'
   echo "[yt-dlp] XVideos creator plugin ready."
 fi
