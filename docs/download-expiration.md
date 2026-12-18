@@ -10,3 +10,6 @@ La API devuelve `permissionExpiresAt` y `providerUrlExpiresAt` (este último pue
 El mínimo de cinco minutos no extiende enlaces externos. Si el proveedor entrega un enlace que vence antes, la aplicación no puede alargarlo; debe renovar la fuente con el mismo proveedor cuando el flujo lo permita o informar que no hay una caducidad fiable. La renovación nunca cambia de proveedor por el solo hecho de expirar una URL.
 
 Los TTL de caché de análisis son independientes de los permisos. Esta modificación no cambia el TTL de `infoCache`, no implementa caché persistente y no modifica los flujos independientes de audio, transcripción ni perfiles de creadores.
+
+
+Cada permiso de selección de vídeo queda asociado al snapshot exacto de análisis que lo creó. Así, el TTL general de análisis (2 minutos) puede vencer sin invalidar antes de tiempo una selección cuyo permiso sigue vigente (mínimo 5 minutos). La descarga resuelve la pista desde ese snapshot, no desde una extracción posterior que podría devolver IDs o URLs firmadas diferentes.
