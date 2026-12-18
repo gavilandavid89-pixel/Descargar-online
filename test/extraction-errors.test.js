@@ -198,7 +198,7 @@ test('server applies the shared restriction classifier before invoking GenDownlo
     const fs = require('node:fs');
     const path = require('node:path');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /classifyExtractionFailure, shouldSkipProviderFallback/);
+    assert.ok(server.includes('classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback'));
     assert.match(server, /if \(shouldSkipProviderFallback\(classifiedPrimaryFailure\)\)/);
     assert.match(server, /\[provider fallback skipped\]/);
 });
