@@ -165,7 +165,7 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
 });
 test('los permisos de vídeo conservan el snapshot exacto aunque venza la caché general', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /const tokenCacheEntry = analysisJob\?\.cacheEntry \|\| analysisCacheEntry/);
+    assert.match(server, /const tokenCacheEntry = analysisJob\?\.cacheEntry \|\| analysisCacheEntry \|\| extractionCache/);
     assert.match(server, /toPublicFormat\(format, data\.duration, url, analysisJob\?\.publicTokens, tokenCacheEntry\)/);
     assert.match(server, /const info = requestedCacheEntry\?\.data \|\| await getInfo\(url, platform, false/);
     assert.match(server, /getTemporaryPermissionExpiresAt\(now, tokenCacheEntry \? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL\)/);
