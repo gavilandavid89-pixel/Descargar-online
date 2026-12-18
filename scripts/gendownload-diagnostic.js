@@ -144,10 +144,10 @@ function safeProviderError(data) {
     const value = candidates.find((item) => typeof item === 'string' && item.trim());
     if (!value) return null;
     return value
-        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[redacted-url]')
-        .replace(/(?:token|key|secret|cookie|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, '[redacted-credential]')
-        .replace(/[?&][^\\s"'<>]+/g, '?[redacted-query]')
-        .replace(/[\\u0000-\\u001f\\u007f]/g, ' ')
+        .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+        .replace(/(?:token|key|secret|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+        .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
         .trim()
         .slice(0, 300);
 }
