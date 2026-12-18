@@ -79,9 +79,11 @@ La vista de creador usa un flujo de fuentes escalonado, independiente del provee
 
 La integración de XVideos solo amplía la lectura de perfiles: el extractor upstream de yt-dlp sigue resolviendo los vídeos, formatos y descargas. Los perfiles vacíos, privados, bloqueados o sin publicaciones públicas deben devolver el error real; no se inventan datos ni se eluden controles de acceso.
 
-## Presupuesto de yt-dlp para YouTube
+## Presupuesto de yt-dlp para perfiles de YouTube
 
-Todas las llamadas de yt-dlp usadas para analizar un vídeo de YouTube y consultar su feed de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Esto solo limita yt-dlp en YouTube: no cambia los tiempos de otras plataformas, GenDownload, Cobalt ni YouTube Data API. Si se agota, el sistema pasa a las fuentes de respaldo disponibles y conserva los metadatos oficiales si los obtuvo.
+El presupuesto de yt-dlp de esta sección aplica únicamente a la consulta del feed público de creador cuando se usa el buscador de perfiles, no al análisis ni a la descarga de vídeos de YouTube. En el flujo de vídeo, la matriz de proveedores establece GenDownload como única vía; yt-dlp no se consulta como respaldo.
+
+Las llamadas de yt-dlp usadas para consultar el feed público de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Si se agota, el buscador de perfiles puede recurrir a las fuentes de perfil que tenga disponibles y conserva los metadatos oficiales si los obtuvo. Esta excepción de perfiles no modifica la política de proveedores de vídeo.
 
 ## Subtítulos nativos de TikTok
 
