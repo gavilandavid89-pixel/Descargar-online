@@ -3416,12 +3416,11 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
         let current = url;
         for (let redirects = 0; redirects <= 4; redirects++) {
             await assertPublicHttpsUrl(current);
-            const connectController = new AbortController();
-            const connectTimer = setTimeout(() => connectController.abort(new Error('El proveedor tardó demasiado en abrir la pista de audio.')), 120000);
+            const connectTimeout = createTimeoutSignal(signal, 120000);
             let response;
             try {
                 response = await fetch(current, {
-                    redirect: 'manual', signal: signal || connectController.signal,
+                    redirect: 'manual', signal: connectTimeout.signal,
                     headers: {
                         'User-Agent': 'MediaGrabPro/1.0',
                         Accept: '*/*',
@@ -3430,7 +3429,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                     }
                 });
             } finally {
-                clearTimeout(connectTimer);
+                connectTimeout.cleanup();
             }
             if ([301, 302, 303, 307, 308].includes(response.status)) {
                 const location = response.headers.get('location');
@@ -3531,39 +3530,49 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
     return { stream: output, sourceHost: new URL(url).hostname };
 }
 
-async function downloadGenDownloadAudio(url, destination, signal) {
+async function downloadGenDownloadAudio(url, destination, signal, options = {}) {
     if (!isAllowedGenDownloadStreamUrl(url)) {
         throw new Error('El enlace de audio del proveedor no superó la validación.');
     }
-    let current = url;
-    for (let redirects = 0; redirects <= 4; redirects++) {
-        if (!isAllowedGenDownloadStreamUrl(current)) {
-            throw new Error('El destino de redirección del audio no pertenece a un CDN permitido.');
+    const startedAt = Date.now();
+    const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
+    try {
+        await assertPublicHttpsUrl(url);
+        const opened = openGenDownloadAudioStream(url, timeout.signal, event => {
+            console.warn('[provider audio stream retry]', JSON.stringify({
+                provider: 'gendownload', platform: options.platform || null,
+                formatId: options.formatId || null, attempt: event.attempt,
+                bytesReceived: event.bytesReceived, errorType: event.errorType
+            }));
+        });
+        await pipelineAsync(opened.stream, fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }), {
+            signal: timeout.signal
+        });
+        const stat = await fs.promises.lstat(destination);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 250 * 1024 * 1024) {
+            throw new Error('El archivo de audio recibido está vacío o supera el límite permitido.');
         }
-        await assertPublicHttpsUrl(current);
-        const response = await fetch(current, { redirect: 'manual', signal, headers: { 'User-Agent': 'MediaGrabPro/1.0', Accept: '*/*' } });
-        if ([301,302,303,307,308].includes(response.status)) {
-            const location = response.headers.get('location');
-            await response.body?.cancel().catch(() => {});
-            if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
-            current = new URL(location, current).toString();
-            continue;
-        }
-        if (!response.ok || !response.body) throw new Error('El proveedor no pudo entregar la pista de audio.');
-        const maxBytes = 512 * 1024 * 1024;
-        if (Number(response.headers.get('content-length') || 0) > maxBytes) {
-            await response.body.cancel().catch(() => {});
-            throw new Error('El audio supera el límite de tamaño permitido.');
-        }
-        let received = 0;
-        const limiter = new Transform({ transform(chunk, encoding, callback) {
-            received += chunk.length;
-            callback(received > maxBytes ? new Error('El audio supera el límite de tamaño permitido.') : null, received > maxBytes ? undefined : chunk);
-        }});
-        await pipelineAsync(Readable.fromWeb(response.body), limiter, fs.createWriteStream(destination));
-        return { bytes: received, sourceHost: new URL(current).hostname };
+        console.info('[provider audio received]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            formatId: options.formatId || null, sourceHost: opened.sourceHost,
+            bytes: stat.size, elapsedMs: Date.now() - startedAt
+        }));
+        return { bytes: stat.size, sourceHost: opened.sourceHost, elapsedMs: Date.now() - startedAt };
+    } catch (error) {
+        await fs.promises.rm(destination, { force: true }).catch(() => {});
+        console.warn('[provider audio transfer failed]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            formatId: options.formatId || null,
+            sourceHost: (() => { try { return new URL(url).hostname; } catch { return null; } })(),
+            status: Number.isInteger(error?.status) ? error.status : null,
+            code: error?.code || error?.name || 'GENDOWNLOAD_AUDIO_TRANSFER_FAILED',
+            elapsedMs: Date.now() - startedAt,
+            message: String(error?.message || error).slice(0, 240)
+        }));
+        throw error;
+    } finally {
+        timeout.cleanup();
     }
-    throw new Error('No se pudo resolver el enlace de audio del proveedor.');
 }
 
 async function downloadGenDownloadVideo(url, destination, signal, options = {}) {
@@ -3971,10 +3980,87 @@ app.post('/api/download-audio', async (req, res) => {
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
             const cached = infoCache.get(url);
-            const providerFormat = cached?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
+            let providerFormat = cached?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
-            const result = await downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal);
-            console.info('[audio provider download]', JSON.stringify({ provider: 'gendownload', platform, ext: selected.ext || null, bytes: result.bytes, sourceHost: result.sourceHost }));
+            const downloadSelectedTrack = () => downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
+                platform, formatId: selected.formatId
+            });
+            let result;
+            try {
+                result = await downloadSelectedTrack();
+            } catch (primaryError) {
+                const status = Number(primaryError?.status || 0);
+                const retryableSignedUrlFailure = [401, 403, 404, 410].includes(status) ||
+                    (status >= 500 && status <= 599) ||
+                    /AbortError|TimeoutError|timed out|tiempo límite|GENDOWNLOAD_.*TIMEOUT/i.test(
+                        String(primaryError?.name || '') + ' ' + String(primaryError?.code || '') + ' ' + String(primaryError?.message || '')
+                    );
+                if (platform !== 'youtube' || !retryableSignedUrlFailure ||
+                    controller.signal.aborted || clientDisconnected) throw primaryError;
+
+                console.warn('[youtube GenDownload audio signed URL refresh]', JSON.stringify({
+                    formatId: selected.formatId, status: status || null,
+                    reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
+                }));
+                try {
+                    const refreshedExternal = await getGenDownloadInfo(url, platform, controller.signal, {
+                        timeoutMs: 60000, diagnosticId: info?.diagnosticId
+                    });
+                    if (!refreshedExternal?.data || !Array.isArray(refreshedExternal.providerAudioFormats)) {
+                        throw new Error('GenDownload no devolvió pistas de audio válidas al renovar el enlace firmado.');
+                    }
+                    const refreshedCandidate = refreshedExternal.providerAudioFormats.find(item =>
+                        String(item.formatId) === String(selected.formatId)
+                    );
+                    const sameTrack = refreshedCandidate &&
+                        String(refreshedCandidate.ext || '').toLowerCase() === String(selected.ext || '').toLowerCase() &&
+                        ['audioCodec', 'bitrateKbps', 'sampleRateHz', 'bitDepth', 'channels'].every(key => {
+                            const expected = selected[key] == null ? null : selected[key];
+                            const actual = refreshedCandidate[key] == null ? null : refreshedCandidate[key];
+                            return expected === actual;
+                        }) &&
+                        isAllowedGenDownloadStreamUrl(refreshedCandidate.url);
+                    console.info('[youtube GenDownload audio refreshed format match]', JSON.stringify({
+                        selectedFormatId: selected.formatId,
+                        candidateFound: Boolean(refreshedCandidate),
+                        sameTrack: Boolean(sameTrack),
+                        extMatches: Boolean(refreshedCandidate &&
+                            String(refreshedCandidate.ext || '').toLowerCase() === String(selected.ext || '').toLowerCase()),
+                        audioCodecMatches: Boolean(refreshedCandidate &&
+                            (refreshedCandidate.audioCodec || null) === (selected.audioCodec || null)),
+                        candidateUrlAllowed: Boolean(refreshedCandidate && isAllowedGenDownloadStreamUrl(refreshedCandidate.url))
+                    }));
+                    if (!sameTrack) throw new Error('GenDownload no devolvió la misma pista de audio al renovar el enlace firmado.');
+                    const refreshedEntry = {
+                        time: Date.now(), data: refreshedExternal.data,
+                        providerFormats: refreshedExternal.providerFormats || [],
+                        providerAudioFormats: refreshedExternal.providerAudioFormats,
+                        providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
+                        providerName: 'gendownload'
+                    };
+                    cacheInfoEntry(url, refreshedEntry);
+                    if (tokenEntry && typeof tokenEntry === 'object') tokenEntry.cacheEntry = refreshedEntry;
+                    providerFormat = refreshedCandidate;
+                    await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
+                    result = await downloadSelectedTrack();
+                    console.info('[youtube GenDownload audio signed URL refresh success]', JSON.stringify({
+                        formatId: selected.formatId, sourceHost: result.sourceHost,
+                        bytes: result.bytes, elapsedMs: result.elapsedMs
+                    }));
+                } catch (refreshError) {
+                    console.warn('[youtube GenDownload audio signed URL refresh failed]', JSON.stringify({
+                        formatId: selected.formatId,
+                        code: refreshError?.code || refreshError?.name || 'refresh_failed',
+                        status: Number.isInteger(refreshError?.status) ? refreshError.status : null,
+                        message: String(refreshError?.message || refreshError).slice(0, 220)
+                    }));
+                    throw refreshError;
+                }
+            }
+            console.info('[audio provider download]', JSON.stringify({
+                provider: 'gendownload', platform, ext: selected.ext || null,
+                bytes: result.bytes, sourceHost: result.sourceHost
+            }));
         } else {
             const base = buildBaseArgs(platform);
             const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
