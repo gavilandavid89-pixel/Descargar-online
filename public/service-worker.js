@@ -33,37 +33,22 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   // Never cache API responses: they can contain short-lived permissions or provider URLs.
   if (url.pathname.startsWith('/api/')) return;
+  if (request.mode !== 'navigate' && request.destination !== 'script' &&
+      request.destination !== 'style' && !url.pathname.startsWith('/')) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match('/');
-      const refresh = fetch(request).then(response => {
-        if (response && response.ok) cache.put('/', response.clone());
-        return response;
-      }).catch(() => null);
-      if (cached) {
-        event.waitUntil(refresh.then(() => undefined));
-        return cached;
-      }
-      return (await refresh) || Response.error();
-    })());
-    return;
-  }
-
-  if (request.destination === 'script' || request.destination === 'style' || url.pathname.startsWith('/')) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request);
-      const refresh = fetch(request).then(response => {
-        if (response && response.ok) cache.put(request, response.clone());
-        return response;
-      }).catch(() => null);
-      if (cached) {
-        event.waitUntil(refresh.then(() => undefined));
-        return cached;
-      }
-      return (await refresh) || Response.error();
-    })());
-  }
+  const cacheKey = request.mode === 'navigate' ? '/' : request;
+  const refresh = caches.open(CACHE_NAME).then(cache =>
+    fetch(request).then(response => {
+      if (response && response.ok) cache.put(cacheKey, response.clone());
+      return response;
+    })
+  );
+  // Extend the event lifetime for background refresh; this is registered synchronously.
+  event.waitUntil(refresh.then(() => undefined).catch(() => undefined));
+  event.respondWith(
+    caches.open(CACHE_NAME)
+      .then(cache => cache.match(cacheKey))
+      .then(cached => cached || refresh)
+      .catch(() => refresh)
+  );
 });
