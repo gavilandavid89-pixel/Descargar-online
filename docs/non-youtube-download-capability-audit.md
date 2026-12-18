@@ -26,7 +26,7 @@ La auditoría separa tres cosas que antes podían confundirse:
 | TikTok | Descarga y MP3 verificados en el E2E de la aplicación | Funciona en la muestra probada. |
 | Instagram | Descarga y MP3 verificados en el E2E de la aplicación | Funciona en la muestra probada. |
 | Facebook | Descarga y MP3 verificados en el E2E de la aplicación | Funciona en la muestra probada. |
-| RedTube | Descarga verificada por yt-dlp | Conservar. |
+| RedTube | Descargó en una ejecución anterior, pero no obtuvo descarga verificada en la muestra de la ejecución actual | Resultado inconsistente; repetir con otra URL pública antes de decidir. |
 | XNXX | Descarga verificada por yt-dlp | Conservar. |
 | XHamster | Sin descarga verificada en la muestra | No alcanza para retirar el sitio. |
 | XVideos | Descarga verificada por yt-dlp en la nueva matriz | Conservar; el extractor de vídeo y el listado de creador tienen pruebas separadas. |
