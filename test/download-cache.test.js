@@ -11,6 +11,14 @@ const htmlSource = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
 const workflowSource = fs.readFileSync(path.join(root, '.github/workflows/provider-tests.yml'), 'utf8');
 const serviceWorkerSource = fs.readFileSync(path.join(root, 'public/service-worker.js'), 'utf8');
 
+test('normaliza URLs de caché sin barras finales ni parámetros temporales', () => {
+  const browserWindow = {};
+  vm.runInNewContext(cacheSource, { window: browserWindow, URL });
+  const normalizeUrl = browserWindow.MediaGrabLocalCache.normalizeUrl;
+  assert.equal(normalizeUrl('https://Example.com/video/'), 'https://example.com/video');
+  assert.equal(normalizeUrl('https://example.com/watch?v=abc&si=temporary'), 'https://example.com/watch?v=abc');
+});
+
 test('la caché persistente vive en IndexedDB del navegador', () => {
   assert.match(cacheSource, /indexedDB\.open\(DB_NAME, DB_VERSION\)/);
   assert.match(cacheSource, /const DB_NAME = 'mediagrab-local-cache'/);
@@ -41,7 +49,6 @@ test('la interfaz muestra primero datos locales y bloquea descargas con permisos
   assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
 });
-test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
 test('el E2E de YouTube usa un segundo enlace público en lugar del Short que fallaba', () => {
   assert.match(workflowSource, /https:\/\/youtube\.com\/shorts\/XGDsI4Ky1Xg\?si=Doh5bREMlY2GjShb/);
   assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
