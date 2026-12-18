@@ -7,9 +7,9 @@ const path = require('node:path');
 
 const audit = fs.readFileSync(path.join(__dirname, 'platform-download-audit.js'), 'utf8');
 
-test('download audit covers the 12 configured non-YouTube sample sites', () => {
+test('download audit covers the 14 configured non-YouTube sample sites', () => {
     for (const platform of [
-        'x', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'redtube',
+        'x', 'douyin', 'reddit', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'redtube',
         'youporn', 'tube8', 'spankbang', 'eporner', 'tnaflix', 'xnxx'
     ]) {
         assert.ok(audit.includes("['" + platform + "',"));
