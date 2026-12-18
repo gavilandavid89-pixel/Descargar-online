@@ -142,9 +142,9 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     const providerAttemptStart = source.indexOf('const tryGenDownloadProvider = async');
     const providerAttemptEnd = source.indexOf('// YouTube tiene un único proveedor', providerAttemptStart);
     const providerAttempt = source.slice(providerAttemptStart, providerAttemptEnd);
-    assert.match(providerAttempt, /if \\(genDownloadAttempted \\|\\|/);
-    assert.match(providerAttempt, /providerPolicy\\.primary !== 'gendownload'/);
-    assert.match(providerAttempt, /!canUseFallback\\(platform, 'gendownload'\\)/);
+    assert.match(providerAttempt, /if \(genDownloadAttempted \|\|/);
+    assert.match(providerAttempt, /providerPolicy\.primary !== 'gendownload'/);
+    assert.match(providerAttempt, /!canUseFallback\(platform, 'gendownload'\)/);
     assert.match(providerAttempt, /return null;/);
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{/g) || []).length, 1);
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
@@ -154,7 +154,7 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     const youtubeEnd = source.indexOf("\n    const extractArgs", youtubeStart);
     const youtubeBlock = source.slice(youtubeStart, youtubeEnd);
     assert.match(youtubeBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
-    assert.match(youtubeBlock, /if \\(result\\) return result/);
+    assert.match(youtubeBlock, /if \(result\) return result/);
     assert.match(youtubeBlock, /throw error/);
     assert.doesNotMatch(youtubeBlock, /runYtDlp\(/);
     assert.doesNotMatch(source.slice(youtubeStart), /downloadYoutubeGenDownloadFallback/);
