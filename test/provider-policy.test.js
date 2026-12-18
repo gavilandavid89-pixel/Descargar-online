@@ -143,8 +143,9 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.equal((source.match(/getGenDownloadInfo\(url, platform, providerSignal, \{/g) || []).length, 1);
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
     assert.doesNotMatch(source, /raceProviders\s*\(/);
-    const youtubeStart = source.indexOf("if (platform === 'youtube') {");
-    const youtubeEnd = source.indexOf("\n    try {", youtubeStart);
+    const getInfoStart = source.indexOf('async function getInfo(');
+    const youtubeStart = source.indexOf("if (platform === 'youtube') {", getInfoStart);
+    const youtubeEnd = source.indexOf("\n    const extractArgs", youtubeStart);
     const youtubeBlock = source.slice(youtubeStart, youtubeEnd);
     assert.match(youtubeBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
     assert.match(youtubeBlock, /if \(primaryGenDownload\) return primaryGenDownload/);
