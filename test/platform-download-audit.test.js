@@ -19,8 +19,8 @@ test('download audit covers the 12 configured non-YouTube sample sites', () => {
 });
 
 test('download audit skips GenDownload after a classified source access restriction', () => {
-    assert.match(audit, /classifyExtractionFailure\\(platform, ytDlp\\.error/);
-    assert.match(audit, /shouldSkipProviderFallback\\(primaryFailure\\)/);
+    assert.ok(audit.includes('classifyExtractionFailure(platform, ytDlp.error'));
+    assert.ok(audit.includes('shouldSkipProviderFallback(primaryFailure)'));
     assert.ok(audit.includes('notAttempted: true, reason: primaryFailure?.code'));
 });
 
