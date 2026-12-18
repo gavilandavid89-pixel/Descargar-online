@@ -135,7 +135,7 @@ function classifyExtractionFailure(platform, detail) {
 }
 
 function isExplicitlyRestrictedAvailability(value) {
-    const availability = String(value || '').trim().toLowerCase().replace(/[\\s-]+/g, '_');
+    const availability = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
     return /^(?:private|restricted|login_required|requires_auth(?:entication)?|age_restricted|region_restricted|subscriber_only|members_only|premium_only|paid_only|unavailable|deleted|removed)$/.test(availability);
 }
 
