@@ -2685,6 +2685,47 @@ app.post('/api/creator/feed', async (req, res) => {
         res.setHeader('Cache-Control', 'private, max-age=15');
         res.json(response);
     } catch (error) {
+        const detail = String(error?.stderr || error?.message || error || '');
+        // TikTok may challenge a public profile page while video metadata remains
+        // available. Return an explicit partial profile instead of a hard API error.
+        if (platform === 'tiktok' && !cursor &&
+            /Failed to parse JSON|JSONDecodeError|<!doctype\\s+html|<html[\\s>]/i.test(detail)) {
+            let handle = '';
+            try {
+                const parsed = new URL(url);
+                handle = parsed.pathname.match(/^\\/@([A-Za-z0-9._-]{1,64})\\/?$/)?.[1] || '';
+            } catch {}
+            if (handle) {
+                const partial = {
+                    creator: {
+                        id: handle,
+                        url: 'https://www.tiktok.com/@' + encodeURIComponent(handle),
+                        title: handle,
+                        description: '',
+                        thumbnail: '',
+                        subscribers: null,
+                        platform: 'tiktok'
+                    },
+                    entries: [],
+                    nextCursor: null,
+                    hasMore: false,
+                    sort: 'recent',
+                    source: 'tiktok-public-profile-fallback',
+                    supportedSorts: ['recent'],
+                    notice: 'TikTok identificó el perfil, pero está bloqueando temporalmente la lista de publicaciones. Las estadísticas y publicaciones no están disponibles en este momento.',
+                    diagnosticId: crypto.randomBytes(6).toString('hex'),
+                    diagnosticStatus: 'partial',
+                    diagnosticCode: 'ACCESS_RESTRICTED'
+                };
+                console.info('[creator feed partial]', JSON.stringify({
+                    diagnosticId: partial.diagnosticId, diagnosticCode: partial.diagnosticCode,
+                    platform, handle, reason: 'public-profile-challenge'
+                }));
+                creatorFeedCache.set(cacheKey, { time: Date.now(), data: partial });
+                res.setHeader('Cache-Control', 'private, max-age=15');
+                return res.json(partial);
+            }
+        }
         const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
         const detail = String(error?.stderr || error?.message || error || '');
         const diagnosticId = crypto.randomBytes(6).toString('hex');
