@@ -47,7 +47,7 @@
       'quality', 'resolution', 'formatNote', 'width', 'height', 'fps', 'ext',
       'vcodec', 'acodec', 'hasAudio', 'canCombineAudio', 'filesize',
       'filesizeApprox', 'filesizeExact', 'bitrateKbps', 'videoBitrateKbps',
-      'rateBps', 'rateApproximate', 'totalBitrateKbps', 'sourceLabel'
+      'rateBps', 'rateApproximate', 'totalBitrateKbps', 'sourceLabel', 'qualityUnverified', 'metadataVerified'
     ];
     const result = {};
     for (const key of allowed) {
