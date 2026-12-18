@@ -1532,8 +1532,9 @@
                     const key = new Request(new URL('/__share-inbox__', window.location.origin));
                     const response = await inbox.match(key);
                     if (response) {
-                        inboxData = await response.json();
+                        const stored = await response.json();
                         await inbox.delete(key);
+                        if (Number.isFinite(stored.createdAt) && Date.now() - stored.createdAt <= 5 * 60 * 1000) inboxData = stored;
                     }
                 } catch {}
             }
