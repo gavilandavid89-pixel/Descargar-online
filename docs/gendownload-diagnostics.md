@@ -22,6 +22,12 @@ The `GenDownload upstream diagnostics` workflow runs for pull requests targeting
 
 A GitHub-hosted runner tests the provider from GitHub's network. It does **not** represent Render's outbound network path. Compare its timings with Render only after running the same script from a shell attached to the Render service (or a temporary, isolated diagnostic worker). The currently connected Render controls expose logs and service management, but not an interactive container shell; therefore this repository workflow cannot itself claim a Render-network measurement. Do not add a public unauthenticated diagnostic route to the production web service.
 
+## Provider error responses
+
+The public API documentation describes successful JSON responses but does not define an error-body schema or map HTTP error codes to causes. The application now reads at most 4 KiB from non-2xx extraction responses, extracts only a short error/code field, and redacts URLs, query strings and credential-like values before logging. Raw provider error bodies are never logged. This instrumentation is intended to distinguish a video-specific rejection (for example, an unavailable item) from a provider-side failure on the next reproducible 422.
+
+The documentation's health example includes queue counts, but the measured response in the diagnostic run contained only `{"ok":true}`. Treat queue/proxy fields as optional rather than assuming they are always returned.
+
 ## Reading results
 
 - Health endpoint failure plus extraction failure: likely broad provider reachability/availability issue, subject to repeat testing.
