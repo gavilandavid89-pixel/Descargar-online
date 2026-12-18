@@ -41,8 +41,8 @@ test('la interfaz muestra primero datos locales y bloquea descargas con permisos
   assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
 });
-
+test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
 test('el E2E de YouTube usa un segundo enlace público en lugar del Short que fallaba', () => {
-  assert.match(workflowSource, /https:\/\/www\.youtube\.com\/watch\?v=jNQXAC9IVRw/);
+  assert.match(workflowSource, /https:\/\/youtube\.com\/shorts\/XGDsI4Ky1Xg\?si=Doh5bREMlY2GjShb/);
   assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
 });
