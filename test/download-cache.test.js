@@ -43,6 +43,6 @@ test('la interfaz muestra primero datos locales y bloquea descargas con permisos
 });
 
 test('el E2E de YouTube usa un segundo enlace público en lugar del Short que fallaba', () => {
-  assert.match(workflowSource, /https:\/\/www\.youtube\.com\/watch\?v=aqz-KE-bpKQ/);
+  assert.match(workflowSource, /https:\/\/www\.youtube\.com\/watch\?v=jNQXAC9IVRw/);
   assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
 });
