@@ -34,7 +34,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/too many requests|rate.?limit|http error 429|status code 429|server returned 429|temporarily rate limited/.test(text)) {
         return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
-    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
+    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|fresh cookies|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
         return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
     }
 
