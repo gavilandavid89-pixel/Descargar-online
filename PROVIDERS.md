@@ -52,6 +52,12 @@ La matriz describe la política general vigente. Si las pruebas demuestran que u
 5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
 6. **Sin llamadas redundantes:** un resultado exitoso del principal termina la selección de proveedor; no se llama al respaldo para comparar calidades ni para buscar datos adicionales.
 
+### YouTube: enlaces firmados y verificación de calidad
+
+GenDownload entrega YouTube mediante enlaces firmados del endpoint secuencial `/api/stream`, que no admite rangos de bytes. No se debe ejecutar FFprobe remoto sobre esos enlaces antes de la descarga: la inspección consume un prefijo del stream y puede invalidar el enlace que después necesita la descarga. La calidad se verifica sobre el archivo recibido, antes de entregarlo; si el proveedor declaró una etiqueta como 720p, las dimensiones reales deben coincidir con ese nivel. Mientras no se descargue el archivo, la calidad se presenta como no verificada.
+
+La transcripción tiene un permiso opaco independiente del token de descarga/audio. Cuando GenDownload no ofrece una pista de audio separada, yt-dlp puede extraer `bestaudio/best` directamente desde la URL original para transcripción. Esto no cambia el proveedor exclusivo de descarga de YouTube ni crea una opción de descarga de audio; Groq continúa siendo el proveedor de transcripción configurado.
+
 ### Papel de FFprobe
 
 FFprobe no es un proveedor de extracción de metadatos ni participa en la selección/fallback de proveedores. Se reserva para verificaciones técnicas que lo necesiten, por ejemplo confirmar que un archivo descargado contiene las pistas esperadas, comprobar códecs, dimensiones o duración, o validar la integridad del resultado.
