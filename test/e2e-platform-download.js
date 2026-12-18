@@ -291,14 +291,18 @@ async function testPlatform(platform,rawUrl,hosts){
    verifiedByFfprobe:true,
    heightMatches,widthMatches,headerMatches,
    effectiveQualityHeight:qualityHeight,
-   note:selectedHeight===0?'La calidad no estaba verificada antes de descargar; FFprobe detectó las dimensiones reales del archivo.':'FFprobe verificó dimensiones reales; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor'
+   note:expectedQualityHeight===0
+    ? 'El proveedor no declaró un nivel numérico; FFprobe verificó las dimensiones reales del archivo.'
+    : (selectedHeight===0
+      ? 'El nivel declarado por el proveedor ('+expectedQualityHeight+'p) se contrastó con FFprobe después de descargar.'
+      : 'FFprobe verificó la calidad seleccionada; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor')
   };
   if(!heightMatches)
-   throw new Error('La calidad seleccionada era '+selectedHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
+   throw new Error('La calidad declarada/seleccionada era '+expectedQualityHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
   if(!headerMatches)
    throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
   if(!widthMatches)
-   throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+selected.width+' px)');
+   throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+reportedWidth+' px)');
   p.download.success=true;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   p.download.selectedProvider=p.formats.selectedProvider||null;
