@@ -13,9 +13,9 @@ function safeUrl(value) {
   try { const u = new URL(value); return u.origin + u.pathname; } catch { return '[invalid-url]'; }
 }
 function safeError(value) {
-  return String(value || '').replace(/https?:\\/\\/[^\\s'"<>]+/gi, raw => {
+  return String(value || '').replace(/https?:\/\/[^\s'"<>]+/gi, raw => {
     try { const u = new URL(raw); return u.origin + u.pathname + (u.search ? '?[redacted]' : ''); } catch { return '[url-redacted]'; }
-  }).replace(/(cookie|authorization|token|signature|password|api[_-]?key)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]');
+  }).replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
 }
 async function request(url, options, timeoutMs) {
   const controller = new AbortController();
