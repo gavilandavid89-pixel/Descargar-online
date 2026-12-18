@@ -389,8 +389,8 @@
                 <button id="transcriptionUploadTab" type="button" class="rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300">Subir archivo</button>
             </div>
             <div id="transcriptionSourcePanel" class="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
-                <h3 class="text-sm font-semibold text-slate-100">Pista de audio del enlace</h3>
-                <p class="mt-1 text-xs text-slate-400">Solo se muestran las pistas que el extractor encontró realmente.</p>
+                <h3 class="text-sm font-semibold text-slate-100">Audio del enlace</h3>
+                <p class="mt-1 text-xs text-slate-400">La transcripción extrae el audio directamente desde la plataforma con yt-dlp, de forma independiente del proveedor de descarga.</p>
                 <label for="transcriptionAudioFormat" class="mt-4 mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Formato y parámetros disponibles</label>
                 <select id="transcriptionAudioFormat" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm text-slate-100"></select>
             </div>
@@ -627,6 +627,7 @@
             const transcriptionActionWrap = document.getElementById('transcriptionActionWrap');
             if (transcriptionActionWrap) transcriptionActionWrap.hidden = true;
             currentAudioFormats = [];
+            currentTranscriptionSourceToken = '';
             renderTranscriptionAudioOptions([]);
             audioButton?.removeAttribute('data-format-id');
             if (audioButton) audioButton.dataset.mode = '';
@@ -799,6 +800,7 @@
         });
 
         let currentAudioFormats = [];
+        let currentTranscriptionSourceToken = '';
         let transcriptionMode = 'source';
         function audioTechnicalLabel(format, includeSize = false) {
             const parts = [];
@@ -866,7 +868,8 @@
             );
         }
         function setTranscriptionMode(mode) {
-            transcriptionMode = mode === 'source' && currentAudioFormats.length ? 'source' : 'upload';
+            const hasSource = currentAudioFormats.length > 0 || Boolean(currentTranscriptionSourceToken);
+            transcriptionMode = mode === 'source' && hasSource ? 'source' : 'upload';
             document.getElementById('transcriptionSourcePanel').classList.toggle('hidden', transcriptionMode !== 'source');
             document.getElementById('transcriptionUploadPanel').classList.toggle('hidden', transcriptionMode !== 'upload');
             document.getElementById('transcriptionSourceTab').className = transcriptionMode === 'source'
@@ -876,26 +879,35 @@
                 ? 'rounded-xl border border-amber-300/50 bg-slate-800 px-3 py-3 text-sm font-semibold text-amber-100'
                 : 'rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300';
         }
-        function renderTranscriptionAudioOptions(formats) {
+        function renderTranscriptionAudioOptions(formats, transcriptionSource = null) {
             const select = document.getElementById('transcriptionAudioFormat');
             const sourcePanel = document.getElementById('transcriptionSourcePanel');
             const sourceTab = document.getElementById('transcriptionSourceTab');
             select.replaceChildren();
             currentAudioFormats = deduplicateAudioChoices(formats);
-            currentAudioFormats.forEach(format => {
+            currentTranscriptionSourceToken = /^[a-f0-9]{36}$/.test(String(transcriptionSource?.formatId || ''))
+                ? String(transcriptionSource.formatId) : '';
+            const transcriptionChoices = currentAudioFormats.length
+                ? currentAudioFormats
+                : (currentTranscriptionSourceToken ? [{
+                    formatId: currentTranscriptionSourceToken,
+                    label: 'Extraer audio directamente con yt-dlp'
+                }] : []);
+            transcriptionChoices.forEach(format => {
                 const option = document.createElement('option');
                 option.value = String(format.formatId || '');
-                option.textContent = audioTechnicalLabel(format);
+                option.textContent = format.label || audioTechnicalLabel(format);
                 select.appendChild(option);
             });
-            const available = currentAudioFormats.length > 0 && currentAudioFormats.every(format => /^[a-f0-9]{36}$/.test(String(format.formatId || '')));
+            const available = transcriptionChoices.length > 0 &&
+                transcriptionChoices.every(format => /^[a-f0-9]{36}$/.test(String(format.formatId || '')));
             sourcePanel.classList.toggle('hidden', !available);
             sourceTab.hidden = !available;
             sourceTab.disabled = !available;
             sourceTab.classList.toggle('opacity-40', !available);
             sourceTab.parentElement.classList.toggle('grid-cols-1', !available);
             sourceTab.parentElement.classList.toggle('grid-cols-2', available);
-            select.disabled = currentAudioFormats.length <= 1 || !available;
+            select.disabled = transcriptionChoices.length <= 1 || !available;
             if (!available && transcriptionMode === 'source') setTranscriptionMode('upload');
         }
         function formatExpiryTimestamp(value) {
@@ -1109,14 +1121,15 @@
             audioActionWrap.hidden = isImage || availableAudioFormats.length === 0;
             audioExpiryNotice.hidden = isImage || availableAudioFormats.length !== 1;
             audioExpiryNotice.textContent = availableAudioFormats.length === 1 ? expirationNotice(availableAudioFormats[0]) : '';
-            document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode);
+            document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode) || !data.transcriptionSource?.formatId;
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
-            renderTranscriptionAudioOptions(availableAudioFormats);
+            renderTranscriptionAudioOptions(availableAudioFormats, data.transcriptionSource);
             const transcriptionAudioSelect = document.getElementById('transcriptionAudioFormat');
             if (preserveInteraction && previousTranscriptionAudioId &&
-                availableAudioFormats.some(format => String(format.formatId) === previousTranscriptionAudioId)) {
+                (availableAudioFormats.some(format => String(format.formatId) === previousTranscriptionAudioId) ||
+                    currentTranscriptionSourceToken === previousTranscriptionAudioId)) {
                 transcriptionAudioSelect.value = previousTranscriptionAudioId;
             }
             if (preserveInteraction && previousAudioMenuOpen && availableAudioFormats.length > 1) {
@@ -1344,8 +1357,9 @@
         }
         function openTranscriptionModal() {
             transcriptionModal.classList.remove('hidden');
-            setTranscriptionMode(currentAudioFormats.length ? 'source' : 'upload');
-            (currentAudioFormats.length ? document.getElementById('transcriptionAudioFormat') : document.getElementById('transcriptionFile'))?.focus();
+            const hasSource = currentAudioFormats.length > 0 || Boolean(currentTranscriptionSourceToken);
+            setTranscriptionMode(hasSource ? 'source' : 'upload');
+            (hasSource ? document.getElementById('transcriptionAudioFormat') : document.getElementById('transcriptionFile'))?.focus();
         }
         function closeTranscriptionModal() { transcriptionModal.classList.add('hidden'); }
         document.getElementById('openTranscriptionButton')?.addEventListener('click', openTranscriptionModal);
@@ -1398,8 +1412,9 @@
             transcriptionDownload.dataset.url = '';
             if (transcriptionMode === 'source') {
                 const formatId = document.getElementById('transcriptionAudioFormat').value;
-                if (!formatId || !currentAudioFormats.some(format => String(format.formatId) === formatId)) {
-                    transcriptionError.textContent = 'Selecciona una pista de audio disponible para este enlace.';
+                if (!formatId || (!currentAudioFormats.some(format => String(format.formatId) === formatId) &&
+                    currentTranscriptionSourceToken !== formatId)) {
+                    transcriptionError.textContent = 'No hay una fuente de audio válida para este enlace.';
                     transcriptionError.classList.remove('hidden');
                     return;
                 }
