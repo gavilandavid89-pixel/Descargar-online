@@ -7,7 +7,7 @@ MediaGrab Pro mantiene una caché persistente por navegador mediante IndexedDB y
 - Título, autor/canal, duración, visualizaciones y likes.
 - Miniatura HTTPS sin parámetros de consulta ni fragmentos.
 - Plataforma y tipo de medio.
-- Descripción técnica de formatos: dimensiones, resolución, códecs, FPS, tamaño y bitrate cuando existen.
+- Descripción técnica de formatos: dimensiones, resolución, códecs, FPS, tamaño y bitrate cuando existen, junto con el estado de calidad verificada/no verificada.
 
 La caché tiene un límite de 120 elementos y 30 días de antigüedad. Al superar cualquiera de esos límites, los registros más antiguos se eliminan.
 
