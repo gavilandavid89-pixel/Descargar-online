@@ -2843,9 +2843,9 @@ app.post('/api/formats', async (req, res) => {
         // El token conserva el snapshot exacto durante toda su vida útil.
         // La caché general puede vencer a los 2 min; el permiso mínimo dura 5 min.
         const tokenCacheEntry = analysisJob?.cacheEntry || analysisCacheEntry || extractionCache;
-        // Si GenDownload es necesario, su inspección FFprobe se ejecuta en segundo plano
-        // con presupuesto y concurrencia acotados. Nunca bloquea la respuesta de formatos.
-        // La calidad definitiva siempre se valida sobre el archivo descargado antes de entregarlo.
+        // Solo se inspeccionan en segundo plano URLs que admiten rangos y no se consumen.
+        // Los streams firmados secuenciales de GenDownload se reservan para la descarga;
+        // su calidad se verifica sobre el archivo recibido antes de entregarlo.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = data.extractionStatus === 'bot_challenge'
