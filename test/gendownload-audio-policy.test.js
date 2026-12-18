@@ -50,6 +50,7 @@ test('refreshes signed URLs for authorization, expiry and upstream server failur
 test('refreshes on transport timeouts but not on permanent local validation errors', () => {
     assert.equal(shouldRefreshGenDownloadAudioUrl({ name: 'AbortError' }), true);
     assert.equal(shouldRefreshGenDownloadAudioUrl({ code: 'GENDOWNLOAD_HEADERS_TIMEOUT' }), true);
+    assert.equal(shouldRefreshGenDownloadAudioUrl({ code: 'ABORT_ERR', message: 'The operation was aborted' }), true);
     assert.equal(shouldRefreshGenDownloadAudioUrl({ message: 'URL no permitida' }), false);
     assert.equal(shouldRefreshGenDownloadAudioUrl({ status: 413 }), false);
 });
