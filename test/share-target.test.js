@@ -35,7 +35,8 @@ test('service worker intercepts the share POST and forwards only the sanitized p
   assert.match(worker, /request\.method === 'POST' && url\.pathname === '\/share-target'/);
   assert.match(worker, /request\.formData\(\)/);
   assert.match(worker, /extractSharedUrl/);
-  assert.match(worker, /inbox\.put\(inboxRequest/);\n  assert.match(worker, /share_pending=1/);\n  assert.match(worker, /createdAt: Date\.now\(\)/);\n  assert.doesNotMatch(worker, /searchParams\.set\('shared_url'/);
+  assert.match(worker, /inbox\.put\(inboxRequest/);
+  assert.match(worker, /share_pending=1/);\n  assert.match(worker, /createdAt: Date\.now\(\)/);\n  assert.doesNotMatch(worker, /searchParams\.set\('shared_url'/);
   assert.doesNotMatch(worker, /cookieStore|document\.cookie|Authorization/i);
 });
 
@@ -81,7 +82,8 @@ test('service worker keeps the payload in a local one-shot cache instead of redi
 test('page consumes and deletes local share diagnostics before submitting the sanitized URL', () => {
   const page = read('public/index.html');
   assert.match(page, /caches\.open\('mediagrab-share-inbox-v1'\)/);
-  assert.match(page, /await inbox\.delete\(key\)/);\n  assert.match(page, /Date\.now\(\) - stored\.createdAt <= 5 \* 60 \* 1000/);
+  assert.match(page, /await inbox\.delete\(key\)/);
+  assert.match(page, /Date\.now\(\) - stored\.createdAt <= 5 \* 60 \* 1000/);
   assert.match(page, /Datos recibidos al compartir/);
   assert.match(page, /details\.textContent = lines\.join/);
   assert.match(page, /form\.requestSubmit\(\)/);
