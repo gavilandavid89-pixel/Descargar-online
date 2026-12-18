@@ -26,4 +26,34 @@ function shouldRefreshGenDownloadAudioUrl(error) {
     return /AbortError|TimeoutError|timed out|tiempo límite|GENDOWNLOAD_.*TIMEOUT/i.test(detail);
 }
 
-module.exports = { isSameGenDownloadAudioTrack, shouldRefreshGenDownloadAudioUrl };
+async function downloadGenDownloadAudioWithRefresh(options) {
+    const {
+        platform, selected, initialFormat, download, refresh,
+        isAllowed, canRetry = () => true, onRefreshStart = () => {}, onRefreshed = () => {}
+    } = options || {};
+    try {
+        return { result: await download(initialFormat), format: initialFormat, refreshed: false };
+    } catch (primaryError) {
+        if (platform !== 'youtube' || !shouldRefreshGenDownloadAudioUrl(primaryError) || !canRetry()) {
+            throw primaryError;
+        }
+        onRefreshStart(primaryError);
+        const refreshed = await refresh(primaryError);
+        const candidates = Array.isArray(refreshed?.providerAudioFormats) ? refreshed.providerAudioFormats : [];
+        const candidate = candidates.find(item =>
+            String(item?.formatId || '') === String(selected?.formatId || '')
+        );
+        if (!isSameGenDownloadAudioTrack(selected, candidate) || !isAllowed(candidate?.url)) {
+            throw new Error('GenDownload no devolvió la misma pista de audio al renovar el enlace firmado.');
+        }
+        onRefreshed(refreshed, candidate);
+        const result = await download(candidate);
+        return { result, format: candidate, refreshed: true };
+    }
+}
+
+module.exports = {
+    isSameGenDownloadAudioTrack,
+    shouldRefreshGenDownloadAudioUrl,
+    downloadGenDownloadAudioWithRefresh
+};
