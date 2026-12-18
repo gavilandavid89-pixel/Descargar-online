@@ -4,7 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
     isSameGenDownloadAudioTrack,
-    shouldRefreshGenDownloadAudioUrl
+    shouldRefreshGenDownloadAudioUrl,
+    downloadGenDownloadAudioWithRefresh
 } = require('../gendownload-audio-policy');
 
 const selected = {
@@ -51,4 +52,70 @@ test('refreshes on transport timeouts but not on permanent local validation erro
     assert.equal(shouldRefreshGenDownloadAudioUrl({ code: 'GENDOWNLOAD_HEADERS_TIMEOUT' }), true);
     assert.equal(shouldRefreshGenDownloadAudioUrl({ message: 'URL no permitida' }), false);
     assert.equal(shouldRefreshGenDownloadAudioUrl({ status: 413 }), false);
+});
+
+test('refreshes an expired YouTube URL once and downloads the same audio track', async () => {
+    const refreshedTrack = { ...selected, url: 'https://cdn.example/fresh-audio' };
+    const attempts = [];
+    let refreshCalls = 0;
+    let cachePrepared = false;
+    const outcome = await downloadGenDownloadAudioWithRefresh({
+        platform: 'youtube',
+        selected,
+        initialFormat: { ...selected, url: 'https://cdn.example/expired-audio' },
+        isAllowed: value => String(value || '').startsWith('https://cdn.example/'),
+        download: async format => {
+            attempts.push(format.url);
+            if (attempts.length === 1) {
+                const error = new Error('HTTP 403');
+                error.status = 403;
+                throw error;
+            }
+            assert.equal(cachePrepared, true);
+            return { bytes: 12345, sourceHost: 'cdn.example' };
+        },
+        refresh: async () => {
+            refreshCalls++;
+            return { providerAudioFormats: [refreshedTrack] };
+        },
+        onRefreshed: async () => { await Promise.resolve(); cachePrepared = true; }
+    });
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(attempts, ['https://cdn.example/expired-audio', 'https://cdn.example/fresh-audio']);
+    assert.equal(outcome.refreshed, true);
+    assert.equal(outcome.format, refreshedTrack);
+    assert.equal(outcome.result.bytes, 12345);
+});
+
+test('does not silently substitute a different audio track during refresh', async () => {
+    let downloadCalls = 0;
+    await assert.rejects(downloadGenDownloadAudioWithRefresh({
+        platform: 'youtube',
+        selected,
+        initialFormat: { ...selected, url: 'https://cdn.example/expired-audio' },
+        isAllowed: () => true,
+        download: async () => {
+            downloadCalls++;
+            const error = new Error('HTTP 403');
+            error.status = 403;
+            throw error;
+        },
+        refresh: async () => ({
+            providerAudioFormats: [{ ...selected, bitrateKbps: 256, url: 'https://cdn.example/other-track' }]
+        })
+    }), /misma pista de audio/);
+    assert.equal(downloadCalls, 1);
+});
+
+test('does not refresh a permanent local validation failure', async () => {
+    let refreshCalls = 0;
+    const validationError = new Error('URL no permitida');
+    await assert.rejects(downloadGenDownloadAudioWithRefresh({
+        platform: 'youtube', selected,
+        initialFormat: { ...selected, url: 'https://cdn.example/audio' },
+        download: async () => { throw validationError; },
+        refresh: async () => { refreshCalls++; return { providerAudioFormats: [] }; },
+        isAllowed: () => true
+    }), error => error === validationError);
+    assert.equal(refreshCalls, 0);
 });
