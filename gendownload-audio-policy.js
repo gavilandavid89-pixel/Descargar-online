@@ -23,7 +23,7 @@ function shouldRefreshGenDownloadAudioUrl(error) {
     const status = Number(error?.status || 0);
     if ([401, 403, 404, 410].includes(status) || (status >= 500 && status <= 599)) return true;
     const detail = [error?.name, error?.code, error?.message].map(value => String(value || '')).join(' ');
-    return /AbortError|TimeoutError|timed out|tiempo límite|GENDOWNLOAD_.*TIMEOUT/i.test(detail);
+    return /AbortError|ABORT_ERR|operation was aborted|TimeoutError|timed out|tiempo límite|GENDOWNLOAD_.*TIMEOUT/i.test(detail);
 }
 
 async function downloadGenDownloadAudioWithRefresh(options) {
