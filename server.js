@@ -2727,7 +2727,6 @@ app.post('/api/creator/feed', async (req, res) => {
             }
         }
         const statusCode = Number(error?.statusCode) >= 400 && Number(error?.statusCode) < 600 ? Number(error.statusCode) : 502;
-        const detail = String(error?.stderr || error?.message || error || '');
         const diagnosticId = crypto.randomBytes(6).toString('hex');
         const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         console.warn('[creator feed failed]', JSON.stringify({
