@@ -1197,6 +1197,7 @@ async function readJsonResponseLimited(response, maxBytes) {
     const reader = response.body.getReader();
     const chunks = [];
     let totalBytes = 0;
+    const bodyStartedAt = Date.now();
     try {
         while (true) {
             const { done, value } = await reader.read();
@@ -1211,7 +1212,10 @@ async function readJsonResponseLimited(response, maxBytes) {
     } finally {
         reader.releaseLock();
     }
-    return JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
+    const bodyReadMs = Date.now() - bodyStartedAt;
+    const parseStartedAt = Date.now();
+    const payload = JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
+    return { payload, totalBytes, bodyReadMs, jsonParseMs: Date.now() - parseStartedAt };
 }
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
@@ -1249,7 +1253,15 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             contentLength: Number(response.headers.get('content-length') || 0) || null
         }));
         if (!response.ok) throw new Error('GenDownload respondió HTTP ' + response.status);
-        const payload = await readJsonResponseLimited(response, 2 * 1024 * 1024);
+        const responseRead = await readJsonResponseLimited(response, 2 * 1024 * 1024);
+        const payload = responseRead.payload;
+        stage = 'response_body_complete';
+        console.info('[gendownload extraction body complete]', JSON.stringify({
+            platform, status: response.status, bytes: responseRead.totalBytes,
+            bodyReadMs: responseRead.bodyReadMs, jsonParseMs: responseRead.jsonParseMs,
+            elapsedMs: Date.now() - requestStartedAt,
+            formatCount: Array.isArray(payload?.formats) ? payload.formats.length : null
+        }));
         if (!payload || typeof payload !== 'object' || !Array.isArray(payload.formats) || payload.formats.length > 100) {
             throw new Error('GenDownload devolvió una respuesta sin formatos válidos.');
         }
