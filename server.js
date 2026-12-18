@@ -2689,7 +2689,7 @@ app.post('/api/creator/feed', async (req, res) => {
         // TikTok may challenge a public profile page while video metadata remains
         // available. Return an explicit partial profile instead of a hard API error.
         if (platform === 'tiktok' && !cursor &&
-            /Failed to parse JSON|JSONDecodeError|<!doctype\\s+html|<html[\\s>]/i.test(detail)) {
+            /Failed to parse JSON|JSONDecodeError|página de verificación o bloqueo|<!doctype\\s+html|<html[\\s>]/i.test(detail)) {
             let handle = '';
             try {
                 const parsed = new URL(url);
