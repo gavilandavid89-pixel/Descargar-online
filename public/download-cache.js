@@ -20,7 +20,7 @@
         if (!['v', 'list', 'id', 'video_id'].includes(key.toLowerCase())) url.searchParams.delete(key);
       }
       url.searchParams.sort();
-      return url.origin.toLowerCase() + url.pathname.replace(/\\/$/, '') + (url.search ? url.search : '');
+      return url.origin.toLowerCase() + url.pathname.replace(/\/$/, '') + (url.search ? url.search : '');
     } catch {
       return '';
     }
