@@ -1,9 +1,16 @@
 name: Isolated failing-platform end-to-end audits
 
 on:
+  push:
+    branches:
+      - audit/non-youtube-download-capabilities
+    paths:
+      - 'test/platform-download-audit.js'
+      - '.github/workflows/platform-download-audit.yml'
   pull_request:
     branches:
       - main
+      - audit/remaining-platforms-null-metadata
     paths:
       - 'test/platform-download-audit.js'
       - '.github/workflows/platform-download-audit.yml'
@@ -25,12 +32,17 @@ jobs:
       max-parallel: 1
       matrix:
         platform:
+          - x
           - xhamster
+          - pornhub
           - xvideos
+          - redgifs
           - redtube
           - youporn
           - tube8
           - spankbang
+          - eporner
+          - tnaflix
           - xnxx
     steps:
       - uses: actions/checkout@v4
@@ -65,9 +77,9 @@ jobs:
         env:
           PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
           PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/platform-download-audit-${{ matrix.platform }}.json
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
-          YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
-          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 60000
+          YTDLP_DOWNLOAD_TIMEOUT_MS: 90000
+          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 60000
           PLATFORM_TEST_CLIP_SECONDS: 5
         run: node test/platform-download-audit.js
       - name: Preserve complete redacted platform record
