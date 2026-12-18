@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyExtractionFailure, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
+const { classifyExtractionFailure, shouldSkipProviderFallback, diagnosticCode, UNKNOWN_DIAGNOSTIC_CODE, buildPublicError } = require('../extraction-errors');
 
 const cases = [
     ['QUALITY_NOT_AVAILABLE', 'No hay una pista de vídeo en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.'],
@@ -28,6 +28,8 @@ const cases = [
     ['CONTENT_DELETED', 'This video has been removed'],
     ['IMAGE_NOT_FOUND', 'Image not found'],
     ['ACCESS_RESTRICTED', 'Sensitive content warning'],
+    ['ACCESS_RESTRICTED', 'Douyin is currently blocking automated downloads for this video. This is a Douyin-side restriction — please try again later.'],
+    ['ACCESS_RESTRICTED', 'HTTP Error 403: Forbidden'],
     ['AUDIENCE_RESTRICTED', "This post may not be comfortable for some audiences"],
     ['AGE_RESTRICTED', 'Age-restricted video'],
     ['REGION_RESTRICTED', 'This video is unavailable in your country'],
@@ -159,4 +161,50 @@ test('Instagram empty media response gets a dedicated message and unknown availa
     assert.equal(result.code, 'MEDIA_RESPONSE_EMPTY');
     assert.equal(result.availability, 'unknown');
     assert.match(result.message, /Instagram devolvió una respuesta multimedia vacía/);
+});
+
+test('explicit access restrictions and rate limits stop provider fallback', () => {
+    for (const detail of [
+        'Douyin is currently blocking automated downloads for this video.',
+        'HTTP Error 403: Forbidden',
+        'HTTP Error 429: Too Many Requests',
+        'Sign in to confirm you are not a bot',
+        'This video is private',
+        'Age-restricted video',
+        'This video is unavailable in your country'
+    ]) {
+        const classified = classifyExtractionFailure('douyin', detail);
+        assert.ok(classified, detail);
+        assert.equal(shouldSkipProviderFallback(classified), true, detail);
+    }
+});
+
+test('transient failures and unsupported extractors can still use the configured fallback', () => {
+    for (const detail of [
+        'The extractor timed out',
+        'Fetch failed: ECONNRESET',
+        'No suitable extractor found for this URL',
+        'No video formats found'
+    ]) {
+        const classified = classifyExtractionFailure('reddit', detail);
+        assert.ok(classified, detail);
+        assert.equal(shouldSkipProviderFallback(classified), false, detail);
+    }
+});
+
+test('server applies the shared restriction classifier before invoking GenDownload fallback', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /classifyExtractionFailure, shouldSkipProviderFallback/);
+    assert.match(server, /if \(shouldSkipProviderFallback\(classifiedPrimaryFailure\)\)/);
+    assert.match(server, /\[provider fallback skipped\]/);
+});
+
+test('server imports the bounded GenDownload error body reader used by non-2xx responses', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /require\('\.\/gendownload-error-response'\)/);
+    assert.match(server, /readProviderErrorSummary\(response\)/);
 });
