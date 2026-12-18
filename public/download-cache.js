@@ -120,7 +120,17 @@
       db = await openDb();
       await new Promise((resolve, reject) => {
         const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(record);
+        const store = tx.objectStore(STORE);
+        const previous = store.get(record.key);
+        previous.onsuccess = () => {
+          const oldRecord = previous.result;
+          // A metadata-only/error response must not erase a previously useful format summary.
+          if (record.mediaType === oldRecord?.mediaType &&
+              record.formats.length === 0 && Array.isArray(oldRecord.formats) && oldRecord.formats.length) {
+            record.formats = oldRecord.formats;
+          }
+          store.put(record);
+        };
         tx.oncomplete = resolve;
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error || new Error('No se pudo guardar la caché'));
