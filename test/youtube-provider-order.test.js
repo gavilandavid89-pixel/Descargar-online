@@ -10,7 +10,7 @@ test('YouTube usa exclusivamente GenDownload para extraer formatos y descargar',
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const policy = getPlatformProviderPolicy('youtube');
   const youtubeStart = server.indexOf('async function getInfo(');
-  const primaryStart = server.indexOf("if (platform === 'youtube' && providerPolicy.primary === 'gendownload')", youtubeStart);
+  const primaryStart = server.indexOf("if (platform === 'youtube') {", youtubeStart);
   const primaryEnd = server.indexOf('\n    try {', primaryStart);
   const primaryBlock = server.slice(primaryStart, primaryEnd);
   const downloadStart = server.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))");
