@@ -18,9 +18,18 @@ test('download audit covers the 14 configured non-YouTube sample sites', () => {
     assert.ok(audit.includes('view_video.php?viewkey=648719015'));
 });
 
-test('download audit skips GenDownload after a classified source access restriction', () => {
+test('Douyin and SpankBang receive an independent GenDownload capability probe after yt-dlp blocks', () => {
+    assert.ok(audit.includes("new Set(['douyin', 'spankbang'])"));
+    assert.ok(audit.includes("item.genDownload.providerMode = 'independent_capability_probe'"));
+    assert.ok(audit.includes('primary_blocked_gen_probe_inconclusive'));
+    assert.ok(audit.includes('7672709256164634612'));
+    assert.ok(audit.includes('8ynaa/video'));
+});
+
+test('download audit skips GenDownload after a classified source access restriction for all other platforms', () => {
     assert.ok(audit.includes('classifyExtractionFailure(platform, ytDlp.error'));
     assert.ok(audit.includes('shouldSkipProviderFallback(primaryFailure)'));
+    assert.ok(audit.includes('INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)'));
     assert.ok(audit.includes('notAttempted: true, reason: primaryFailure?.code'));
 });
 

@@ -7,7 +7,7 @@ const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../ex
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
-  ['douyin', 'https://v.douyin.com/na_Yz2IVnwI/'],
+  ['douyin', 'https://www.douyin.com/video/7672709256164634612'],
   ['reddit', 'https://www.reddit.com/r/commandline/comments/1gzg8wu/docfd_900rc1_tui_multiline_fuzzy_document_finder/'],
   ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
@@ -16,11 +16,13 @@ const CASES = [
   ['redtube', 'https://www.redtube.com/38864951'], 
   ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'], 
   ['tube8', 'http://www.tube8.com/teen/kasia-music-video/229795/'], 
-  ['spankbang', 'https://spankbang.com/56b3d/video/the+slut+maker+hmv'], 
+  ['spankbang', 'https://spankbang.com/8ynaa/video/'], 
   ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'], 
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
+
+const INDEPENDENT_GEN_PROBE_PLATFORMS = new Set(['douyin', 'spankbang']);
 
 const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
   ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
@@ -222,7 +224,7 @@ async function tryGenDownload(url, dir) {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp first; GenDownload is attempted only after non-restriction failures. Never invoke another provider after an explicit 403/429, login, audience, age, private-content or anti-bot restriction. This audit records one sample per site and cannot authorize platform removal by itself.',
+    providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. For Douyin and SpankBang only, GenDownload is also probed independently against the same public URL, without cookies or authentication, because the audit explicitly compares provider capability. This is not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: ACTIVE_CASES.length,
     caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
@@ -241,8 +243,16 @@ async function tryGenDownload(url, dir) {
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
       } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
-        item.genDownload = {notAttempted: true, reason: primaryFailure?.code || 'primary_access_restriction'};
-        item.result = 'primary_blocked_no_fallback';
+        if (INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)) {
+          item.genDownload = await tryGenDownload(url, dir);
+          item.genDownload.providerMode = 'independent_capability_probe';
+          item.result = item.genDownload.downloadStatus === 'downloaded'
+            ? 'downloaded_by_gendownload'
+            : (item.genDownload.extractionStatus === 'blocked' ? 'both_provider_paths_blocked' : 'primary_blocked_gen_probe_inconclusive');
+        } else {
+          item.genDownload = {notAttempted: true, reason: primaryFailure?.code || 'primary_access_restriction'};
+          item.result = 'primary_blocked_no_fallback';
+        }
       } else {
         item.genDownload = await tryGenDownload(url, dir);
         item.result = item.genDownload.downloadStatus === 'downloaded'
