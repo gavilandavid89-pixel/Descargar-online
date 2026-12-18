@@ -134,6 +134,24 @@ function summarizeHealth(result) {
     };
 }
 
+function safeProviderError(data) {
+    const candidates = [
+        data?.error,
+        data?.message,
+        data?.detail,
+        data?.reason
+    ];
+    const value = candidates.find((item) => typeof item === 'string' && item.trim());
+    if (!value) return null;
+    return value
+        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[redacted-url]')
+        .replace(/(?:token|key|secret|cookie|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, '[redacted-credential]')
+        .replace(/[?&][^\\s"'<>]+/g, '?[redacted-query]')
+        .replace(/[\\u0000-\\u001f\\u007f]/g, ' ')
+        .trim()
+        .slice(0, 300);
+}
+
 function summarizeExtraction(name, result) {
     const data = result.json && typeof result.json === 'object' ? result.json : {};
     const formats = Array.isArray(data.formats) ? data.formats : [];
@@ -150,6 +168,7 @@ function summarizeExtraction(name, result) {
             parseError: result.parseError || null,
             topLevelKeys: Object.keys(data),
             source: typeof data.source === 'string' ? data.source : null,
+            providerError: safeProviderError(data),
             hasTitle: typeof data.title === 'string' && data.title.length > 0,
             durationType: data.duration === null ? 'null' : typeof data.duration,
             formatCount: formats.length,
