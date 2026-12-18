@@ -17,7 +17,7 @@ No se fusiona ni se despliega nada sin aprobación explícita.
 
 1. **PR #69**: integrar el diagnóstico en la rama de Share Target.
 2. **PR #70**: integrar la función completa de compartir en la rama de auditoría.
-3. **PR #71**: integrar la limpieza de errores y la auditoría de capacidades no-YouTube. Puede hacerse antes o después de #70, pero revisar que siga sin conflictos.
+3. **PR #71**: integrar la limpieza de errores y la auditoría de capacidades no-YouTube después de #70; ambas ramas tocan la importación del lector de errores y así evitamos resolver cambios duplicados.
 4. **PR #68**: cuando la rama de auditoría contenga los cambios anteriores y todas las comprobaciones estén verdes, integrar esa rama en 'main'.
 
 Así evitamos que una PR hija se fusione antes de que su rama base contenga sus cambios, y #68 queda como única entrada final a 'main'.
