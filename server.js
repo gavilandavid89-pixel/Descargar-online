@@ -24,6 +24,7 @@ const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry'
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
+const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -980,7 +981,8 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false,
         vcodec: f.vcodec && f.vcodec !== 'unknown' ? f.vcodec : '',
         acodec: f.acodec || null,
-        formatId: f.formatId
+        formatId: f.formatId,
+        providerUrlExpiresAt: getProviderUrlExpiresAt(f)
     }));
 }
 
@@ -997,7 +999,8 @@ function normalizeAudioFormats(output) {
         channels: Number(f.audio_channels || f.channels || 0) > 0 ? Number(f.audio_channels || f.channels) : null,
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : null,
         filesizeApprox: Number(f.filesize) > 0 ? null : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
-        formatId: String(f.format_id)
+        formatId: String(f.format_id),
+        providerUrlExpiresAt: getProviderUrlExpiresAt(f)
     }));
 }
 
@@ -1213,7 +1216,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 const formatId = 'gendownload-audio-' + index;
                 const filesize = getFormatFilesize(format);
                 const audioMeta = getAudioFormatMetadata(format);
-                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null };
+                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null, providerUrlExpiresAt: getProviderUrlExpiresAt(format) };
                 audioFormats.push(audioFormat);
                 providerAudioFormats.push({
                     ...audioFormat, url: streamUrl, rawType: type,
@@ -1233,6 +1236,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const filesize = getFormatFilesize(format);
             providerFormats.push({
                 formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 qualityUnverified: !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
@@ -2629,7 +2633,7 @@ function audioFormatFingerprint(value) {
     if (Array.isArray(value)) return '[' + value.map(audioFormatFingerprint).join(',') + ']';
     if (value && typeof value === 'object') {
         return '{' + Object.keys(value)
-            .filter(key => key !== 'formatId')
+            .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
             .sort()
             .map(key => JSON.stringify(key) + ':' + audioFormatFingerprint(value[key]))
             .join(',') + '}';
@@ -2656,10 +2660,15 @@ function toPublicAudioFormat(format, sourceUrl) {
     const now = Date.now();
     for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
     const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
+    const permissionExpiresAt = token ? getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS) : null;
     if (token) publicAudioFormatTokens.set(token, {
-        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: now + AUDIO_SELECTION_TOKEN_TTL_MS
+        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt
     });
-    return { ...result, ...(token ? { formatId: token } : {}) };
+    return {
+        ...result,
+        ...(token ? { formatId: token, permissionExpiresAt } : {}),
+        providerUrlExpiresAt: result.providerUrlExpiresAt || null
+    };
 }
 
 function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
@@ -2701,13 +2710,17 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         publicToken = crypto.randomBytes(18).toString('hex');
         tokenMap?.set(internalId, publicToken);
     }
+    const permissionExpiresAt = publicToken
+        ? getTemporaryPermissionExpiresAt(now, tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
+        : null;
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: now + (tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
+        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: permissionExpiresAt
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
         ...publicFormat,
-        ...(publicToken ? { formatId: publicToken } : {}),
+        ...(publicToken ? { formatId: publicToken, permissionExpiresAt } : {}),
+        providerUrlExpiresAt: format.providerUrlExpiresAt || null,
         ...(isProviderDirect ? { directDownload: true } : {}),
         rateBps: rateBps > 0 ? rateBps : null,
         rateScope,
