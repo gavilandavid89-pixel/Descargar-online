@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../extraction-errors');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -100,9 +101,9 @@ async function verifyVideo(file) {
 function isRateOrAccessBlock(value) {
   return /\b(HTTP Error 403|HTTP Error 429|status code 403|status code 429|Too Many Requests|Forbidden)\b/i.test(String(value || ''));
 }
-function classifyEvidence(ytDlp, genDownload) {
+function classifyEvidence(ytDlp, genDownload, primaryFailure) {
   if (ytDlp?.status === 'downloaded' || genDownload?.downloadStatus === 'downloaded') return 'verified_download';
-  if (ytDlp?.status === 'blocked' || genDownload?.extractionStatus === 'blocked' || genDownload?.downloadStatus === 'blocked') return 'explicit_access_block';
+  if (shouldSkipProviderFallback(primaryFailure) || ytDlp?.status === 'blocked' || genDownload?.extractionStatus === 'blocked' || genDownload?.downloadStatus === 'blocked') return 'explicit_access_block';
   const attempts = [ytDlp, genDownload].filter(Boolean);
   if (attempts.some(item => item.timedOut || item.status === 'timeout' ||
       /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(item.error || '')))) return 'transient_timeout_or_network';
@@ -233,10 +234,12 @@ async function tryGenDownload(url, dir) {
     try {
       const ytDlp = await tryYtDlp(url, dir);
       const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
+      const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || ytDlp.providerLog || '');
+      item.primaryFailureCode = primaryFailure?.code || null;
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
-      } else if (ytDlp.status === 'blocked') {
-        item.genDownload = {notAttempted: true, reason: 'primary_access_restriction'};
+      } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
+        item.genDownload = {notAttempted: true, reason: primaryFailure?.code || 'primary_access_restriction'};
         item.result = 'primary_blocked_no_fallback';
       } else {
         item.genDownload = await tryGenDownload(url, dir);
@@ -244,7 +247,7 @@ async function tryGenDownload(url, dir) {
           ? 'downloaded_by_gendownload'
           : (item.genDownload.extractionStatus === 'blocked' ? 'stopped_after_gendownload_block' : 'no_verified_download');
       }
-      item.evidenceClass = classifyEvidence(ytDlp, item.genDownload);
+      item.evidenceClass = classifyEvidence(ytDlp, item.genDownload, primaryFailure);
       item.removalCandidate = false;
       item.removalDecision = 'insufficient_evidence_single_sample';
       report.results.push(item);
