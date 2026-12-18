@@ -62,6 +62,19 @@
     return result;
   }
 
+  function safeThumbnail(value) {
+    try {
+      const url = new URL(String(value || ''));
+      if (url.protocol !== 'https:') return '';
+      // Drop query/hash parameters: image CDNs sometimes append temporary signatures.
+      url.search = '';
+      url.hash = '';
+      return url.toString().slice(0, 2000);
+    } catch {
+      return '';
+    }
+  }
+
   function safeRecord(url, data) {
     const key = normalizeUrl(url);
     if (!key || !data || typeof data !== 'object') return null;
@@ -73,7 +86,7 @@
       duration: Number.isFinite(Number(data.duration)) ? Number(data.duration) : null,
       views: Number.isFinite(Number(data.views)) ? Number(data.views) : null,
       likes: Number.isFinite(Number(data.likes)) ? Number(data.likes) : null,
-      thumbnail: /^https:\/\//i.test(String(data.thumbnail || '')) ? String(data.thumbnail).slice(0, 2000) : '',
+      thumbnail: safeThumbnail(data.thumbnail),
       platform: String(data.platform || '').slice(0, 40),
       mediaType: data.mediaType === 'image' ? 'image' : 'video',
       formats: Array.isArray(data.formats) ? data.formats.slice(0, 80).map(safeFormat) : []
