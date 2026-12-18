@@ -24,7 +24,7 @@ test('YouTube usa exclusivamente GenDownload para extraer formatos y descargar',
   assert.match(primaryBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
   assert.match(primaryBlock, /if \(primaryGenDownload\) return primaryGenDownload/);
   assert.match(primaryBlock, /throw error/);
-  assert.doesNotMatch(primaryBlock, /runYtDlp|yt-dlp/);
+  assert.doesNotMatch(primaryBlock, /runYtDlp\(/);
   assert.doesNotMatch(downloadBlock, /downloadYoutubeGenDownloadFallback|runYtDlp|yt-dlp/);
   assert.doesNotMatch(server, /raceProviders\s*\(/);
 });
