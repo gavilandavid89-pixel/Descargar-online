@@ -32,6 +32,7 @@ test('la caché persistente vive en IndexedDB del navegador', () => {
 
 test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de descarga', () => {
   assert.match(cacheSource, /const allowed = \[/);
+  assert.match(cacheSource, /'qualityUnverified', 'metadataVerified'/);
   assert.match(cacheSource, /result\.formatId = ''/);
   assert.match(cacheSource, /result\.directDownload = false/);
   assert.match(cacheSource, /result\.permissionExpiresAt = null/);
