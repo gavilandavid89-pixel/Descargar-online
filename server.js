@@ -2802,6 +2802,26 @@ app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
     res.json({ cancelled, status: job.status });
 });
 
+app.post('/api/transcription/source-token', rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Has alcanzado el límite temporal de preparación de enlaces para transcripción.' }
+}), async (req, res) => {
+    const url = normalizeUrl(req.body?.url);
+    if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
+    try {
+        await assertPublicHttpUrl(url);
+        const source = toPublicTranscriptionSource(url);
+        if (!source) return res.status(400).json({ error: 'No se pudo preparar la fuente de transcripción.' });
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json(source);
+    } catch (error) {
+        return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' });
+    }
+});
+
 app.post('/api/formats', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     if (!url) return res.status(400).json({ error: 'La URL es requerida.' });
