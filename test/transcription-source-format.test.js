@@ -24,7 +24,12 @@ test('source transcription is independent from provider audio-format availabilit
     assert.match(server, /publicTranscriptionSourceTokens/);
     assert.match(server, /independentSource\s*\?\s*'bestaudio\/best'/);
     assert.match(server, /transcriptionSource: toPublicTranscriptionSource\(url\)/);
-    assert.match(workflow, /\.transcriptionSource\.formatId/);
+    assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
+    assert.match(server, /return res\.json\(source\)/);
+    assert.match(workflow, /\/api\/transcription\/source-token/);
+    assert.match(workflow, /\.formatId \/\/ empty/);
+    assert.match(workflow, /transcription-source\.json/);
+    assert.doesNotMatch(workflow, /formats\.json/);
 });
 
 test('missing format IDs are rejected', () => {
