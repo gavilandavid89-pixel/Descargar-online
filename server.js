@@ -3174,22 +3174,63 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 async function downloadYoutubeGenDownloadFallback(url, selected, outputTemplate, signal) {
     if (!canUseFallback('youtube', 'yt-dlp')) throw new Error('La política de proveedores no permite yt-dlp como respaldo de YouTube.');
+
+    // GenDownload puede devolver etiquetas genéricas ("Video") y omitir ambas
+    // dimensiones. En ese caso no existe una resolución fiable que podamos
+    // exigirle a yt-dlp: debe inspeccionar el enlace original y elegir entre
+    // sus propios formatos válidos, sin inventar la calidad del formato Gen.
     const requestedHeight = getFormatHeight({ label: selected?.quality || '' });
-    if (!requestedHeight) throw new Error('La calidad seleccionada no tiene una altura declarada utilizable para el respaldo.');
     const base = buildBaseArgs('youtube');
     const args = [...cookieFileArgs('youtube'), '--no-warnings', '--no-playlist', '--no-write-comments',
         '--dump-single-json', '--skip-download', '--extractor-retries', '2', '--socket-timeout', '8',
         ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
         ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []), '--', url];
-    console.warn('[youtube download fallback started]', JSON.stringify({ provider:'yt-dlp', reason:'gendownload_stream_failed', requestedHeight }));
+    console.warn('[youtube download fallback started]', JSON.stringify({
+        provider:'yt-dlp', reason:'gendownload_stream_failed',
+        selectionMode: requestedHeight ? 'preserve_known_height' : 'best_available_unknown_source_quality',
+        requestedHeight: requestedHeight || null
+    }));
     const extraction = await runYtDlp(args, { timeoutMs:45000, signal, killGraceMs:250 });
     const output = JSON.parse(extraction.stdout);
-    const candidates = normalizeFormats(output, 'youtube').filter(format => Number(format.height) === requestedHeight);
-    if (!candidates.length) throw new Error('yt-dlp no encontró la altura exacta solicitada ('+requestedHeight+'p); no se reducirá la calidad.');
+    const available = normalizeFormats(output, 'youtube')
+        .filter(format => Number.isInteger(Number(format.height)) && Number(format.height) > 0);
+
+    let candidates;
+    if (requestedHeight) {
+        candidates = available.filter(format => Number(format.height) === requestedHeight);
+        if (!candidates.length) {
+            throw new Error('yt-dlp no encontró la altura exacta solicitada ('+requestedHeight+'p); no se reducirá la calidad.');
+        }
+    } else {
+        candidates = available;
+        if (!candidates.length) {
+            throw new Error('yt-dlp no devolvió formatos de vídeo con altura verificable para el respaldo.');
+        }
+        // Si GenDownload no informó resolución, ordenar por el lado menor
+        // cuando hay ambas dimensiones; si solo hay altura, usar esa medida.
+        // No se afirma que esta selección equivalga a la calidad de GenDownload.
+        candidates = [...candidates].sort((a, b) => {
+            const side = format => {
+                const width = Number(format.width || 0);
+                const height = Number(format.height || 0);
+                return width > 0 && height > 0 ? Math.min(width, height) : height;
+            };
+            return side(b) - side(a) ||
+                Number(b.hasAudio === true) - Number(a.hasAudio === true) ||
+                Number(b.fps || 0) - Number(a.fps || 0);
+        });
+    }
+
     const fallbackSelected = candidates.find(format => format.hasAudio === true) || candidates[0];
     const downloadResult = await downloadWithHeight(url, 'youtube', fallbackSelected, outputTemplate, signal);
-    console.info('[youtube download fallback success]', JSON.stringify({ provider:'yt-dlp', requestedHeight,
-        selectedHeight:fallbackSelected.height, selectedWidth:fallbackSelected.width || null, formatId:fallbackSelected.formatId }));
+    console.info('[youtube download fallback success]', JSON.stringify({
+        provider:'yt-dlp',
+        selectionMode: requestedHeight ? 'preserve_known_height' : 'best_available_unknown_source_quality',
+        requestedHeight: requestedHeight || null,
+        selectedHeight:fallbackSelected.height,
+        selectedWidth:fallbackSelected.width || null,
+        formatId:fallbackSelected.formatId
+    }));
     return { selected:fallbackSelected, downloadResult };
 }
 
