@@ -5,7 +5,8 @@ on:
     branches:
       - main
       - diagnostics/provider-e2e
-      - feature/android-share-target\n      - feature/share-payload-diagnostics
+      - feature/android-share-target
+      - feature/share-payload-diagnostics
   pull_request:
     branches:
       - main
