@@ -76,17 +76,14 @@ else
   fi
 fi
 
-# The runtime updater may replace the Python venv. Reinstall both plugins into
-# the active package so XVideos and YouTube PO Token support survive restarts.
+# Keep the custom extractor in its own documented system-plugin package.
+# This avoids merging it into bgutil's installed namespace package.
 PYTHON_VENV="${PYTHON_VENV:-/opt/yt-dlp-venv}"
-PLUGIN_SITE_PACKAGES="$("$PYTHON_VENV/bin/python" -c 'import site; print(site.getsitepackages()[0])')"
-mkdir -p "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor"
-if [ -d /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins ]; then
-  cp -a /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins/. "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/"
-fi
+PLUGIN_ROOT="/etc/yt-dlp-plugins/xvideos"
 PLUGIN_SOURCE="/app/yt_dlp_plugins/extractor/creator_profiles.py"
 if [ -f "$PLUGIN_SOURCE" ]; then
-  cp "$PLUGIN_SOURCE" "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/creator_profiles.py"
+  mkdir -p "$PLUGIN_ROOT/yt_dlp_plugins/extractor"
+  cp "$PLUGIN_SOURCE" "$PLUGIN_ROOT/yt_dlp_plugins/extractor/creator_profiles.py"
   "$PYTHON_VENV/bin/python" -c 'from yt_dlp.globals import plugin_dirs; plugin_dirs.value = ["default"]; from yt_dlp.extractor import gen_extractor_classes; assert any(getattr(cls, "IE_NAME", "") == "xvideos:creator" for cls in gen_extractor_classes()), "XVideos creator plugin was not loaded"'
   echo "[yt-dlp] XVideos creator plugin ready."
 fi
