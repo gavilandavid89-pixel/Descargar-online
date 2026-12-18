@@ -1576,11 +1576,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const cached = infoCache.get(url);
     if (!forceRefresh && cached && Date.now() - cached.time < INFO_CACHE_TTL) return cached.data;
 
-    // La API oficial de YouTube no se consulta antes de extraer: su respuesta
-    // podía retrasar hasta 8 s el inicio de los proveedores de formatos.
-    // Se conserva como último respaldo si los extractores no logran resolver el vídeo.
-    let youtubeApiInfo = null;
-
     // Cada plataforma define su extractor principal y sus respaldos permitidos.
     // Los proveedores externos no pueden adelantarse al extractor especializado.
     const providerPolicy = getPlatformProviderPolicy(platform);
@@ -1627,20 +1622,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 diagnosticId
             });
             if (!external) return null;
-            const providerData = external.data;
-            const data = youtubeApiInfo ? {
-                ...providerData,
-                title: youtubeApiInfo.title || providerData.title,
-                thumbnail: youtubeApiInfo.thumbnail || providerData.thumbnail,
-                duration: youtubeApiInfo.duration || providerData.duration,
-                views: youtubeApiInfo.views || providerData.views,
-                likes: youtubeApiInfo.likes || providerData.likes,
-                uploader: youtubeApiInfo.uploader || providerData.uploader,
-                creatorUrl: youtubeApiInfo.creatorUrl || providerData.creatorUrl || '',
-                creatorId: youtubeApiInfo.creatorId || providerData.creatorId || '',
-                infoOnly: false,
-                notice: undefined
-            } : providerData;
+            const data = external.data;
             const cacheEntry = {
                 time: Date.now(),
                 data,
@@ -1815,58 +1797,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             : null;
         if (providerFallback) return providerFallback;
 
-        // Si GenDownload y yt-dlp fallan (por bloqueo o timeout), conservar al menos
-        // los metadatos oficiales. Esto es especialmente importante para Shorts, donde
-        // el extractor puede agotar el tiempo aunque la API conozca el vídeo.
-        if (platform === 'youtube' && !output && process.env.YOUTUBE_API_KEY) {
-            try {
-                const apiInfo = youtubeApiInfo || await getYouTubeApiInfo(url);
-                if (apiInfo) {
-                    const extractionStatus = youtubeBotChallenge
-                        ? 'bot_challenge'
-                        : (firstExtractError.code === 'ETIMEDOUT' ? 'timeout' : 'extract_error');
-                    const fallbackInfo = {
-                        ...apiInfo,
-                        extractionStatus,
-                        notice: youtubeBotChallenge
-                            ? 'YouTube sí entregó los metadatos, pero bloqueó la extracción de calidades con una verificación anti-bot. Esto no significa que el video sea privado.'
-                            : 'YouTube sí entregó los metadatos, pero el extractor no consiguió calidades descargables en este intento.'
-                    };
-                    const cobaltData = await tryCobaltFallback();
-                    if (cobaltData) {
-                        const combined = {
-                            ...cobaltData,
-                            title: apiInfo.title || cobaltData.title,
-                            thumbnail: apiInfo.thumbnail || cobaltData.thumbnail,
-                            duration: apiInfo.duration || cobaltData.duration,
-                            views: apiInfo.views || cobaltData.views,
-                            likes: apiInfo.likes || cobaltData.likes,
-                            uploader: apiInfo.uploader || cobaltData.uploader
-                        };
-                        const cachedProvider = infoCache.get(url);
-                        infoCache.set(url, { time: Date.now(), data: combined, providerFormats: cachedProvider?.providerFormats, providerName: 'cobalt' });
-                        return combined;
-                    }
-                    infoCache.set(url, { time: Date.now(), data: fallbackInfo });
-                    console.warn('[youtube api metadata fallback]', JSON.stringify({
-                        diagnosticId, reason: extractionStatus,
-                        videoId: getYouTubeVideoId(url),
-                        hasThumbnail: Boolean(apiInfo.thumbnail)
-                    }));
-                    return fallbackInfo;
-                }
-            } catch (apiError) {
-                console.warn('[youtube api fallback failed]', JSON.stringify({ diagnosticId, message: String(apiError?.message || apiError).slice(0, 500) }));
-            }
-        }
-
-        // Los desafíos de YouTube no suelen resolverse repitiendo la petición.
-        if (youtubeBotChallenge && !output) {
-            const cobaltData = await tryCobaltFallback();
-            if (cobaltData) return cobaltData;
-            throw firstExtractError;
-        }
-
         // TikTok mantiene un único reintento; YouTube usa uno corto y no borra
         // la caché global compartida con otras descargas.
         if (!output && ['youtube', 'tiktok'].includes(platform) && firstExtractError.code !== 'ETIMEDOUT' && firstExtractError.code !== 'ABORT_ERR') {
@@ -1877,18 +1807,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 const retry = await runYtDlp(extractArgs, { timeoutMs: remainingExtractorTimeout(45000), signal, ...(platform === 'youtube' ? { killGraceMs: 250 } : {}) });
                 output = JSON.parse(retry.stdout);
             } catch (retryError) {
-                // La API oficial aporta metadatos, pero no sustituye formatos descargables.
-                if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
-                    try {
-                        const apiInfo = youtubeApiInfo || await getYouTubeApiInfo(url);
-                        if (apiInfo) {
-                            infoCache.set(url, { time: Date.now(), data: apiInfo });
-                            return apiInfo;
-                        }
-                    } catch (apiError) {
-                        console.warn('[youtube api fallback failed]', JSON.stringify({ diagnosticId, message: String(apiError?.message || apiError).slice(0, 500) }));
-                    }
-                }
                 const retryProviderFallback = await tryGenDownloadProvider(retryError?.message || 'retry failed');
                 if (retryProviderFallback) return retryProviderFallback;
                 const cobaltData = await tryCobaltFallback();
@@ -1980,16 +1898,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             formatId: f.formatId
         }))
     };
-
-    // Si la API respondió pero yt-dlp aportó las calidades, combinamos ambas fuentes.
-    if (youtubeApiInfo) {
-        data.title = youtubeApiInfo.title || data.title;
-        data.thumbnail = youtubeApiInfo.thumbnail || data.thumbnail;
-        data.duration = youtubeApiInfo.duration || data.duration;
-        data.views = youtubeApiInfo.views || data.views;
-        data.likes = youtubeApiInfo.likes || data.likes;
-        data.uploader = youtubeApiInfo.uploader || data.uploader;
-    }
 
     const now = Date.now();
     for (const [key, entry] of infoCache) {
