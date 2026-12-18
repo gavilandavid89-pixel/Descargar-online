@@ -33,8 +33,7 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   // Never cache API responses: they can contain short-lived permissions or provider URLs.
   if (url.pathname.startsWith('/api/')) return;
-  if (request.mode !== 'navigate' && request.destination !== 'script' &&
-      request.destination !== 'style' && !url.pathname.startsWith('/')) return;
+  if (request.mode !== 'navigate' && request.destination !== 'script' && request.destination !== 'style') return;
 
   const cacheKey = request.mode === 'navigate' && (url.pathname === '/' || url.pathname === '/index.html') ? '/' : request;
   const refresh = caches.open(CACHE_NAME).then(cache =>
