@@ -77,7 +77,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|not available in your region/.test(text)) {
         return result('REGION_RESTRICTED', 'restricted', 'Este contenido está restringido por región o país.');
     }
-    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|forbidden|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|requires? authentication/.test(text)) {
+    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|forbidden|access denied|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|verify (?:that )?you are human|captcha|anti.?bot|automated (?:download|access|request).*(?:block|denied|restrict)|blocking automated downloads|requires? authentication/.test(text)) {
         return result('ACCESS_RESTRICTED', 'restricted', platform === 'youtube'
             ? 'YouTube exige completar una verificación o restringe el acceso. Esto no demuestra que el vídeo sea privado.'
             : 'La plataforma restringe el acceso desde este servidor. No se puede confirmar que el contenido sea privado.');
@@ -130,6 +130,13 @@ function classifyExtractionFailure(platform, detail) {
     return null;
 }
 
+function shouldSkipProviderFallback(classified) {
+    if (!classified) return false;
+    if (classified.availability === 'restricted' || classified.availability === 'private') return true;
+    return ['RATE_LIMITED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_DELETED', 'CONTENT_DELETED', 'MEDIA_PROTECTED']
+        .includes(String(classified.code || ''));
+}
+
 function diagnosticCode(classified) {
     return classified?.code || UNKNOWN_DIAGNOSTIC_CODE;
 }
@@ -144,4 +151,4 @@ function buildPublicError(platform, detail) {
     };
 }
 
-module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, diagnosticCode, buildPublicError };
+module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, shouldSkipProviderFallback, diagnosticCode, buildPublicError };
