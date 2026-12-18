@@ -1,9 +1,6 @@
 name: GenDownload upstream diagnostics
 
 on:
-  push:
-    branches:
-      - audit/remaining-platforms-null-metadata
   pull_request:
     branches:
       - main
