@@ -16,6 +16,17 @@ test('native yt-dlp audio format IDs remain selected exactly', () => {
     }
 });
 
+test('source transcription is independent from provider audio-format availability', () => {
+    const fs = require('node:fs');
+    const server = fs.readFileSync(require.resolve('../server'), 'utf8');
+    const workflow = fs.readFileSync(require.resolve('../.github/workflows/long-video-transcription.yml'), 'utf8');
+    assert.match(server, /function toPublicTranscriptionSource\(sourceUrl\)/);
+    assert.match(server, /publicTranscriptionSourceTokens/);
+    assert.match(server, /independentSource\s*\?\s*'bestaudio\/best'/);
+    assert.match(server, /transcriptionSource: toPublicTranscriptionSource\(url\)/);
+    assert.match(workflow, /\.transcriptionSource\.formatId/);
+});
+
 test('missing format IDs are rejected', () => {
     assert.throws(() => getTranscriptionFormatSelector(''), /selección de audio/);
     assert.throws(() => getTranscriptionFormatSelector(null), /selección de audio/);
