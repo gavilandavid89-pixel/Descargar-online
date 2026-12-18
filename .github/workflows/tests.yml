@@ -28,6 +28,10 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run tests
         run: npm test
+      - name: Validate PWA share target scripts
+        run: |
+          node --check public/share-target.js
+          node --check public/service-worker.js
       - name: Test yt-dlp network instrumentation
         run: python3 -m unittest test_ytdlp_instrumented.py
       - name: Validate yt-dlp update script
