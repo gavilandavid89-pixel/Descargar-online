@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
         const diagnostics = self.MediaGrabShareTarget?.describeSharedPayload(payload) || null;
         const inbox = await caches.open(SHARE_INBOX_CACHE);
         const inboxRequest = new Request(new URL(SHARE_INBOX_PATH, self.location.origin));
-        await inbox.put(inboxRequest, new Response(JSON.stringify({sharedUrl, diagnostics}), {
+        await inbox.put(inboxRequest, new Response(JSON.stringify({sharedUrl, diagnostics, createdAt: Date.now()}), {
           headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'}
         }));
         return Response.redirect(new URL('/?share_pending=1', self.location.origin).toString(), 303);
