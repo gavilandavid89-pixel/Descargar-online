@@ -29,13 +29,14 @@ La auditoría separa tres cosas que antes podían confundirse:
 | RedTube | Descarga verificada por yt-dlp | Conservar. |
 | XNXX | Descarga verificada por yt-dlp | Conservar. |
 | XHamster | Sin descarga verificada en la muestra | No alcanza para retirar el sitio. |
-| XVideos | Sin descarga verificada en la muestra | No confundir con perfiles: el listado público de creador sí pasó una prueba aparte. |
+| XVideos | Descarga verificada por yt-dlp en la nueva matriz | Conservar; el extractor de vídeo y el listado de creador tienen pruebas separadas. |
 | YouPorn | Sin descarga verificada en la muestra | La URL puede no estar disponible; hace falta otra muestra pública válida. |
 | Tube8 | Sin descarga verificada en la muestra | Una muestra sin formatos no demuestra incompatibilidad total. |
 | SpankBang | La muestra recibió un bloqueo de acceso | No intentar fallback para sortearlo; no es prueba de que todo el sitio sea imposible. |
-| RedGifs | yt-dlp y GenDownload devolvieron metadatos utilizables | Falta verificar una descarga real en la matriz E2E. |
+| RedGifs | Descarga verificada por yt-dlp en la nueva matriz; ambos proveedores devolvieron metadatos utilizables | Conservar. |
 | TNAFlix | yt-dlp devolvió metadatos utilizables | Falta verificar una descarga real en la matriz E2E. |
-| Pornhub / Eporner / X | Aún sin resultado de descarga completo en la matriz anterior | Probar con enlaces públicos actuales y válidos. |
+| Pornhub | Descarga verificada por yt-dlp tras corregir el 'viewkey' duplicado de la muestra | Conservar. |
+| Eporner | Resultado de descarga pendiente en la matriz ampliada | Probar con una muestra pública actual; no retirar por un único fallo. |
 
 Referencias de ejecución:
 - E2E de la aplicación: Actions '50392789371'. TikTok, Instagram y Facebook completaron descarga de vídeo y audio. YouTube también pasó, pero queda fuera de esta ronda.
