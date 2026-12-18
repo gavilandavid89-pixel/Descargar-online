@@ -33,9 +33,11 @@ function requestJson(path, { method = 'GET', body = null, timeoutMs = 10000 } = 
         let bytes = 0;
         const chunks = [];
         let settled = false;
+        let timeoutTimer = null;
         const finish = (result) => {
             if (settled) return;
             settled = true;
+            if (timeoutTimer) clearTimeout(timeoutTimer);
             resolve({
                 ...result,
                 status: responseStatus,
@@ -95,12 +97,13 @@ function requestJson(path, { method = 'GET', body = null, timeoutMs = 10000 } = 
                 stage = 'waiting_for_headers';
             });
         });
-        req.setTimeout(timeoutMs, () => {
+        timeoutTimer = setTimeout(() => {
             const timeoutStage = stage;
             req.destroy(Object.assign(new Error('request_timeout'), {
                 code: 'ETIMEDOUT', diagnosticStage: timeoutStage
             }));
-        });
+        }, timeoutMs);
+        timeoutTimer.unref?.();
         req.on('error', (error) => finish({
             ok: false,
             stage: error.diagnosticStage || stage,
