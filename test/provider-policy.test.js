@@ -163,6 +163,14 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
     assert.match(probeSource, /const DEFAULT_BUDGET_MS = 15000/);
 });
+test('los permisos de vídeo conservan el snapshot exacto aunque venza la caché general', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /const tokenCacheEntry = analysisJob\?\.cacheEntry \|\| analysisCacheEntry/);
+    assert.match(server, /toPublicFormat\(format, data\.duration, url, analysisJob\?\.publicTokens, tokenCacheEntry\)/);
+    assert.match(server, /const info = requestedCacheEntry\?\.data \|\| await getInfo\(url, platform, false/);
+    assert.match(server, /getTemporaryPermissionExpiresAt\(now, tokenCacheEntry \? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL\)/);
+});
+
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
