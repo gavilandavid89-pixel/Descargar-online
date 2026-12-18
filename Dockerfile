@@ -84,13 +84,10 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-# Install the lightweight creator extractor and keep the existing YouTube
-# PO Token plugin available to the Python runtime used by the app.
-# No browser, API service, or additional runtime dependency is required.
-RUN PLUGIN_SITE_PACKAGES="$(/opt/yt-dlp-venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
- && mkdir -p "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor" \
- && cp -a /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins/. "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/" \
- && cp /app/yt_dlp_plugins/extractor/creator_profiles.py "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/creator_profiles.py" \
+# Keep the XVideos creator extractor isolated from the bgutil package.
+# yt-dlp discovers this standard system plugin location without extra dependencies.
+RUN mkdir -p /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor \
+ && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor/creator_profiles.py \
  && cp /usr/local/bin/yt-dlp.conf /etc/yt-dlp.conf \
  && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
 RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
