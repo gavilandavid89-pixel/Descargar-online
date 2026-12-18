@@ -1,13 +1,16 @@
-"""Smoke tests for the bundled XVideos creator extractor and yt-dlp plugin loader."""
+""""Smoke tests for the bundled XVideos creator extractor and yt-dlp plugin loader."""
 from yt_dlp.globals import plugin_dirs
 
-# Exercise the same default plugin discovery used by the yt-dlp CLI. Set this
-# before importing any yt_dlp_plugins namespace modules.
+# Exercise the same discovery lifecycle as yt-dlp's CLI. Importing the
+# extractor package registers its PluginSpec; load_all_plugins() must then be
+# called explicitly before gen_extractor_classes() can see custom extractors.
 plugin_dirs.value = ["default"]
 
 from yt_dlp.extractor import gen_extractor_classes
 from yt_dlp.extractor.xvideos import XVideosIE
+from yt_dlp.plugins import load_all_plugins
 
+load_all_plugins()
 loaded_extractors = gen_extractor_classes()
 creator_classes = [
     extractor for extractor in loaded_extractors
