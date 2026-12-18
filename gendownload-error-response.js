@@ -5,11 +5,11 @@ const MAX_PROVIDER_ERROR_BYTES = 4096;
 function sanitizeProviderError(value) {
     if (typeof value !== 'string' || !value.trim()) return null;
     return value
-        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, '[redacted-url]')
-        .replace(/(?:token|key|secret|cookie|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, '[redacted-credential]')
-        .replace(/[?&][^\\s"'<>]+/g, '?[redacted-query]')
-        .replace(/[\\u0000-\\u001f\\u007f]/g, ' ')
-        .replace(/\\s+/g, ' ')
+        .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+        .replace(/(?:token|key|secret|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+        .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+        .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 300) || null;
 }
