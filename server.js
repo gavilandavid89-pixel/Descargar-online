@@ -701,10 +701,18 @@ async function getTikTokWebInfo(url, parentSignal) {
         for (const item of byDimensions.values()) mediaByFormat.set('tiktok-direct-' + String(item.width || 0) + 'x' + item.height, {
             url: item.url, cookie, referer
         });
-        const result = {
         const author = detail.author || {};
         const stats = detail.stats || {};
         const thumbnail = video.cover || video.originCover || video.dynamicCover || '';
+        const result = {
+            title: typeof detail.desc === 'string' && detail.desc.trim() ? detail.desc.trim().slice(0, 300) : 'Vídeo de TikTok',
+            thumbnail: Array.isArray(thumbnail) ? thumbnail[0] || '' : String(thumbnail || ''),
+            duration: Number(video.duration || 0),
+            views: Number(stats.playCount || 0),
+            likes: Number(stats.diggCount || 0),
+            uploader: author.nickname || author.uniqueId || 'TikTok',
+            platform: 'tiktok',
+            formats
         };
         providerContextByData.set(result, { providerName: 'tiktok-web', mediaByFormat });
         return result;
@@ -3820,15 +3828,7 @@ app.post('/api/download-audio', async (req, res) => {
                         status: Number.isInteger(primaryError?.status) ? primaryError.status : null,
                         reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
                     })),
-                    onRefreshed: async (refreshedExternal, refreshedCandidate) => {
-                        const refreshedEntry = {
-                            time: Date.now(), data: refreshedExternal.data,
-                            providerFormats: refreshedExternal.providerFormats || [],
-                            providerAudioFormats: refreshedExternal.providerAudioFormats,
-                            providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
-                            providerName: 'gendownload'
-                        };
-                        providerFormat = refreshedCandidate;
+                    onRefreshed: async (_refreshedExternal, refreshedCandidate) => {
                         providerFormat = refreshedCandidate;
                         await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
                     }
@@ -4117,15 +4117,8 @@ app.post('/api/download-best', async (req, res) => {
                     if (!refreshedData || !Array.isArray(refreshedExternal?.providerFormats)) {
                         throw new Error('GenDownload no devolvió formatos válidos al renovar el enlace firmado.');
                     }
-                    const refreshedEntry = {
-                        time: Date.now(),
-                        data: refreshedData,
-                        providerFormats: refreshedExternal.providerFormats,
-                        providerAudioFormats: refreshedExternal.providerAudioFormats || [],
-                        providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
-                        providerName: 'gendownload'
-                    };
-                    const refreshedCandidate = refreshedEntry?.providerFormats?.find(item =>
+                    const refreshedProviderFormats = refreshedExternal.providerFormats;
+                    const refreshedCandidate = refreshedProviderFormats.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
                     const refreshedFormat = refreshedCandidate &&
@@ -4134,8 +4127,8 @@ app.post('/api/download-best', async (req, res) => {
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
                     console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
-                        cacheEntryAvailable: Boolean(refreshedEntry),
-                        providerFormatCount: refreshedEntry?.providerFormats?.length || 0,
+                        freshProviderResponseAvailable: Boolean(refreshedExternal),
+                        providerFormatCount: refreshedProviderFormats.length,
                         selectedFormatId: selected.formatId,
                         candidateFound: Boolean(refreshedCandidate),
                         expectedLabel: String(providerFormat.label || '').slice(0, 40),
@@ -4146,7 +4139,6 @@ app.post('/api/download-best', async (req, res) => {
                     }));
                     if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
                     providerFormat = refreshedFormat;
-                    providerFormat = refreshedCandidate;
                     received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
                         { platform, formatId: selected.formatId, firstByteTimeoutMs: 60000 });
                     const refreshedStat = await fs.promises.lstat(providerPath);
