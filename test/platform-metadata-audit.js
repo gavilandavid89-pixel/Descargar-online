@@ -80,6 +80,21 @@ function compareFieldPresence(left, right) {
   };
 }
 
+function toolVersion(command, args) {
+  return new Promise(resolve => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, 10000);
+    child.stdout.on('data', chunk => { if (output.length < 4096) output += chunk.toString(); });
+    child.stderr.on('data', chunk => { if (output.length < 4096) output += chunk.toString(); });
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', code => {
+      clearTimeout(timer);
+      resolve(code === 0 ? output.split(/\r?\n/)[0].trim().slice(0, 160) || null : null);
+    });
+  });
+}
+
 function runYtDlp(url) {
   return new Promise(resolve => {
     const child = spawn(process.env.YTDLP_BINARY || 'yt-dlp', [
@@ -166,17 +181,13 @@ function cleanInputUrl(value) {
 }
 
 (async () => {
-  const denoVersion = await new Promise(resolve => {
-    const child = spawn(process.env.DENO_BINARY || 'deno', ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
-    let output = '';
-    child.stdout.on('data', chunk => { output += chunk.toString(); });
-    child.stderr.on('data', chunk => { output += chunk.toString(); });
-    child.on('error', () => resolve(null));
-    child.on('close', code => resolve(code === 0 ? output.split(/\\r?\\n/)[0].trim() : null));
-  });
+  const [ytDlpVersion, denoVersion] = await Promise.all([
+    toolVersion(process.env.YTDLP_BINARY || 'yt-dlp', ['--version']),
+    toolVersion(process.env.DENO_BINARY || 'deno', ['--version'])
+  ]);
   const report = {
     schemaVersion: 1,
-    environment: { os: process.platform, arch: process.arch, node: process.version, denoVersion },
+    environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, denoVersion },
     generatedAt: new Date().toISOString(),
     purpose: 'Metadata-only comparison. No media files are downloaded.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
