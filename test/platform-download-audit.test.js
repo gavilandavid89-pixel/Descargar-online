@@ -14,23 +14,27 @@ test('download audit covers the 14 configured non-YouTube sample sites', () => {
     ]) {
         assert.ok(audit.includes("['" + platform + "',"));
     }
-    assert.doesNotMatch(audit, /youtube/i);
     assert.ok(audit.includes('view_video.php?viewkey=648719015'));
+    const { getAuditProviderPlan } = require('./provider-audit-policy');
+    assert.deepEqual(getAuditProviderPlan('youtube'), ['gendownload']);
 });
 
-test('Douyin and SpankBang receive an independent GenDownload capability probe after yt-dlp blocks', () => {
-    assert.ok(audit.includes("new Set(['douyin', 'spankbang'])"));
-    assert.ok(audit.includes("item.genDownload.providerMode = 'independent_capability_probe'"));
-    assert.ok(audit.includes('primary_blocked_gen_probe_inconclusive'));
+test('non-YouTube providers are audited independently even when yt-dlp succeeds', () => {
+    assert.ok(audit.includes("item.genDownload.providerMode = 'independent_capability_audit'"));
+    assert.ok(audit.includes("item.ytDlp.status === 'downloaded'"));
     assert.ok(audit.includes('7672709256164634612'));
     assert.ok(audit.includes('8ynaa/video'));
+    const { getAuditProviderPlan } = require('./provider-audit-policy');
+    for (const platform of ['douyin', 'spankbang', 'tube8', 'redtube', 'youporn', 'eporner', 'tnaflix', 'xnxx']) {
+        assert.deepEqual(getAuditProviderPlan(platform), ['yt-dlp', 'gendownload'], platform);
+    }
 });
 
 test('download audit skips GenDownload after a classified source access restriction for all other platforms', () => {
     assert.ok(audit.includes('classifyExtractionFailure(platform, primaryDetail'));
     assert.ok(audit.includes('shouldSkipProviderFallback(primaryFailure)'));
-    assert.ok(audit.includes('INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)'));
-    assert.ok(audit.includes('notAttempted: true, reason: primaryFailure?.code'));
+    assert.ok(audit.includes('const restriction = item.ytDlp.notAttempted ? null'));
+    assert.ok(audit.includes("reason: restriction?.code || 'explicit_primary_access_restriction'"));
 });
 
 test('one failed sample is never enough to recommend platform removal', () => {
