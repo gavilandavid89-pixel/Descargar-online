@@ -9,6 +9,8 @@ const cases = [
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
     ['LOGIN_REQUIRED', 'Account authentication is required. Use --cookies-from-browser or --cookies for the authentication.'],
+    ['LOGIN_REQUIRED', 'HTTP Error 401: Unauthorized'],
+    ['ACCESS_RESTRICTED', 'HTTP Error 451: Unavailable For Legal Reasons'],
     ['EXTRACTOR_CHALLENGE', 'Fresh cookies (not necessarily logged in) are needed'],
     ['RATE_LIMITED', 'HTTP Error 429: Too Many Requests'],
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
