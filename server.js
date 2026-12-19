@@ -577,7 +577,6 @@ function buildBaseArgs(platform) {
     if (platform === 'tiktok') args.userAgent = TIKTOK_USER_AGENT;
     // Reddit: yt-dlp procesa publicaciones públicas; no se suministran cookies de sesión.
 
-    // El ajuste vive en el extractor de YouTube y no modifica otras plataformas.
     return args;
 }
 
@@ -3759,20 +3758,9 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 waitMs: sourceSlot.waitMs, active: extractorStats.active,
                 queued: extractorStats.queued, limit: extractorStats.limit
             }));
-            const logYoutubePoTokenDiagnostics = extractorOutput => {
-                const extractorLog = String(extractorOutput || '');
-                    playerClient: 'mweb'
-                }));
-            };
-            try {
-                const extraction = await runBinary(args, {
-                    timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
-                });
-                if (platform === 'youtube') logYoutubePoTokenDiagnostics(extraction.stderr);
-            } catch (error) {
-                if (platform === 'youtube') logYoutubePoTokenDiagnostics(error.stderr || error.message);
-                throw error;
-            }
+            await runBinary(args, {
+                timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+            });
         } finally {
             sourceSlot.release();
         }
