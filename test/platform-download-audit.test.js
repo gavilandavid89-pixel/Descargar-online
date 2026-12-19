@@ -82,3 +82,11 @@ test('failing platforms have multiple distinct public samples before any removal
         assert.ok((counts.get(platform) || 0) >= 2, platform + ' needs at least two samples');
     }
 });
+
+test('Tube8 audit does not waste a GenDownload fallback while the provider marks it currently broken', () => {
+    const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.ok(audit.includes("const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8'])"));
+    assert.ok(audit.includes("reason: 'provider_marked_currently_broken'"));
+    assert.ok(metadataAudit.includes("const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8'])"));
+    assert.ok(metadataAudit.includes("'PROVIDER_MARKED_CURRENTLY_BROKEN'"));
+});
