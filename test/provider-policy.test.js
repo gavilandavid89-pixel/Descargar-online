@@ -169,7 +169,8 @@ test('los permisos de vídeo conservan solo la identidad de selección y fuerzan
     assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(server, /const info = await getInfo\(url, platform, true, downloadAbortController\.signal/);
-    assert.match(server, /providerContextByData\.get\(info\)\?\.providerFormats/);
+    assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
+    assert.match(server, /providerContext\?\.providerFormats/);
     assert.match(server, /providerContextByData\.get\(info\)\?\.providerAudioFormats/);
     assert.match(server, /const refreshedInfo = await getTikTokWebInfo\(url, parentSignal\)/);
     assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache/);
