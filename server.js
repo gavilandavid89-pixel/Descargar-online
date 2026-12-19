@@ -1760,7 +1760,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }));
     } catch (primaryError) {
         if (signal?.aborted) throw primaryError;
-        const detail = String(primaryError?.stderr || primaryError?.message || '');
+        const detail = [primaryError?.message, primaryError?.stderr].filter(Boolean).map(value => String(value)).join('\n');
         console.warn('[extractor failed]', JSON.stringify({
             diagnosticId, platform, name: primaryError?.name, code: primaryError?.code,
             message: String(primaryError?.message || primaryError).slice(0, 500),
