@@ -1223,14 +1223,14 @@ async function readJsonResponseLimited(response, maxBytes) {
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
-    const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_ANALYSIS_TIMEOUT_MS || '120000', 10);
+    const providerTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
         ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
-        : 8000;
+        : 120000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
-        : (platform === 'youtube' ? youtubeTimeoutMs : 20000);
+        : 120000;
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
@@ -1682,7 +1682,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const startedAt = Date.now();
         try {
             const external = await getGenDownloadInfo(url, platform, providerSignal, {
-                timeoutMs: platform === 'youtube' ? 120000 : undefined,
+                timeoutMs: 120000,
                 diagnosticId
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
@@ -1763,9 +1763,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     try {
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         console.info('[extractor attempt]', JSON.stringify({
-            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 45000
+            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 120000
         }));
-        const result = await runYtDlp(extractArgs, { timeoutMs: 45000, signal });
+        const result = await runYtDlp(extractArgs, { timeoutMs: 120000, signal });
         output = JSON.parse(result.stdout);
         console.info('[provider response]', JSON.stringify({
             diagnosticId, provider: 'yt-dlp', platform,
