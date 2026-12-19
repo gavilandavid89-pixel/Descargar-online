@@ -34,8 +34,14 @@ function classifyExtractionFailure(platform, detail) {
     if (/too many requests|rate.?limit|http error 429|status code 429|server returned 429|temporarily rate limited/.test(text)) {
         return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
-    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|fresh cookies|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
+    // yt-dlp usa este mensaje también cuando falta una firma/desafío del extractor;
+    // explícitamente aclara que no necesariamente hace falta una sesión autenticada.
+    if (/fresh cookies \(not necessarily logged in\) are needed|fresh cookies are needed/.test(text)) {
+        return result('EXTRACTOR_CHALLENGE', 'unknown', 'El extractor no pudo completar la validación actual de la plataforma. Esto no confirma que el vídeo sea privado ni que requiera iniciar sesión.');
+    }
+
+    if (/login required|sign in to confirm|please log in|must be logged in|account authentication (?:is )?required|authentication (?:is )?required|requires? (?:you to )?log ?in|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
+        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión o una sesión autorizada.');
     }
 
     if (/content is not public|not public content|availability.*(?:private|restricted|login|required|subscriber|premium)|contenido no es p[uú]blico|no p[uú]blico o requiere acceso/.test(text)) {
@@ -136,7 +142,7 @@ function classifyExtractionFailure(platform, detail) {
 
 function isExplicitlyRestrictedAvailability(value) {
     const availability = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-    return /^(?:private|restricted|login_required|requires_auth(?:entication)?|age_restricted|region_restricted|subscriber_only|members_only|premium_only|paid_only|unavailable|deleted|removed)$/.test(availability);
+    return /^(?:private|restricted|login|login_required|needs_auth|needs_authentication|requires_auth|requires_authentication|authentication_required|age_restricted|region_restricted|subscriber_only|members_only|premium_only|paid_only)$/.test(availability);
 }
 
 function shouldSkipProviderFallback(classified) {
