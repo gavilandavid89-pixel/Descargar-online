@@ -31,12 +31,24 @@ function describeRedactedUrl(value) {
     }
 }
 
+function safeProviderUrl(value) {
+    try {
+        const parsed = new URL(value);
+        const safePath = parsed.pathname.split('/').map(segment =>
+            segment.length >= 32 && /^[a-z0-9_-]+$/i.test(segment) ? '[path-segment-redacted]' : segment
+        ).join('/');
+        return parsed.origin + safePath + (parsed.search ? '?[query-redacted]' : '');
+    } catch {
+        return '[redacted-url]';
+    }
+}
+
 function redactDiagnosticText(value) {
     return String(value || '')
         .replace(/https?:\/\/[^\s"'<>]+/gi, match => {
             try {
                 const parsed = new URL(match);
-                return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+                return safeProviderUrl(match);
             } catch {
                 return '[url-redacted]';
             }
@@ -67,12 +79,7 @@ function sanitizeProviderRecord(value, key = '') {
     if (isSensitiveKey(key)) return '[redacted]';
     if (typeof value === 'string') {
         if (isUrlKey(key) || /^https?:\/\//i.test(value)) {
-            try {
-                const parsed = new URL(value);
-                return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
-            } catch {
-                return '[redacted-url]';
-            }
+            return safeProviderUrl(value);
         }
         return redactDiagnosticText(value);
     }
@@ -92,6 +99,7 @@ module.exports = {
     isSensitiveKey,
     isUrlKey,
     redactDiagnosticText,
+    safeProviderUrl,
     sanitizeMetadataRecord,
     sanitizeProviderRecord
 };
