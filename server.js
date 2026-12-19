@@ -21,7 +21,6 @@ const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-pol
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('./extraction-errors');
 const { readProviderErrorSummary, sanitizeProviderError } = require('./gendownload-error-response');
-const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
