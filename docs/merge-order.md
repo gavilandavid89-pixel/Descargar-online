@@ -26,7 +26,7 @@ Así evitamos que una PR hija se fusione antes de que su rama base contenga sus 
 
 - Actions de tests, calidad y validación en verde para el SHA más reciente de cada PR.
 - Prueba real del menú Compartir con la PWA instalada en Android.
-- Auditoría de las 14 muestras no-YouTube terminada y sus artefactos revisados.
+- Auditoría de las 14 plataformas no-YouTube terminada, con varias URLs para las plataformas que fallan, y todos sus artefactos revisados.
 - Enlaces de prueba públicos actuales para Douyin y Reddit, o documentar que no hay una muestra válida disponible.
 - Sin cambios accidentales en la política exclusiva de YouTube, audio, transcripción o perfiles.
 
