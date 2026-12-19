@@ -35,6 +35,7 @@ test('server uses explicit Tube8 detection and executes only configured fallback
     assert.ok(server.includes("host === 'tube8.fr'"));
     assert.ok(server.includes("return ['xhamster', 'pornhub', 'xvideos', 'tube8', 'adult_extra', 'redgifs'].includes"));
     assert.ok(server.includes("if (!canUseFallback(platform, 'gendownload'))"));
+    assert.equal((server.match(/require\('\.\/platform-provider-policy'\)/g) || []).length, 1, 'provider policy must be imported exactly once');
     assert.match(server, /extractor: 'yt-dlp', timeoutMs: 120000/);
     assert.match(server, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
     assert.match(server, /Number\.isFinite\(configuredProviderTimeout\)/);
