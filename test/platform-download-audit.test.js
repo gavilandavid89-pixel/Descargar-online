@@ -27,7 +27,7 @@ test('Douyin and SpankBang receive an independent GenDownload capability probe a
 });
 
 test('download audit skips GenDownload after a classified source access restriction for all other platforms', () => {
-    assert.ok(audit.includes('classifyExtractionFailure(platform, ytDlp.error'));
+    assert.ok(audit.includes('classifyExtractionFailure(platform, primaryDetail'));
     assert.ok(audit.includes('shouldSkipProviderFallback(primaryFailure)'));
     assert.ok(audit.includes('INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)'));
     assert.ok(audit.includes('notAttempted: true, reason: primaryFailure?.code'));
