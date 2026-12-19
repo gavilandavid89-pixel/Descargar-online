@@ -7,7 +7,10 @@ const TIMEOUT_MS = 45000;
 const HEALTH_TIMEOUT_MS = 15000;
 const samples = [
   { platform: 'douyin', url: 'https://www.douyin.com/video/7672709256164634612' },
+  { platform: 'douyin', url: 'https://v.douyin.com/oBBGqF4RD9k/' },
   { platform: 'spankbang', url: 'https://spankbang.com/8ynaa/video/' },
+  { platform: 'spankbang', url: 'https://spankbang.com/a4yiy/video/' },
+  { platform: 'spankbang', url: 'https://spankbang.com/5fils/video/' },
   { platform: 'tiktok_control', url: 'https://tiktok.com/@tiktok/video/6718335390845095173' }
 ];
 
