@@ -108,7 +108,7 @@ async function verifyVideo(file) {
   } catch { return { ok: false, bytes: stat.size, error: 'ffprobe_json_invalid' }; }
 }
 function isRateOrAccessBlock(value) {
-  return /\b(HTTP Error 403|HTTP Error 429|status code 403|status code 429|Too Many Requests|Forbidden)\b/i.test(String(value || ''));
+  return /\b(HTTP Error 401|HTTP Error 403|HTTP Error 429|HTTP Error 451|status code 401|status code 403|status code 429|status code 451|Too Many Requests|Unauthorized|Forbidden)\b/i.test(String(value || ''));
 }
 function classifyEvidence(ytDlp, genDownload, primaryFailure) {
   if (ytDlp?.status === 'downloaded' || genDownload?.downloadStatus === 'downloaded') return 'verified_download';
