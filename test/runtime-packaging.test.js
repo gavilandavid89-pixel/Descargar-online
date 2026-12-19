@@ -25,10 +25,18 @@ test('container startup never downloads or updates yt-dlp packages', () => {
     assert.equal(fs.existsSync(path.join(__dirname, '..', 'update-ytdlp.sh')), false);
 });
 
-test('creator-feed results are cached in the browser session, not in the server process', () => {
+test('all reusable analysis caches stay in the browser; the server keeps only request-scoped provider context', () => {
     const server = read('server.js');
     const browser = read('public/creator-feed.js');
-    assert.doesNotMatch(server, /creatorFeedCache|CREATOR_FEED_CACHE_TTL/);
+    const downloadCache = read('public/download-cache.js');
+    assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache|creatorFeedCache|CREATOR_FEED_CACHE_TTL/);
+    assert.match(server, /const providerContextByData = new WeakMap\(\)/);
+    assert.match(server, /providerContextByData\.set\(data, cacheEntry\)/);
+    assert.match(server, /const info = await getInfo\(url, platform, true/);
+    assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
+    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(browser, /cache: new Map\(\)/);
+    assert.match(downloadCache, /indexedDB/);
     assert.match(server, /res\.setHeader\('Cache-Control', 'no-store'\)/);
 });
