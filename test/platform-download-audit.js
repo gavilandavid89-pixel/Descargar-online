@@ -263,7 +263,6 @@ async function tryGenDownload(url, dir) {
       item.primaryFailureCode = primaryFailure?.code || null;
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
-        item.result = 'primary_failed_gen_provider_marked_broken';
       } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
         if (INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)) {
           item.genDownload = await tryGenDownload(url, dir);
