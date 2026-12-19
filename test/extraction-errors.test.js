@@ -252,3 +252,12 @@ test('unavailable/deleted availability is not mislabeled as a privacy or access 
         assert.equal(isExplicitlyRestrictedAvailability(value), false, value);
     }
 });
+
+test('server and audit combine the primary error message with stderr before classification', () => {
+    const server = fs.readFileSync(require.resolve('../server'), 'utf8');
+    const audit = fs.readFileSync(require.resolve('./platform-download-audit'), 'utf8');
+    assert.ok(server.includes('[primaryError?.message, primaryError?.stderr].filter(Boolean)'));
+    assert.ok(audit.includes('[ytDlp.error, ytDlp.providerLog].filter(Boolean)'));
+    const combined = ['WARNING: request started', 'Account authentication is required'].join('\\n');
+    assert.equal(classifyExtractionFailure('reddit', combined).code, 'LOGIN_REQUIRED');
+});
