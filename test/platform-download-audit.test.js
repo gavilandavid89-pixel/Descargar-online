@@ -83,12 +83,12 @@ test('failing platforms have multiple distinct public samples before any removal
     }
 });
 
-test('Tube8 audit does not waste a GenDownload fallback while the provider marks it currently broken', () => {
+test('Tube8 is probed independently by both providers; no static provider exclusion remains', () => {
     const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
-    assert.ok(audit.includes("const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8'])"));
-    assert.ok(audit.includes("reason: 'provider_marked_currently_broken'"));
-    assert.ok(metadataAudit.includes("const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8'])"));
-    assert.ok(metadataAudit.includes("'PROVIDER_MARKED_CURRENTLY_BROKEN'"));
+    assert.doesNotMatch(audit, /GEN_DOWNLOAD_DISABLED_PLATFORMS/);
+    assert.doesNotMatch(audit, /provider_marked_currently_broken/);
+    assert.doesNotMatch(metadataAudit, /GEN_DOWNLOAD_DISABLED_PLATFORMS/);
+    assert.doesNotMatch(metadataAudit, /PROVIDER_MARKED_CURRENTLY_BROKEN/);
 });
 
 test('a GenDownload stream failure after successful extraction is not hidden by a yt-dlp timeout', () => {
