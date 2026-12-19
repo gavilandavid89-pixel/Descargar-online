@@ -40,7 +40,7 @@ function classifyExtractionFailure(platform, detail) {
         return result('EXTRACTOR_CHALLENGE', 'unknown', 'El extractor no pudo completar la validación actual de la plataforma. Esto no confirma que el vídeo sea privado ni que requiera iniciar sesión.');
     }
 
-    if (/login required|sign in to confirm|please log in|must be logged in|account authentication (?:is )?required|authentication (?:is )?required|requires? (?:you to )?log ?in|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
+    if (/login required|sign in to confirm|please log in|must be logged in|account authentication (?:is )?required|authentication (?:is )?required|http error 401|status code 401|401 unauthorized|requires? (?:you to )?log ?in|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
         return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión o una sesión autorizada.');
     }
 
@@ -87,7 +87,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|not available in your region/.test(text)) {
         return result('REGION_RESTRICTED', 'restricted', 'Este contenido está restringido por región o país.');
     }
-    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|forbidden|access denied|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|verify (?:that )?you are human|captcha|anti.?bot|automated (?:download|access|request).*(?:block|denied|restrict)|blocking automated downloads|requires? authentication/.test(text)) {
+    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|http error 451|status code 451|451 unavailable for legal reasons|forbidden|access denied|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|verify (?:that )?you are human|captcha|anti.?bot|automated (?:download|access|request).*(?:block|denied|restrict)|blocking automated downloads|requires? authentication/.test(text)) {
         return result('ACCESS_RESTRICTED', 'restricted', platform === 'youtube'
             ? 'YouTube exige completar una verificación o restringe el acceso. Esto no demuestra que el vídeo sea privado.'
             : 'La plataforma restringe el acceso desde este servidor. No se puede confirmar que el contenido sea privado.');
