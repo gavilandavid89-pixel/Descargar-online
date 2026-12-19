@@ -47,3 +47,10 @@ test('redacts URL queries and credential assignments inside error text', () => {
     assert.doesNotMatch(result, /signature=abc|token=secret/);
     assert.match(result, /query-redacted/);
 });
+
+test('redacts long token-like path segments as well as signed query strings', () => {
+    const result = sanitizeProviderRecord({
+        streamUrl: 'https://cdn.example/api/stream/abcdefghijklmnopqrstuvwxyz0123456789?expires=1'
+    });
+    assert.equal(result.streamUrl, 'https://cdn.example/api/stream/[path-segment-redacted]?[query-redacted]');
+});
