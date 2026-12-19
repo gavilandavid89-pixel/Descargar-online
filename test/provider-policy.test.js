@@ -817,7 +817,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)'));
+    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, providerContext)'));
     assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
     assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth || null'));
     assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight || null'));
