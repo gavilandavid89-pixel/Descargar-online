@@ -1,6 +1,12 @@
 name: Isolated failing-platform end-to-end audits
 
 on:
+  push:
+    branches:
+      - audit/non-youtube-download-capabilities
+    paths:
+      - 'test/platform-download-audit.js'
+      - '.github/workflows/platform-download-audit.yml'
   pull_request:
     branches:
       - main
