@@ -45,14 +45,7 @@ function safeProviderUrl(value) {
 
 function redactDiagnosticText(value) {
     return String(value || '')
-        .replace(/https?:\/\/[^\s"'<>]+/gi, match => {
-            try {
-                const parsed = new URL(match);
-                return safeProviderUrl(match);
-            } catch {
-                return '[url-redacted]';
-            }
-        })
+        .replace(/https?:\/\/[^\s"'<>]+/gi, match => safeProviderUrl(match))
         .replace(/(cookie|authorization|token|signature|password|api[_-]?key|secret)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
         .replace(/[\u0000-\u001f\u007f]/g, ' ');
 }
