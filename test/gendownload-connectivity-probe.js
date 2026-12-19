@@ -94,7 +94,7 @@ function summarizePayload(payload) {
     formatLabels: formats.slice(0, 12).map(x => String(x?.label || '').slice(0, 50))
   };
 }
-(async () => {
+async function main() {
   const healthResponse = await request('https://gendownload.com/api/health', { method: 'GET', headers: { accept: 'application/json' } }, HEALTH_TIMEOUT_MS);
   const report = {
     generatedAt: new Date().toISOString(),
@@ -137,4 +137,10 @@ function summarizePayload(payload) {
   const out = process.env.GENDOWNLOAD_PROBE_OUT || path.join(os.tmpdir(), 'gendownload-connectivity-probe.json');
   fs.writeFileSync(out, JSON.stringify(report, null, 2));
   console.log('Sanitized diagnostics:', out);
-})().catch(error => { console.error(safeError(error.message)); process.exitCode = 1; });
+}
+
+if (require.main === module) {
+  main().catch(error => { console.error(safeError(error.message)); process.exitCode = 1; });
+}
+
+module.exports = { summarizeHealth, summarizePayload };
