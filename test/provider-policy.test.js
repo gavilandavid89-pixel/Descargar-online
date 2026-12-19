@@ -163,12 +163,17 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
     assert.match(probeSource, /const DEFAULT_BUDGET_MS = 15000/);
 });
-test('los permisos de vídeo conservan el snapshot exacto aunque venza la caché general', () => {
+test('los permisos de vídeo conservan solo la identidad de selección y fuerzan una extracción fresca al descargar', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /const tokenCacheEntry = analysisJob\?\.cacheEntry \|\| analysisCacheEntry \|\| extractionCache/);
-    assert.match(server, /toPublicFormat\(format, data\.duration, url, analysisJob\?\.publicTokens, tokenCacheEntry\)/);
-    assert.match(server, /const info = requestedCacheEntry\?\.data \|\| await getInfo\(url, platform, false/);
-    assert.match(server, /getTemporaryPermissionExpiresAt\(now, tokenCacheEntry \? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL\)/);
+    assert.match(server, /const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 \* 60 \* 1000/);
+    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
+    assert.match(server, /const info = await getInfo\(url, platform, true, downloadAbortController\.signal/);
+    assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
+    assert.match(server, /providerContext\?\.providerFormats/);
+    assert.match(server, /providerContextByData\.get\(info\)\?\.providerAudioFormats/);
+    assert.match(server, /const refreshedInfo = await getTikTokWebInfo\(url, parentSignal\)/);
+    assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache/);
 });
 
 test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
@@ -742,12 +747,12 @@ test('el runtime de yt-dlp instala una sola copia Python con impersonación curl
     assert.doesNotMatch(dockerfile, /yt-dlp_linux|\/usr\/local\/bin\/yt-dlp|update-ytdlp\.sh/);
 });
 
-test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva la caché', () => {
+test('GenDownload usa FFprobe remoto para publicar dimensiones reales sin caché persistente del servidor', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const probe = fs.readFileSync(path.join(__dirname, '..', 'gendownload-format-probe.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.ok(server.includes("require('./gendownload-format-probe')"));
-    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)'));
+    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, providerContext)'));
     assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
     assert.ok(server.includes('format.width = Number(metadata.width || 0)'));
     assert.ok(server.includes('format.height = Number(metadata.height || 0)'));
@@ -812,7 +817,7 @@ test('todas las plataformas ordenan las calidades de vídeo de mayor a menor', (
 test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para etiquetar formatos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)'));
+    assert.ok(server.includes('startGenDownloadAnalysis(url, diagnosticId, providerContext)'));
     assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
     assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth || null'));
     assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight || null'));
