@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../extraction-errors');
 const { redactDiagnosticText: redact, sanitizeProviderRecord: sanitizeRecord } = require('../diagnostic-sanitizer');
 const { DEFAULT_MAX_BYTES, readResponseTextLimited } = require('../bounded-response');
+const { PROVIDER_ATTEMPT_TIMEOUT_MS, getAuditProviderPlan } = require('./provider-audit-policy');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -33,16 +34,15 @@ const CASES = [
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
 
-const INDEPENDENT_GEN_PROBE_PLATFORMS = new Set(['douyin', 'spankbang']);
 
 const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
   ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
   : CASES;
 if (process.env.PLATFORM_AUDIT_CASE && ACTIVE_CASES.length < 1) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + process.env.PLATFORM_AUDIT_CASE);
 const OUT = process.env.PLATFORM_DOWNLOAD_AUDIT_OUT || '/tmp/platform-download-audit-' + (process.env.PLATFORM_AUDIT_CASE || 'all') + '.json';
-const GEN_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
-const YTDLP_TIMEOUT = Math.max(30000, Number(process.env.YTDLP_DOWNLOAD_TIMEOUT_MS) || 180000);
-const GEN_MEDIA_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_MEDIA_TIMEOUT_MS) || 180000);
+const GEN_TIMEOUT = Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || PROVIDER_ATTEMPT_TIMEOUT_MS;
+const YTDLP_TIMEOUT = Number(process.env.YTDLP_DOWNLOAD_TIMEOUT_MS) || PROVIDER_ATTEMPT_TIMEOUT_MS;
+const GEN_MEDIA_TIMEOUT = Number(process.env.GEN_DOWNLOAD_MEDIA_TIMEOUT_MS) || PROVIDER_ATTEMPT_TIMEOUT_MS;
 const CLIP_SECONDS = Math.max(1, Math.min(10, Number(process.env.PLATFORM_TEST_CLIP_SECONDS) || 5));
 
 function safeUrl(value) {
@@ -148,9 +148,9 @@ async function tryYtDlp(url, dir) {
     error: detail, providerLog: redact(result.stderr)
   };
 }
-async function callGenDownload(url) {
+async function callGenDownload(url, timeoutMs = GEN_TIMEOUT) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEN_TIMEOUT);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const started = Date.now();
   try {
     const response = await fetch('https://gendownload.com/api/extract', {
@@ -171,7 +171,7 @@ async function callGenDownload(url) {
   } catch (error) {
     return {
       ok: false, elapsedMs: Date.now() - started,
-      error: error.name === 'AbortError' ? 'timeout_' + GEN_TIMEOUT + 'ms' : redact(error.message),
+      error: error.name === 'AbortError' ? 'timeout_' + timeoutMs + 'ms' : redact(error.message),
       payload: null
     };
   } finally { clearTimeout(timer); }
@@ -192,7 +192,8 @@ function chooseGenVideoFormat(payload) {
   return { format: videos[0], basis: videos.length === 1 ? 'single_provider_video_option' : 'provider_order_first_unlabeled_option' };
 }
 async function tryGenDownload(url, dir) {
-  const extracted = await callGenDownload(url);
+  const attemptStartedAt = Date.now();
+  const extracted = await callGenDownload(url, GEN_TIMEOUT);
   if (!extracted.ok) {
     return {
       extractionStatus: extracted.blocked ? 'blocked' : (extracted.httpStatus ? 'http_' + extracted.httpStatus : 'failed'),
@@ -210,10 +211,11 @@ async function tryGenDownload(url, dir) {
     offeredVideoFormats, elapsedMs: extracted.elapsedMs, providerResponse: extracted.payload || null
   };
   const output = path.join(dir, 'gendownload-sample.mp4');
+  const mediaBudgetMs = Math.max(1, GEN_MEDIA_TIMEOUT - (Date.now() - attemptStartedAt));
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
     '-i', format.url, '-t', String(CLIP_SECONDS), '-c', 'copy', '-movflags', '+faststart', output
-  ], GEN_MEDIA_TIMEOUT);
+  ], mediaBudgetMs);
   if (media.code !== 0) {
     const detail = media.error || media.stderr || (media.timedOut ? 'timeout_' + GEN_MEDIA_TIMEOUT + 'ms' : 'exit_' + media.code);
     return {
@@ -242,7 +244,7 @@ async function tryGenDownload(url, dir) {
     generatedAt: new Date().toISOString(),
     maxProviderResponseBytes: DEFAULT_MAX_BYTES,
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. Tube8 is skipped because GenDownload currently marks it broken in its official supported-sites list. For Douyin and SpankBang, the audit may probe GenDownload independently against the same public URL only when yt-dlp reports an explicit access restriction; non-restriction failures use the configured fallback. No cookies or authentication are used, and this is a diagnostic comparison, not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
+    providerPolicy: 'Each configured provider path is audited independently with its own 120-second maximum attempt budget. Non-YouTube platforms audit yt-dlp and GenDownload as separate capability measurements; yt-dlp success does not suppress GenDownload measurement. Explicit access restrictions stop the second provider. YouTube is GenDownload-only. GenDownload extraction and media transfer share one 120-second budget. No cookies or authentication are used. One sample cannot authorize platform removal.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: ACTIVE_CASES.length,
     uniquePlatforms: new Set(ACTIVE_CASES.map(([platform]) => platform)).size,
@@ -256,31 +258,35 @@ async function tryGenDownload(url, dir) {
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'platform-' + platform + '-'));
     const started = Date.now();
     try {
-      const ytDlp = await tryYtDlp(url, dir);
-      const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
-      const primaryDetail = [ytDlp.error, ytDlp.providerLog].filter(Boolean).join('\n');
-      const primaryFailure = classifyExtractionFailure(platform, primaryDetail);
-      item.primaryFailureCode = primaryFailure?.code || null;
-      if (ytDlp.status === 'downloaded') {
-        item.result = 'downloaded_by_ytdlp';
-      } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
-        if (INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)) {
-          item.genDownload = await tryGenDownload(url, dir);
-          item.genDownload.providerMode = 'independent_capability_probe';
-          item.result = item.genDownload.downloadStatus === 'downloaded'
-            ? 'downloaded_by_gendownload'
-            : (item.genDownload.extractionStatus === 'blocked' ? 'both_provider_paths_blocked' : 'primary_blocked_gen_probe_inconclusive');
-        } else {
-          item.genDownload = {notAttempted: true, reason: primaryFailure?.code || 'primary_access_restriction'};
-          item.result = 'primary_blocked_no_fallback';
-        }
+      const providerPlan = getAuditProviderPlan(platform);
+      const item = { platform, inputUrl: safeUrl(url), providerPlan, timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaTotalMs: GEN_MEDIA_TIMEOUT } };
+      let primaryFailure = null;
+      if (providerPlan.includes('yt-dlp')) {
+        const providerStarted = Date.now();
+        const ytDlp = await tryYtDlp(url, dir);
+        item.ytDlp = { ...ytDlp, elapsedMs: Date.now() - providerStarted, timeoutMs: YTDLP_TIMEOUT, providerMode: 'independent_capability_audit' };
+        const primaryDetail = [ytDlp.error, ytDlp.providerLog].filter(Boolean).join('\\n');
+        primaryFailure = classifyExtractionFailure(platform, primaryDetail);
+        item.primaryFailureCode = primaryFailure?.code || null;
       } else {
-        item.genDownload = await tryGenDownload(url, dir);
-        item.result = item.genDownload.downloadStatus === 'downloaded'
-          ? 'downloaded_by_gendownload'
-          : (item.genDownload.extractionStatus === 'blocked' ? 'stopped_after_gendownload_block' : 'no_verified_download');
+        item.ytDlp = { notAttempted: true, reason: 'provider_policy_exclusive_to_gendownload' };
       }
-      item.evidenceClass = classifyEvidence(ytDlp, item.genDownload, primaryFailure);
+      const restriction = item.ytDlp.notAttempted ? null :
+        (item.ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure) ? primaryFailure : null);
+      if (providerPlan.includes('gendownload') && !restriction) {
+        item.genDownload = await tryGenDownload(url, dir);
+        item.genDownload.providerMode = 'independent_capability_audit';
+        item.genDownload.timeoutMs = GEN_TIMEOUT;
+        item.genDownload.totalAttemptBudgetMs = GEN_MEDIA_TIMEOUT;
+      } else if (providerPlan.includes('gendownload')) {
+        item.genDownload = { notAttempted: true, reason: restriction?.code || 'explicit_primary_access_restriction' };
+      } else {
+        item.genDownload = { notAttempted: true, reason: 'provider_not_configured_for_platform' };
+      }
+      item.result = item.ytDlp.status === 'downloaded' ? 'downloaded_by_ytdlp'
+        : item.genDownload.downloadStatus === 'downloaded' ? 'downloaded_by_gendownload'
+        : 'no_verified_download';
+      item.evidenceClass = classifyEvidence(item.ytDlp, item.genDownload, primaryFailure);
       item.removalCandidate = false;
       item.removalDecision = 'insufficient_evidence_single_sample';
       report.results.push(item);
