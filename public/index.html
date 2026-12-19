@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#17191d">
     <title>MediaGrab Pro | Descargador de contenido</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -427,6 +429,7 @@
     <!-- Script Lógica Frontend; calidad mostrada con dimensiones reales -->
     <script src="/video-resolution.js"></script>
     <script src="/download-cache.js"></script>
+    <script src="/share-target.js"></script>
     <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/service-worker.js').catch(() => {}));</script>
     <script>
         let currentUrl = '';
@@ -1508,6 +1511,43 @@
             const url = transcriptionDownload.dataset.url;
             if (url && !transcriptionDownload.disabled) window.location.assign(url);
         });
+
+        // Show bounded Share Target errors and remove them from the address bar.
+        (() => {
+            const pageUrl = new URL(window.location.href);
+            const shareError = pageUrl.searchParams.get('share_error');
+            if (shareError === 'missing' || shareError === 'invalid') {
+                pageUrl.searchParams.delete('share_error');
+                window.history.replaceState({}, document.title, pageUrl.pathname + pageUrl.search + pageUrl.hash);
+                const error = document.getElementById('errorMessage');
+                if (error) {
+                    error.textContent = shareError === 'missing'
+                        ? 'La aplicación que compartió el contenido no proporcionó un enlace válido.'
+                        : 'No se pudo procesar el contenido compartido. Vuelve a intentarlo desde la aplicación de origen.';
+                    error.classList.remove('hidden');
+                }
+            }
+        })();
+
+        // Clean the shared URL before starting so a reload cannot repeat analysis.
+        (() => {
+            const pageUrl = new URL(window.location.href);
+            const sharedValue = pageUrl.searchParams.get('shared_url');
+            if (!sharedValue) return;
+            pageUrl.searchParams.delete('shared_url');
+            window.history.replaceState({}, document.title, pageUrl.pathname + pageUrl.search + pageUrl.hash);
+            const sharedUrl = window.MediaGrabShareTarget?.normalizeSharedUrl(sharedValue);
+            if (!sharedUrl) {
+                const error = document.getElementById('errorMessage');
+                if (error) { error.textContent = 'No se encontró un enlace público válido en el contenido compartido.'; error.classList.remove('hidden'); }
+                return;
+            }
+            const input = document.getElementById('videoUrl');
+            const form = document.getElementById('fetchForm');
+            if (!input || !form) return;
+            input.value = sharedUrl;
+            form.requestSubmit();
+        })();
     </script>
     <script src="/creator-feed.js" defer></script>
 </body>
