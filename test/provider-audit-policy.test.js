@@ -7,6 +7,9 @@ test('each provider receives an independent 120-second attempt budget', () => {
   assert.equal(PROVIDER_ATTEMPT_TIMEOUT_MS, 120000);
   assert.deepEqual(getAuditProviderPlan('x'), ['yt-dlp', 'gendownload']);
   assert.deepEqual(getAuditProviderPlan('tube8'), ['yt-dlp', 'gendownload']);
+  for (const platform of ['redtube', 'youporn', 'spankbang', 'eporner', 'tnaflix', 'xnxx']) {
+    assert.deepEqual(getAuditProviderPlan(platform), ['yt-dlp', 'gendownload'], platform);
+  }
 });
 test('YouTube audit is exclusive to GenDownload', () => {
   assert.deepEqual(getAuditProviderPlan('youtube'), ['gendownload']);
