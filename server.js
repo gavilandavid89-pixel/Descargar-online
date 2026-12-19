@@ -1739,13 +1739,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
 
     // YouTube tiene un único proveedor de extracción. No se consulta yt-dlp,
     // ni se intenta otro proveedor si GenDownload no puede resolver el enlace.
-    if (platform === 'youtube') {
-        const result = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube');
+    if (getPlatformProviderPolicy(platform).primary === 'gendownload') {
+        const result = await tryGenDownloadProvider('Proveedor principal según la política de plataforma');
         if (result) return result;
         setYoutubeExtractionStatus(diagnosticId, {
             status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: null
         });
-        const error = new Error('GenDownload no pudo extraer formatos de YouTube. No hay otro proveedor habilitado para esta plataforma.');
+        const error = new Error('El proveedor principal no pudo extraer formatos y la política no habilita otro proveedor para esta plataforma.');
         error.code = 'PRIMARY_PROVIDER_FAILED';
         throw error;
     }
