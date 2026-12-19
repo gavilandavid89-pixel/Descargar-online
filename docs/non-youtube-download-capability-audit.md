@@ -113,3 +113,8 @@ Se añadió una suite para comprobar la política de Tube8, la exclusividad de Y
 La revisión completa detectó que los reportes conservaban campos sensibles si el proveedor los nombraba en camelCase (por ejemplo videoUrl, accessToken o requestHeaders). Se centralizó la sanitización para reconocer tanto snake_case como camelCase, incluyendo listas de URLs, encabezados, tokens, firmas, claves y licencias. En los reportes de metadata las URLs se reducen a protocolo y host; en el reporte E2E se conserva host/ruta y se elimina la query firmada.
 
 También se limitaron las lecturas de cuerpos HTTP a 16 MiB mientras se reciben los chunks, no después de cargar el cuerpo completo en memoria. Se aplica a la auditoría E2E, metadata y diagnóstico de conectividad. Los tests verifican tanto el límite de bytes como la redacción de campos anidados.
+
+
+## Cobertura real del arnés actualizado
+
+La matriz de descarga ya no usa una URL por plataforma para los casos problemáticos: registra **22 URLs de prueba para 14 plataformas**, con varias muestras para Douyin, Reddit, XHamster, YouPorn, Tube8, SpankBang y Eporner. El artefacto incluye el total de muestras, el número de plataformas únicas y el recuento por plataforma para que no se confundan 22 pruebas con 22 plataformas. Cada descarga se limita a un clip corto y solo cuenta como éxito si FFprobe confirma una pista de video.
