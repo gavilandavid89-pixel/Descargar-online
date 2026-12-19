@@ -1,0 +1,51 @@
+name: Docker image build
+
+on:
+  pull_request:
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'entrypoint.sh'
+      - 'whisper-dispatch.sh'
+      - 'yt_dlp_instrumented.py'
+      - 'package*.json'
+      - 'test/creator-extractor-plugin.test.py'
+      - 'yt_dlp_plugins/**'
+      - '.github/workflows/docker-image-build.yml'
+  push:
+    branches:
+      - 'fix/runtime-prune-obsolete-potokens'
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'entrypoint.sh'
+      - 'whisper-dispatch.sh'
+      - 'yt_dlp_instrumented.py'
+      - 'package*.json'
+      - 'test/creator-extractor-plugin.test.py'
+      - 'yt_dlp_plugins/**'
+      - '.github/workflows/docker-image-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build production image (no push)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          tags: mediagrab-pro:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
