@@ -8,16 +8,25 @@ const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../ex
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
   ['douyin', 'https://www.douyin.com/video/7672709256164634612'],
-  ['reddit', 'https://www.reddit.com/r/commandline/comments/1gzg8wu/docfd_900rc1_tui_multiline_fuzzy_document_finder/'],
-  ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
+  ['douyin', 'https://v.douyin.com/oBBGqF4RD9k/'],
+  ['reddit', 'https://www.reddit.com/r/interestingasfuck/comments/1tvnsdo/a_lion_stalks_a_man_outside_a_mud_cabin_that/'],
+  ['reddit', 'https://www.reddit.com/r/interestingasfuck/comments/1xcdcfb/guy_shows_how_nothing_is_real_now/'],
+  ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'],
+  ['xhamster', 'https://xhamster.com/videos/milk-a-thon-3-xhWG3gA'],
+  ['xhamster', 'https://xhamster.com/videos/milk-a-thon-9-xhophYg'], 
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
   ['redtube', 'https://www.redtube.com/38864951'], 
-  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'], 
-  ['tube8', 'http://www.tube8.com/teen/kasia-music-video/229795/'], 
-  ['spankbang', 'https://spankbang.com/8ynaa/video/'], 
-  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'], 
+  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'],
+  ['youporn', 'https://www.youporn.com/watch/13241189/a-practical-bitcoin-tutorial/'], 
+  ['tube8', 'https://www.tube8.fr/porn-video/257916991/'],
+  ['tube8', 'https://www.tube8.com/porn-video/74834001/'], 
+  ['spankbang', 'https://spankbang.com/8ynaa/video/'],
+  ['spankbang', 'https://spankbang.com/a4yiy/video/'],
+  ['spankbang', 'https://spankbang.com/5fils/video/'], 
+  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'],
+  ['eporner', 'https://www.eporner.com/video-5dQMHuySsfb/licking-my-girlfriends-pussy-and-clit-to-a-real-orgasm'], 
   ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
 ];
@@ -27,7 +36,7 @@ const INDEPENDENT_GEN_PROBE_PLATFORMS = new Set(['douyin', 'spankbang']);
 const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
   ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
   : CASES;
-if (process.env.PLATFORM_AUDIT_CASE && ACTIVE_CASES.length !== 1) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + process.env.PLATFORM_AUDIT_CASE);
+if (process.env.PLATFORM_AUDIT_CASE && ACTIVE_CASES.length < 1) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + process.env.PLATFORM_AUDIT_CASE);
 const OUT = process.env.PLATFORM_DOWNLOAD_AUDIT_OUT || '/tmp/platform-download-audit-' + (process.env.PLATFORM_AUDIT_CASE || 'all') + '.json';
 const GEN_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
 const YTDLP_TIMEOUT = Math.max(30000, Number(process.env.YTDLP_DOWNLOAD_TIMEOUT_MS) || 180000);
