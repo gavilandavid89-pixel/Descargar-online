@@ -12,16 +12,20 @@ test('redacts camelCase signed URL, token, and header fields in metadata', () =>
     const result = sanitizeMetadataRecord({
         videoUrl: 'https://cdn.example/video.mp4?sig=private',
         accessToken: 'secret-token',
+        licenseKey: 'license-secret',
+        urlList: ['https://cdn.example/segment.m3u8?sig=private'],
         requestHeaders: { Authorization: 'Bearer secret', Cookie: 'session=private' },
         downloadUrls: ['https://cdn.example/audio.m4a?token=secret'],
         title: 'Public title'
     });
     assert.deepEqual(result.videoUrl, { redacted: true, protocol: 'https:', host: 'cdn.example' });
     assert.equal(result.accessToken, '[redacted]');
+    assert.equal(result.licenseKey, '[redacted]');
+    assert.deepEqual(result.urlList, [{ redacted: true, protocol: 'https:', host: 'cdn.example' }]);
     assert.equal(result.requestHeaders, '[redacted]');
     assert.deepEqual(result.downloadUrls, [{ redacted: true, protocol: 'https:', host: 'cdn.example' }]);
     assert.equal(result.title, 'Public title');
-    assert.doesNotMatch(JSON.stringify(result), /private|secret|Bearer|session=/);
+    assert.doesNotMatch(JSON.stringify(result), /private|secret|Bearer|session=|license-secret/);
 });
 
 test('redacts camelCase signed URL and credentials in provider payloads', () => {
