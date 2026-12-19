@@ -103,7 +103,7 @@ Antes de esta revisión, platform-provider-policy.js existía pero server.js no 
 - Tube8: yt-dlp continúa como proveedor primario; GenDownload queda deshabilitado temporalmente porque su lista oficial lo marca roto.
 - YouTube: GenDownload sigue siendo exclusivo.
 - Resto de plataformas configuradas: yt-dlp primario y GenDownload solo como fallback permitido, siempre que la clasificación no indique una restricción explícita.
-- Los dominios desconocidos conservan la política por defecto, sin fallback no declarado.
+- Los dominios válidos no mapeados por detectPlatform se agrupan como generic, que tiene una política explícita yt-dlp → GenDownload. Solo claves de plataforma inválidas/no reconocidas por la política usan DEFAULT_POLICY sin fallback.
 
 Se añadió una suite para comprobar la política de Tube8, la exclusividad de YouTube y el uso real de las reglas desde server.js. Esta excepción se revisará cuando GenDownload retire la marca CURRENTLY BROKEN y una prueba de descarga real confirme la recuperación.
 
