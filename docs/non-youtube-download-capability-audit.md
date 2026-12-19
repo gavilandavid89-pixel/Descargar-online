@@ -8,14 +8,15 @@ La auditoría separa tres cosas que antes podían confundirse:
 
 1. **Fallo de nuestra integración:** bug, normalización, respuesta mal interpretada o configuración local. Se corrige.
 2. **Fallo transitorio:** timeout, red, 5xx o límite temporal. Se registra y se vuelve a probar; no justifica retirar una plataforma.
-3. **Restricción o rechazo de la plataforma/proveedor:** 403/429, captcha, inicio de sesión, privacidad, audiencia, edad, región o bloqueo explícito de automatización. No se intenta saltar esa restricción llamando a otro proveedor.
+3. **Restricción real de acceso al contenido:** autenticación obligatoria, privacidad, audiencia, edad, región, protección legal/DRM o verificación anti-bot explícita. No se intenta saltar esa restricción llamando a otro proveedor. Un fallo técnico o una incompatibilidad del extractor no se confunden con una restricción del contenido.
 
 ## Corrección aplicada en esta rama
 
 - 'server.js' ya importa 'readProviderErrorSummary' desde 'gendownload-error-response.js'. Antes se llamaba a esa función sin importarla; la validación estática detectó el identificador indefinido.
-- El clasificador reconoce también mensajes como 'Douyin is currently blocking automated downloads', además de 403, 429, captcha, anti-bot y acceso denegado.
-- Se centralizó 'shouldSkipProviderFallback': los fallos clasificados como restringidos/privados y los límites 429 detienen el fallback. Los errores de red, timeout y extractor no compatible todavía pueden usar el fallback configurado.
-- El arnés E2E ya no consulta GenDownload después de un bloqueo explícito de yt-dlp. El reporte conserva el motivo y marca el caso como restricción, no como incompatibilidad permanente.
+- Cada intento de extracción tiene un presupuesto independiente de **120 segundos**: yt-dlp dispone de hasta 120 s y GenDownload de hasta 120 s. Si un proveedor termina antes (éxito, error o rechazo), no se consume el resto de su presupuesto y el flujo pasa inmediatamente a la siguiente decisión.
+- Se centralizó 'shouldSkipProviderFallback': los fallos que prueban que el contenido requiere acceso, es privado, está restringido por edad/región/audiencia o está protegido no activan otro proveedor. Errores de extractor, falta de soporte, fallos internos, red y timeout sí pueden pasar al proveedor configurado.
+- Se eliminó la exclusión fija de Tube8: ambos proveedores se miden por separado y no se asume que compartan capacidades. La lista pública de soporte de un proveedor no sustituye una prueba de ejecución.
+- YouTube conserva GenDownload como proveedor exclusivo según la capacidad conocida/documentada para este proyecto.
 - El workflow de descarga amplía la matriz a las 14 muestras que realmente existen en 'test/platform-download-audit.js', con pruebas aisladas y clips de hasta 5 segundos.
 - La URL de prueba de Pornhub se corrigió: tenía el parámetro 'viewkey' duplicado y mal formado.
 
@@ -118,3 +119,14 @@ También se limitaron las lecturas de cuerpos HTTP a 16 MiB mientras se reciben 
 ## Cobertura real del arnés actualizado
 
 La matriz de descarga ya no usa una URL por plataforma para los casos problemáticos: registra **22 URLs de prueba para 14 plataformas**, con varias muestras para Douyin, Reddit, XHamster, YouPorn, Tube8, SpankBang y Eporner. El artefacto incluye el total de muestras, el número de plataformas únicas y el recuento por plataforma para que no se confundan 22 pruebas con 22 plataformas. Cada descarga se limita a un clip corto y solo cuenta como éxito si FFprobe confirma una pista de video.
+
+
+## Presupuesto y decisión entre proveedores (18 de diciembre de 2026)
+
+- yt-dlp: máximo 120.000 ms por extracción.
+- GenDownload: máximo 120.000 ms por extracción, también cuando actúa como respaldo.
+- Los plazos son independientes y secuenciales; el máximo teórico de una cadena con dos proveedores es 240 s, pero una respuesta temprana termina el intento inmediatamente.
+- No se infiere que un proveedor falle igual que el otro. Tube8 ya no tiene una exclusión codificada y se prueba por ambas rutas.
+- Una respuesta técnica negativa (extractor no compatible, respuesta inválida, error interno, ausencia de formatos, fallo de red o timeout) permite evaluar el respaldo configurado.
+- Una señal explícita de que el contenido es privado, requiere autenticación, está restringido por edad/audiencia/región, protegido por DRM o bloqueado por verificación anti-bot detiene la cadena para no usar otro proveedor como vía de elusión.
+- Los errores y tiempos de cada proveedor se registran de forma independiente; el fallo de uno nunca se etiqueta como fallo del otro.
