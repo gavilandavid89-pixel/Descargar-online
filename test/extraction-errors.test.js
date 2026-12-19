@@ -8,7 +8,8 @@ const cases = [
     ['UNSUPPORTED_PLATFORM', 'No suitable extractor found for this URL'],
     ['UNSUPPORTED_PLATFORM', 'Unsupported URL: no extractor available'],
     ['LOGIN_REQUIRED', 'Sign in to confirm you are not a bot'],
-    ['LOGIN_REQUIRED', 'Fresh cookies (not necessarily logged in) are needed'],
+    ['LOGIN_REQUIRED', 'Account authentication is required. Use --cookies-from-browser or --cookies for the authentication.'],
+    ['EXTRACTOR_CHALLENGE', 'Fresh cookies (not necessarily logged in) are needed'],
     ['RATE_LIMITED', 'HTTP Error 429: Too Many Requests'],
     ['PROVIDER_UNAVAILABLE', 'Provider service unavailable HTTP Error 503'],
     ['PROVIDER_ERROR', 'Provider returned API error'],
@@ -173,7 +174,6 @@ test('explicit access restrictions and rate limits stop provider fallback', () =
         'HTTP Error 403: Forbidden',
         'HTTP Error 429: Too Many Requests',
         'Sign in to confirm you are not a bot',
-        'Fresh cookies (not necessarily logged in) are needed',
         'This video is private',
         'Age-restricted video',
         'This video is unavailable in your country'
@@ -215,10 +215,10 @@ test('server imports the bounded GenDownload error body reader used by non-2xx r
 });
 
 test('explicit availability states block non-public content across platforms', () => {
-    for (const value of ['private', 'restricted', 'login_required', 'requires_authentication', 'age-restricted', 'region_restricted', 'subscriber_only', 'members_only', 'premium_only', 'unavailable']) {
+    for (const value of ['private', 'restricted', 'login_required', 'needs_auth', 'requires_authentication', 'authentication_required', 'age-restricted', 'region_restricted', 'subscriber_only', 'members_only', 'premium_only']) {
         assert.equal(isExplicitlyRestrictedAvailability(value), true, value);
     }
-    for (const value of ['', 'public', 'unlisted', 'unknown']) {
+    for (const value of ['', 'public', 'unlisted', 'unknown', 'unavailable', 'deleted', 'removed']) {
         assert.equal(isExplicitlyRestrictedAvailability(value), false, value);
     }
     const classified = classifyExtractionFailure('reddit', 'La plataforma indica que este contenido no es público o requiere acceso.');
@@ -232,4 +232,21 @@ test('server rejects explicit non-public availability before returning extracted
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /isExplicitlyRestrictedAvailability\(providerAvailability\)/);
     assert.match(server, /error\.code = 'NON_PUBLIC_CONTENT'/);
+});
+
+test('fresh-cookie challenge is not mislabeled as login and may use configured fallback', () => {
+    const result = classifyExtractionFailure('douyin', 'Fresh cookies (not necessarily logged in) are needed');
+    assert.equal(result.code, 'EXTRACTOR_CHALLENGE');
+    assert.equal(result.availability, 'unknown');
+    assert.equal(shouldSkipProviderFallback(result), false);
+});
+test('Reddit account-authentication wording is classified as an explicit login requirement', () => {
+    const result = classifyExtractionFailure('reddit', 'Account authentication is required. Use --cookies-from-browser or --cookies for the authentication.');
+    assert.equal(result.code, 'LOGIN_REQUIRED');
+    assert.equal(shouldSkipProviderFallback(result), true);
+});
+test('unavailable/deleted availability is not mislabeled as a privacy or access restriction', () => {
+    for (const value of ['unavailable', 'deleted', 'removed']) {
+        assert.equal(isExplicitlyRestrictedAvailability(value), false, value);
+    }
 });
