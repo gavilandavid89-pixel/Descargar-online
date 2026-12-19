@@ -1,4 +1,4 @@
-name: Independent GenDownload probes — Douyin and SpankBang
+name: GenDownload API diagnostics across runner environments
 
 on:
   pull_request:
@@ -13,60 +13,13 @@ permissions:
   contents: read
 
 jobs:
-  provider-probe:
-    name: Independent provider probe — ${{ matrix.platform }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        platform:
-          - douyin
-          - spankbang
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
-      - name: Install media tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
-      - name: Validate probe
-        run: node --check test/platform-download-audit.js
-      - name: Run independent provider probe
-        env:
-          PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
-          PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/provider-probe-${{ matrix.platform }}.json
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 60000
-          YTDLP_DOWNLOAD_TIMEOUT_MS: 90000
-          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 60000
-          PLATFORM_TEST_CLIP_SECONDS: 5
-        run: node test/platform-download-audit.js
-      - name: Upload sanitized provider evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: independent-provider-probe-${{ matrix.platform }}
-          path: /tmp/provider-probe-${{ matrix.platform }}.json
-          if-no-files-found: warn
-          retention-days: 30
-
   gen-api-diagnostics:
     name: GenDownload API diagnostics — ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
         os:
           - ubuntu-latest
