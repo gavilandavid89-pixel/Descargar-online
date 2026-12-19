@@ -70,7 +70,7 @@ jobs:
   gen-api-diagnostics:
     name: GenDownload API diagnostics — ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 7
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       max-parallel: 2
