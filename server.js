@@ -812,8 +812,8 @@ function contentDisposition(name, height, extension = 'mp4') {    const safeExte
 function runBinary(args, options = {}) {
     return new Promise((resolve, reject) => {
         const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
-        // The standalone yt-dlp binary auto-loads packages from <binary-root>/yt-dlp-plugins/<package>/yt_dlp_plugins.
-        // Do not override --plugin-dirs here: that option expects a direct namespace-package root and
+        // Keep yt-dlp's default plugin discovery; the XVideos plugin is installed
+        // under /etc/yt-dlp-plugins and validated during image construction.
         const child = spawn(binary, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: options.killProcessGroup === true,
