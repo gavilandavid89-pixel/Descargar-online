@@ -4,6 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { classifyExtractionFailure, shouldSkipProviderFallback } = require('../extraction-errors');
+const { redactDiagnosticText: redact, sanitizeProviderRecord: sanitizeRecord } = require('../diagnostic-sanitizer');
+const { DEFAULT_MAX_BYTES, readResponseTextLimited } = require('../bounded-response');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -46,30 +48,6 @@ const CLIP_SECONDS = Math.max(1, Math.min(10, Number(process.env.PLATFORM_TEST_C
 function safeUrl(value) {
   try { const u = new URL(value); return u.origin + u.pathname; }
   catch { return '[invalid-url]'; }
-}
-function redact(value) {
-  return String(value || '')
-    .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
-      try { const u = new URL(match); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); }
-      catch { return '[url-redacted]'; }
-    })
-    .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
-}
-function sanitizeRecord(value, key = '') {
-  if (/(^|_)(cookie|cookies|authorization|token|signature|password|api[_-]?key|secret)(_|$)/i.test(key)) return '[redacted]';
-  if (typeof value === 'string') {
-    if (/(^|_)(url|uri|manifest)(_|$)/i.test(key)) {
-      try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch {}
-    }
-    return redact(value);
-  }
-  if (Array.isArray(value)) return value.map(item => sanitizeRecord(item));
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const [childKey, childValue] of Object.entries(value)) out[childKey] = sanitizeRecord(childValue, childKey);
-    return out;
-  }
-  return value;
 }
 function spawnBounded(command, args, timeoutMs) {
   return new Promise(resolve => {
@@ -177,9 +155,12 @@ async function callGenDownload(url) {
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ url }), redirect: 'error', signal: controller.signal
     });
-    const raw = await response.text();
+    const body = await readResponseTextLimited(response, DEFAULT_MAX_BYTES);
+    if (body.truncated) {
+      return { ok: false, httpStatus: response.status, elapsedMs: Date.now() - started, error: 'provider_response_exceeded_16MiB', payload: null, blocked: [401, 403, 429, 451].includes(response.status) };
+    }
     let payload;
-    try { payload = JSON.parse(raw); } catch { payload = { message: redact(raw.slice(0, 2000)) }; }
+    try { payload = JSON.parse(body.text); } catch { payload = { message: redact(body.text.slice(0, 2000)) }; }
     return {
       ok: response.ok, httpStatus: response.status, elapsedMs: Date.now() - started,
       payload: sanitizeRecord(payload), blocked: [401, 403, 429, 451].includes(response.status)
