@@ -6,7 +6,7 @@ function normalizedKey(key) {
 
 function isSensitiveKey(key) {
     const normalized = normalizedKey(key);
-    return normalized === 'header' || normalized === 'headers' ||
+    return normalized.includes('header') ||
         normalized.includes('cookie') || normalized.includes('authorization') ||
         normalized.endsWith('token') || normalized.includes('signature') ||
         normalized.endsWith('password') || normalized.endsWith('apikey') ||
