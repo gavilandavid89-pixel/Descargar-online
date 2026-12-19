@@ -108,20 +108,22 @@ function classifyEvidence(ytDlp, genDownload, primaryFailure) {
   const ytTimedOut = Boolean(ytDlp?.timedOut) || ytDlp?.status === 'timeout' ||
     /timeout|timed out|ETIMEDOUT/i.test(String(ytDlp?.error || ''));
 
-  // A primary 403/login block plus a GenDownload timeout is NOT a two-provider
-  // rejection. Preserve the inconclusive result instead of collapsing it to "blocked".
+  // A primary access block plus a GenDownload timeout is inconclusive, not a
+  // two-provider rejection. Concrete GenDownload stages take precedence over a
+  // separate yt-dlp timeout so a stream 404 is not hidden by the primary error.
   if (genTimedOut && ytBlocked) return 'primary_access_block_gen_probe_inconclusive';
   if (genTimedOut) return 'transient_gen_timeout';
   if (genBlocked && ytBlocked) return 'both_provider_paths_explicitly_blocked';
   if (genBlocked) return 'gendownload_explicit_access_block';
-  if (ytBlocked && (!genDownload || genDownload?.notAttempted)) return 'primary_explicit_access_block_no_fallback';
-  if (ytTimedOut) return 'transient_ytdlp_timeout_or_network';
+  if (genDownload?.downloadStatus === 'failed' && genDownload?.extractionStatus === 'ok') return 'download_failed_after_successful_extraction';
+  if (genDownload?.downloadStatus === 'no_video_format') return 'no_video_format_returned';
+  if (genDownload?.downloadStatus === 'invalid_file' || ytDlp?.status === 'invalid_file') return 'invalid_media_output';
   if (Number(genDownload?.httpStatus) >= 500) return 'transient_provider_server_error';
   if (Number(genDownload?.httpStatus) === 422) return 'provider_rejected_single_sample';
-  if (genDownload?.downloadStatus === 'no_video_format') return 'no_video_format_returned';
-  if (ytDlp?.status === 'invalid_file' || genDownload?.downloadStatus === 'invalid_file') return 'invalid_media_output';
+  if (Number(genDownload?.httpStatus) === 404) return 'provider_content_not_found_single_sample';
+  if (ytBlocked && (!genDownload || genDownload?.notAttempted)) return 'primary_explicit_access_block_no_fallback';
+  if (ytTimedOut) return 'transient_ytdlp_timeout_or_network';
   if (genDownload?.notAttempted && genDownload?.reason === 'provider_marked_currently_broken') return 'gen_provider_marked_broken_no_fallback';
-  if (genDownload?.downloadStatus === 'failed' && genDownload?.extractionStatus === 'ok') return 'download_failed_after_successful_extraction';
   return 'no_verified_download';
 }
 async function tryYtDlp(url, dir) {
