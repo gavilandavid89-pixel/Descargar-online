@@ -189,11 +189,15 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             audioFormats: (cacheEntry.data.audioFormats || []).map(format => ({ ...format }))
         },
         providerFormats: cacheEntry.providerFormats.map(format => ({
-            ...format,
+            formatId: format.formatId,
+            url: format.url,
             width: 0, height: 0, detectedWidth: null, detectedHeight: null,
+            providerReportedWidth: format.providerReportedWidth || null,
+            providerReportedHeight: format.providerReportedHeight || null,
             qualityUnverified: true, metadataVerified: false
         })),
-        providerAudioFormats: (cacheEntry.providerAudioFormats || []).map(format => ({ ...format }))
+        providerAudioFormats: [],
+        providerRawMetadata: null
     };
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
@@ -1442,8 +1446,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             audioFormats,
             extractionProvider: 'gendownload'
         };
-        // Retain the complete non-URL provider payload in the short-lived server cache.
-        // Signed stream URLs remain only in the dedicated internal format records.
+        // Keep provider metadata only in the request-scoped WeakMap context.
+        // It is not indexed by URL and is collectible when the request releases data.
         const rawProviderMetadata = {
             ...payload,
             formats: payload.formats.map(format => {
