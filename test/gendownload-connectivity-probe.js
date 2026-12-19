@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DEFAULT_MAX_BYTES, readResponseTextLimited } = require('../bounded-response');
 
 const TIMEOUT_MS = 45000;
 const HEALTH_TIMEOUT_MS = 15000;
@@ -37,13 +38,18 @@ async function request(url, options, timeoutMs) {
     const response = await fetch(url, { ...options, signal: controller.signal, redirect: 'error' });
     const headersAtMs = Date.now() - started;
     phase = 'reading_body';
-    const raw = await response.text();
+    const body = await readResponseTextLimited(response, DEFAULT_MAX_BYTES);
+    if (body.truncated) {
+      return { ok: false, status: response.status, phase, headersAtMs, totalMs: Date.now() - started, contentType: response.headers.get('content-type'), server: response.headers.get('server'), bodyBytes: body.bytes, bodyTruncated: true, error: 'response_body_exceeded_16MiB' };
+    }
     let payload;
-    try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw.slice(0, 500) }; }
+    try { payload = JSON.parse(body.text); } catch { payload = { nonJsonBody: body.text.slice(0, 500) }; }
     return {
       ok: response.ok, status: response.status, headersAtMs, totalMs: Date.now() - started,
       contentType: response.headers.get('content-type'),
       server: response.headers.get('server'),
+      bodyBytes: body.bytes,
+      bodyTruncated: body.truncated,
       payload
     };
   } catch (error) {
