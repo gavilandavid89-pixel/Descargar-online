@@ -173,7 +173,7 @@ async function callGenDownload(url) {
     try { payload = JSON.parse(raw); } catch { payload = { message: redact(raw.slice(0, 2000)) }; }
     return {
       ok: response.ok, httpStatus: response.status, elapsedMs: Date.now() - started,
-      payload: sanitizeRecord(payload), blocked: response.status === 403 || response.status === 429
+      payload: sanitizeRecord(payload), blocked: [401, 403, 429, 451].includes(response.status)
     };
   } catch (error) {
     return {
