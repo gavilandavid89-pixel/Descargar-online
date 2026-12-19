@@ -46,3 +46,14 @@ test('metadata audit uses the same no-bypass rule and includes Douyin and Reddit
     assert.ok(metadataAudit.includes('isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability)'));
     assert.ok(metadataAudit.includes("status: 'not_attempted'"));
 });
+
+test('a primary access block plus GenDownload timeout remains inconclusive, not both-provider blocked', () => {
+    assert.ok(audit.includes("if (genTimedOut && ytBlocked) return 'primary_access_block_gen_probe_inconclusive'"));
+    assert.ok(audit.includes("if (genBlocked && ytBlocked) return 'both_provider_paths_explicitly_blocked'"));
+    assert.ok(audit.includes("if (genTimedOut) return 'transient_gen_timeout'"));
+});
+test('the audit does not classify Reddit account authentication as an unknown failure', () => {
+    const errors = fs.readFileSync(path.join(__dirname, '..', 'extraction-errors.js'), 'utf8');
+    assert.ok(errors.includes('account authentication (?:is )?required'));
+    assert.ok(errors.includes("result('LOGIN_REQUIRED', 'restricted'"));
+});
