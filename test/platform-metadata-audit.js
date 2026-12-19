@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('../extraction-errors');
 const { redactDiagnosticText, sanitizeMetadataRecord } = require('../diagnostic-sanitizer');
 const { DEFAULT_MAX_BYTES, readResponseTextLimited } = require('../bounded-response');
+const { PROVIDER_ATTEMPT_TIMEOUT_MS, getAuditProviderPlan } = require('./provider-audit-policy');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -34,6 +35,8 @@ const CASES = [
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
 const MAX_PROVIDER_BYTES = 16 * 1024 * 1024;
+const YTDLP_TIMEOUT = Number(process.env.YTDLP_METADATA_TIMEOUT_MS) || PROVIDER_ATTEMPT_TIMEOUT_MS;
+const GEN_TIMEOUT = Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || PROVIDER_ATTEMPT_TIMEOUT_MS;
 const sanitize = sanitizeMetadataRecord;
 
 function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [], types: [] }) {
@@ -89,7 +92,7 @@ function runYtDlp(url) {
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => child.kill('SIGKILL'), Math.max(30000, Number(process.env.YTDLP_METADATA_TIMEOUT_MS) || 180000));
+    const timer = setTimeout(() => child.kill('SIGKILL'), YTDLP_TIMEOUT);
     child.stdout.on('data', chunk => { if (stdout.length < MAX_PROVIDER_BYTES) stdout += chunk.toString(); });
     child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += chunk.toString(); });
     child.on('error', error => {
@@ -117,7 +120,7 @@ function runYtDlp(url) {
 
 async function runGenDownload(url) {
   const controller = new AbortController();
-  const timeoutMs = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
+  const timeoutMs = GEN_TIMEOUT;
   const startedAt = Date.now();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -162,22 +165,34 @@ function cleanInputUrl(value) {
     environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, denoVersion },
     generatedAt: new Date().toISOString(),
     maxProviderResponseBytes: DEFAULT_MAX_BYTES,
-    purpose: 'Metadata-only comparison. No media files are downloaded.',
+    purpose: 'Independent metadata capability audit. Each configured provider gets its own 120-second maximum attempt; YouTube is GenDownload-only. Explicit access restrictions stop the other provider path.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
     completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
-    genDownloadTimeoutMs: Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000),
+    timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT },
     total: CASES.length,
     results: []
   };
   for (const [platform, url] of CASES) {
     console.log('Auditing', platform);
-    const ytDlp = await runYtDlp(url);
-    const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || '');
-    const availabilityBlocked = isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability);
-    const skipGenDownload = shouldSkipProviderFallback(primaryFailure) || availabilityBlocked;
-    const genDownload = skipGenDownload
-      ? {status: 'not_attempted', reason: primaryFailure?.code || 'NON_PUBLIC_CONTENT', metadata: null}
-      : await runGenDownload(url);
+    const providerPlan = getAuditProviderPlan(platform);
+    let ytDlp = { status: 'not_attempted', reason: 'provider_not_configured_for_platform', metadata: null };
+    let genDownload = { status: 'not_attempted', reason: 'provider_not_configured_for_platform', metadata: null };
+    let primaryFailure = null;
+    if (providerPlan.includes('yt-dlp')) {
+      ytDlp = await runYtDlp(url);
+      ytDlp.timeoutMs = YTDLP_TIMEOUT;
+      ytDlp.providerMode = 'independent_capability_audit';
+      primaryFailure = classifyExtractionFailure(platform, ytDlp.error || '');
+      const availabilityBlocked = isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability);
+      if (shouldSkipProviderFallback(primaryFailure) || availabilityBlocked) {
+        genDownload.reason = primaryFailure?.code || 'NON_PUBLIC_CONTENT';
+      }
+    }
+    if (providerPlan.includes('gendownload') && genDownload.reason === 'provider_not_configured_for_platform') {
+      genDownload = await runGenDownload(url);
+      genDownload.timeoutMs = GEN_TIMEOUT;
+      genDownload.providerMode = 'independent_capability_audit';
+    }
     if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
     if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
     report.results.push({
@@ -185,7 +200,8 @@ function cleanInputUrl(value) {
       inputUrl: cleanInputUrl(url),
       fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
       ytDlp,
-      primaryFailureCode: primaryFailure?.code || (availabilityBlocked ? 'NON_PUBLIC_CONTENT' : null),
+      providerPlan,
+      primaryFailureCode: primaryFailure?.code || null,
       genDownload
     });
   }
