@@ -1,5 +1,7 @@
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const TIMEOUT_MS = 45000;
 const HEALTH_TIMEOUT_MS = 15000;
@@ -84,5 +86,7 @@ function summarizePayload(payload) {
     });
     console.log(sample.platform + ': ' + (result.status || result.error || 'unknown') + ' (' + result.totalMs + 'ms)');
   }
-  fs.writeFileSync('/tmp/gendownload-connectivity-probe.json', JSON.stringify(report, null, 2));
+  const out = process.env.GENDOWNLOAD_PROBE_OUT || path.join(os.tmpdir(), 'gendownload-connectivity-probe.json');
+  fs.writeFileSync(out, JSON.stringify(report, null, 2));
+  console.log('Sanitized diagnostics:', out);
 })().catch(error => { console.error(safeError(error.message)); process.exitCode = 1; });
