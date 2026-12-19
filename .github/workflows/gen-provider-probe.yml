@@ -9,6 +9,10 @@ on:
       - 'test/gendownload-connectivity-probe.js'
       - '.github/workflows/gen-provider-probe.yml'
 
+concurrency:
+  group: gendownload-api-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
