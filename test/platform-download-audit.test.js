@@ -70,8 +70,13 @@ test('download and metadata audits use the same Deno JS runtime and extractor re
 
 test('failing platforms have multiple distinct public samples before any removal decision', () => {
     const counts = new Map();
-    for (const match of audit.matchAll(/\\['([^']+)',\\s*'https:\\/\\/([^']+)'\\]/g)) {
-        counts.set(match[1], (counts.get(match[1]) || 0) + 1);
+    for (const line of audit.split('\n')) {
+        const marker = line.indexOf("['");
+        if (marker < 0 || !line.includes("'https://")) continue;
+        const end = line.indexOf("'", marker + 2);
+        if (end < 0) continue;
+        const platform = line.slice(marker + 2, end);
+        counts.set(platform, (counts.get(platform) || 0) + 1);
     }
     for (const platform of ['douyin', 'reddit', 'xhamster', 'youporn', 'tube8', 'spankbang', 'eporner']) {
         assert.ok((counts.get(platform) || 0) >= 2, platform + ' needs at least two samples');
