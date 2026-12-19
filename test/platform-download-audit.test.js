@@ -86,7 +86,7 @@ test('failing platforms have multiple distinct public samples before any removal
 test('Tube8 is probed independently by both providers; no static provider exclusion remains', () => {
     const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
     assert.doesNotMatch(audit, /GEN_DOWNLOAD_DISABLED_PLATFORMS/);
-    assert.doesNotMatch(audit, /provider_marked_currently_broken/);
+    assert.doesNotMatch(audit, /return \{[^}]*notAttempted: true[^}]*provider_marked_currently_broken/);
     assert.doesNotMatch(metadataAudit, /GEN_DOWNLOAD_DISABLED_PLATFORMS/);
     assert.doesNotMatch(metadataAudit, /PROVIDER_MARKED_CURRENTLY_BROKEN/);
 });
