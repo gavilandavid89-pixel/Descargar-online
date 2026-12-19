@@ -162,6 +162,7 @@ function cleanInputUrl(value) {
     schemaVersion: 1,
     environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, denoVersion },
     generatedAt: new Date().toISOString(),
+    maxProviderResponseBytes: DEFAULT_MAX_BYTES,
     purpose: 'Metadata-only comparison. No media files are downloaded.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
     completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
