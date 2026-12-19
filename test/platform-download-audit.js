@@ -245,6 +245,8 @@ async function tryGenDownload(url, dir) {
     providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. Tube8 is skipped because GenDownload currently marks it broken in its official supported-sites list. For Douyin and SpankBang, the audit may probe GenDownload independently against the same public URL only when yt-dlp reports an explicit access restriction; non-restriction failures use the configured fallback. No cookies or authentication are used, and this is a diagnostic comparison, not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: ACTIVE_CASES.length,
+    uniquePlatforms: new Set(ACTIVE_CASES.map(([platform]) => platform)).size,
+    sampleCountsByPlatform: ACTIVE_CASES.reduce((counts, [platform]) => { counts[platform] = (counts[platform] || 0) + 1; return counts; }, {}),
     caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
     records: 'Retains yt-dlp sidecar metadata and stderr, complete sanitized GenDownload payload, FFmpeg stderr, FFprobe result, timeout, status and evidence classification. Credentials and signed URL query strings are redacted; media files are deleted after report creation. A single sample is never marked removable.',
     results: []
