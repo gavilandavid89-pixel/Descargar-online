@@ -57,3 +57,13 @@ test('the audit does not classify Reddit account authentication as an unknown fa
     assert.ok(errors.includes('account authentication (?:is )?required'));
     assert.ok(errors.includes("result('LOGIN_REQUIRED', 'restricted'"));
 });
+
+test('download and metadata audits use the same Deno JS runtime and extractor retry budget as production', () => {
+    const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.ok(audit.includes("'--js-runtimes', 'deno'"));
+    assert.ok(audit.includes("'--extractor-retries', '2'"));
+    assert.ok(audit.includes("'--socket-timeout', '15'"));
+    assert.ok(metadataAudit.includes("'--js-runtimes', 'deno'"));
+    assert.ok(metadataAudit.includes("'--extractor-retries', '2'"));
+    assert.ok(metadataAudit.includes("'--socket-timeout', '15'"));
+});
