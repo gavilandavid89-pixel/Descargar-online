@@ -25,7 +25,7 @@ const nodeGlobals = {
 
 module.exports = [
     {
-        files: ['server.js', 'platform-provider-policy.js', 'test/**/*.js'],
+        files: ['server.js', 'platform-provider-policy.js', 'extraction-errors.js', 'gendownload-error-response.js', 'diagnostic-sanitizer.js', 'bounded-response.js', 'test/**/*.js'],
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'commonjs',
