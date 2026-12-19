@@ -81,6 +81,11 @@ function spawnBounded(command, args, timeoutMs) {
     });
   });
 }
+async function toolVersion(command, args) {
+  const result = await spawnBounded(command, args, 10000);
+  if (result.code !== 0) return null;
+  return String(result.stdout || '').split(/\r?\n/)[0].trim().slice(0, 160) || null;
+}
 async function verifyVideo(file) {
   let stat;
   try { stat = await fs.promises.stat(file); }
@@ -220,8 +225,14 @@ async function tryGenDownload(url, dir) {
   };
 }
 (async () => {
+  const [ytDlpVersion, ffmpegVersion, ffprobeVersion] = await Promise.all([
+    toolVersion(process.env.YTDLP_BINARY || 'yt-dlp', ['--version']),
+    toolVersion(process.env.FFMPEG_BINARY || 'ffmpeg', ['-version']),
+    toolVersion(process.env.FFPROBE_BINARY || 'ffprobe', ['-version'])
+  ]);
   const report = {
     schemaVersion: 1,
+    environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, ffmpegVersion, ffprobeVersion },
     generatedAt: new Date().toISOString(),
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
     providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. For Douyin and SpankBang only, GenDownload is also probed independently against the same public URL, without cookies or authentication, because the audit explicitly compares provider capability. This is not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
