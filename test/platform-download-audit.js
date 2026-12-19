@@ -271,7 +271,8 @@ async function tryGenDownload(url, dir) {
     try {
       const ytDlp = await tryYtDlp(url, dir);
       const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
-      const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || ytDlp.providerLog || '');
+      const primaryDetail = [ytDlp.error, ytDlp.providerLog].filter(Boolean).join('\n');
+      const primaryFailure = classifyExtractionFailure(platform, primaryDetail);
       item.primaryFailureCode = primaryFailure?.code || null;
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
