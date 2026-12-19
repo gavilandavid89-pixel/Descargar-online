@@ -34,6 +34,7 @@ const CASES = [
 ];
 
 const INDEPENDENT_GEN_PROBE_PLATFORMS = new Set(['douyin', 'spankbang']);
+const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8']);
 
 const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
   ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
@@ -119,6 +120,7 @@ function classifyEvidence(ytDlp, genDownload, primaryFailure) {
   if (Number(genDownload?.httpStatus) === 422) return 'provider_rejected_single_sample';
   if (genDownload?.downloadStatus === 'no_video_format') return 'no_video_format_returned';
   if (ytDlp?.status === 'invalid_file' || genDownload?.downloadStatus === 'invalid_file') return 'invalid_media_output';
+  if (genDownload?.notAttempted && genDownload?.reason === 'provider_marked_currently_broken') return 'gen_provider_marked_broken_no_fallback';
   if (genDownload?.downloadStatus === 'failed' && genDownload?.extractionStatus === 'ok') return 'download_failed_after_successful_extraction';
   return 'no_verified_download';
 }
@@ -238,7 +240,7 @@ async function tryGenDownload(url, dir) {
     environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, ffmpegVersion, ffprobeVersion, denoVersion },
     generatedAt: new Date().toISOString(),
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. For Douyin and SpankBang only, GenDownload is also probed independently against the same public URL, without cookies or authentication, because the audit explicitly compares provider capability. This is not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
+    providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. Tube8 is skipped because GenDownload currently marks it broken in its official supported-sites list. For Douyin and SpankBang only, GenDownload is also probed independently against the same public URL, without cookies or authentication, because the audit explicitly compares provider capability. This is not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
     total: ACTIVE_CASES.length,
     caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
@@ -257,6 +259,9 @@ async function tryGenDownload(url, dir) {
       item.primaryFailureCode = primaryFailure?.code || null;
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
+      } else if (GEN_DOWNLOAD_DISABLED_PLATFORMS.has(platform)) {
+        item.genDownload = { notAttempted: true, reason: 'provider_marked_currently_broken' };
+        item.result = 'primary_failed_gen_provider_marked_broken';
       } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
         if (INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)) {
           item.genDownload = await tryGenDownload(url, dir);
