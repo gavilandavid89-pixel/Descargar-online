@@ -25,7 +25,7 @@ test('health summary handles missing and malformed queue/pool fields safely', ()
         status: null,
         queue: null,
         proxyPool: null,
-        diagnosticFieldsPresent: ['queue', 'proxyPool', 'ok']
+        diagnosticFieldsPresent: ['ok', 'status', 'queue', 'proxyPool']
     });
 });
 
