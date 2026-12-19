@@ -136,3 +136,16 @@ Nuestro health check anterior respondió HTTP 200 con solo { "ok": true }, aunqu
 El primer arnés instalaba yt-dlp por pip sin Deno y omitía --js-runtimes deno. También usaba --extractor-retries 0 y --socket-timeout 30, frente a la configuración de producción con Deno, dos reintentos del extractor y 15 segundos de socket timeout. Eso podía crear falsos negativos en extractores que dependen de JavaScript o de reintentos.
 
 Se alinearon los workflows de metadata, E2E y sondeos independientes con Deno y esos parámetros; ahora se registran las versiones de yt-dlp, FFmpeg, FFprobe y Deno. Los artefactos de ejecuciones previas a esta corrección quedan como indicios históricos, no como veredicto final.
+
+
+### Detalle adicional: Tube8 y Eporner (lectura de los logs completos de los issues)
+
+En Tube8 #17291, el caso de julio de 2026 es más preciso que “HLS existe”: el extractor genérico eligió el SVG de avatar (610 bytes) para una URL pública de tube8.fr. El usuario encontró en el registro de red del navegador un master.m3u8 firmado y pudo descargarlo directamente con yt-dlp como HLS. Esa URL incluía parámetros de validez y hash temporales; no debe copiarse a nuestros tests ni guardarse en logs. La prueba correcta para nosotros es la página pública y una descarga verificada, nunca reutilizar el token temporal de otra sesión.
+
+En Eporner #16277, el autor reportó Unable to extract hash para la URL normal. Un comentarista probó la ruta embed y logró llegar a la extracción de video JSON y a una opción 720p, pero el archivo no llegó a descargarse porque el entorno Colab devolvía Network is unreachable. Por tanto, ese comentario confirma que el embed puede corregir la etapa de extracción para esa muestra, pero no confirma una descarga completa. Nuestra muestra actual es justamente esa ruta embed; el test de la URL normal añadida sirve para comparar las dos rutas sin dar por exitosa ninguna de antemano.
+
+### Detalle adicional: Reddit y SpankBang
+
+En Reddit #15520, un comentario del 04-06-2026 reporta exactamente el mensaje Account authentication is required para videos que sí se reproducían en navegador sin login. El hilo registra también que, el 08-01-2026, algunos usuarios vieron el problema desaparecer sin cambiar nada. En octubre de 2026 un usuario comparó Firefox y Chrome: Chrome devolvía el JSON, Firefox recibía un bloqueo de API, y yt-dlp funcionó con cookies exportadas de Chrome pero no con las de Firefox. No hay una causa universal, y no usaremos cookies personales como workaround.
+
+En SpankBang #17354, el traceback completo muestra que el extractor ya invocaba curl_cffi con impersonate=True y recibía 403. El comentario fijado --impersonate chrome es una sugerencia posterior, no una prueba de que la muestra original sea recuperable. El propio autor indicó que el problema había aparecido después de que el sitio cambiara sus restricciones. Nuestro test no debe tratar un 403 como una invitación a cambiar fingerprint o proxy.
