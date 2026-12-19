@@ -33,6 +33,7 @@ const CASES = [
 ];
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
+const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8']);
 const MAX_PROVIDER_BYTES = 16 * 1024 * 1024;
 const sanitize = sanitizeMetadataRecord;
 
@@ -173,9 +174,9 @@ function cleanInputUrl(value) {
     const ytDlp = await runYtDlp(url);
     const primaryFailure = classifyExtractionFailure(platform, ytDlp.error || '');
     const availabilityBlocked = isExplicitlyRestrictedAvailability(ytDlp.metadata?.availability);
-    const skipGenDownload = shouldSkipProviderFallback(primaryFailure) || availabilityBlocked;
+    const skipGenDownload = GEN_DOWNLOAD_DISABLED_PLATFORMS.has(platform) || shouldSkipProviderFallback(primaryFailure) || availabilityBlocked;
     const genDownload = skipGenDownload
-      ? {status: 'not_attempted', reason: primaryFailure?.code || 'NON_PUBLIC_CONTENT', metadata: null}
+      ? {status: 'not_attempted', reason: GEN_DOWNLOAD_DISABLED_PLATFORMS.has(platform) ? 'PROVIDER_MARKED_CURRENTLY_BROKEN' : (primaryFailure?.code || 'NON_PUBLIC_CONTENT'), metadata: null}
       : await runGenDownload(url);
     if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
     if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
