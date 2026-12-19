@@ -127,7 +127,7 @@ El issue #16277 reporta Unable to extract hash y está marcado geoblocked/patch-
 
 ### GenDownload: promesa general frente a soporte confirmado por dominio
 
-La API oficial habla de más de 1.600 sitios y describe /api/extract, /api/stream y /api/health. La página principal nombra explícitamente YouTube, TikTok, Instagram, Facebook, Douyin, Bilibili, X y Threads. No hay una tabla pública verificable que confirme individualmente SpankBang, Reddit, XHamster, YouPorn, Tube8 y Eporner. La afirmación “1.600+” no es prueba de soporte individual; la ausencia de un sitio en la portada tampoco prueba que no esté soportado.
+La API oficial describe /api/extract, /api/stream y /api/health. Además, la página oficial [Supported sites](https://gendownload.com/supported-sites) publica una lista de 1.607+ sitios y enumera explícitamente Douyin, Eporner, Reddit, SpankBang, XHamster, YouPorn y TNAFlix. Tube8 aparece marcado como CURRENTLY BROKEN al 19-12-2026. La lista confirma el soporte declarado por GenDownload, no una descarga verificada por nosotros.
 
 Nuestro health check anterior respondió HTTP 200 con solo { "ok": true }, aunque la documentación muestra un ejemplo con profundidad de cola. Los POST de Douyin y SpankBang no recibieron cabeceras, mientras TikTok sí respondió. La comparación Linux/Windows puede revelar diferencias entre runners, pero ambos siguen siendo redes de GitHub Actions. Para aislar la red hace falta una prueba desde un entorno independiente, no inferirlo de dos runners alojados en GitHub.
 
@@ -149,3 +149,19 @@ En Eporner #16277, el autor reportó Unable to extract hash para la URL normal. 
 En Reddit #15520, un comentario del 04-06-2026 reporta exactamente el mensaje Account authentication is required para videos que sí se reproducían en navegador sin login. El hilo registra también que, el 08-01-2026, algunos usuarios vieron el problema desaparecer sin cambiar nada. En octubre de 2026 un usuario comparó Firefox y Chrome: Chrome devolvía el JSON, Firefox recibía un bloqueo de API, y yt-dlp funcionó con cookies exportadas de Chrome pero no con las de Firefox. No hay una causa universal, y no usaremos cookies personales como workaround.
 
 En SpankBang #17354, el traceback completo muestra que el extractor ya invocaba curl_cffi con impersonate=True y recibía 403. El comentario fijado --impersonate chrome es una sugerencia posterior, no una prueba de que la muestra original sea recuperable. El propio autor indicó que el problema había aparecido después de que el sitio cambiara sus restricciones. Nuestro test no debe tratar un 403 como una invitación a cambiar fingerprint o proxy.
+
+
+### Estado oficial por proveedor (19-12-2026)
+
+| Plataforma | GenDownload |
+|---|---|
+| Douyin | Listada como soportada |
+| SpankBang | Listada como soportada |
+| Reddit | Listada como soportada |
+| XHamster | Listada como soportada |
+| YouPorn | Listada como soportada |
+| Eporner | Listada como soportada |
+| TNAFlix | Listada como soportada |
+| Tube8 | **CURRENTLY BROKEN** según la lista oficial |
+
+“Listada como soportada” es una declaración del proveedor, no una descarga verificada por nosotros. Para Tube8 se añadió una excepción en la política local: conserva yt-dlp como primario y no espera el fallback de GenDownload mientras el propio proveedor mantenga la marca CURRENTLY BROKEN. La excepción es reversible cuando GenDownload retire esa marca y las pruebas confirmen que volvió a responder.
