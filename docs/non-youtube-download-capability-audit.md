@@ -106,3 +106,10 @@ Antes de esta revisión, platform-provider-policy.js existía pero server.js no 
 - Los dominios desconocidos conservan la política por defecto, sin fallback no declarado.
 
 Se añadió una suite para comprobar la política de Tube8, la exclusividad de YouTube y el uso real de las reglas desde server.js. Esta excepción se revisará cuando GenDownload retire la marca CURRENTLY BROKEN y una prueba de descarga real confirme la recuperación.
+
+
+## Seguridad de los artefactos de diagnóstico
+
+La revisión completa detectó que los reportes conservaban campos sensibles si el proveedor los nombraba en camelCase (por ejemplo videoUrl, accessToken o requestHeaders). Se centralizó la sanitización para reconocer tanto snake_case como camelCase, incluyendo listas de URLs, encabezados, tokens, firmas, claves y licencias. En los reportes de metadata las URLs se reducen a protocolo y host; en el reporte E2E se conserva host/ruta y se elimina la query firmada.
+
+También se limitaron las lecturas de cuerpos HTTP a 16 MiB mientras se reciben los chunks, no después de cargar el cuerpo completo en memoria. Se aplica a la auditoría E2E, metadata y diagnóstico de conectividad. Los tests verifican tanto el límite de bytes como la redacción de campos anidados.
