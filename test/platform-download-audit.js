@@ -138,8 +138,8 @@ function classifyEvidence(ytDlp, genDownload, primaryFailure) {
 async function tryYtDlp(url, dir) {
   const output = path.join(dir, '%(id)s.%(ext)s');
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
-    '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
-    '--extractor-retries', '0', '--socket-timeout', '30',
+    '--no-warnings', '--no-playlist', '--no-write-comments', '--retries', '0', '--fragment-retries', '0',
+    '--js-runtimes', 'deno', '--extractor-retries', '2', '--socket-timeout', '15',
     '--download-sections', '*0-' + CLIP_SECONDS, '--force-keyframes-at-cuts',
     '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part', '--write-info-json',
     '-o', output, '--', url
@@ -237,14 +237,15 @@ async function tryGenDownload(url, dir) {
   };
 }
 (async () => {
-  const [ytDlpVersion, ffmpegVersion, ffprobeVersion] = await Promise.all([
+  const [ytDlpVersion, ffmpegVersion, ffprobeVersion, denoVersion] = await Promise.all([
     toolVersion(process.env.YTDLP_BINARY || 'yt-dlp', ['--version']),
     toolVersion(process.env.FFMPEG_BINARY || 'ffmpeg', ['-version']),
-    toolVersion(process.env.FFPROBE_BINARY || 'ffprobe', ['-version'])
+    toolVersion(process.env.FFPROBE_BINARY || 'ffprobe', ['-version']),
+    toolVersion(process.env.DENO_BINARY || 'deno', ['--version'])
   ]);
   const report = {
     schemaVersion: 1,
-    environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, ffmpegVersion, ffprobeVersion },
+    environment: { os: process.platform, arch: process.arch, node: process.version, ytDlpVersion, ffmpegVersion, ffprobeVersion, denoVersion },
     generatedAt: new Date().toISOString(),
     purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
     providerPolicy: 'yt-dlp is tested first. GenDownload is not used as an automatic fallback after explicit access restrictions. For Douyin and SpankBang only, GenDownload is also probed independently against the same public URL, without cookies or authentication, because the audit explicitly compares provider capability. This is not an access-control bypass. Other restricted cases do not invoke a second provider. One sample cannot authorize platform removal.',
