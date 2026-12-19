@@ -3,6 +3,8 @@
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('../extraction-errors');
+const { redactDiagnosticText, sanitizeMetadataRecord } = require('../diagnostic-sanitizer');
+const { DEFAULT_MAX_BYTES, readResponseTextLimited } = require('../bounded-response');
 
 const CASES = [
   ['x', 'https://x.com/shimbosakura3/status/2129574262478692621'],
@@ -32,33 +34,7 @@ const CASES = [
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
 const MAX_PROVIDER_BYTES = 16 * 1024 * 1024;
-const SENSITIVE_KEY = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authorization|signature|secret|password|license|key)(_|$)/i;
-function describeRedactedUrl(value) {
-  try {
-    const parsed = new URL(value);
-    return { redacted: true, protocol: parsed.protocol, host: parsed.hostname.toLowerCase().replace(/\.$/, '') };
-  } catch {
-    return '[redacted]';
-  }
-}
-
-function sanitize(value, key = '') {
-  if (/(^|_)(url|urls|manifest)(_|$)/i.test(key) && typeof value === 'string') {
-    return describeRedactedUrl(value);
-  }
-  if (SENSITIVE_KEY.test(key)) return '[redacted]';
-  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
-  if (typeof value === 'string') return redactDiagnosticText(value);
-  if (Array.isArray(value)) return value.map(item => sanitize(item, ''));
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const [childKey, childValue] of Object.entries(value)) {
-      out[childKey] = sanitize(childValue, childKey);
-    }
-    return out;
-  }
-  return String(value);
-}
+const sanitize = sanitizeMetadataRecord;
 
 function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [], types: [] }) {
   audit.present.push(path);
@@ -114,7 +90,7 @@ function runYtDlp(url) {
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), Math.max(30000, Number(process.env.YTDLP_METADATA_TIMEOUT_MS) || 180000));
-    child.stdout.on('data', chunk => { if (stdout.length < 8 * 1024 * 1024) stdout += chunk.toString(); });
+    child.stdout.on('data', chunk => { if (stdout.length < MAX_PROVIDER_BYTES) stdout += chunk.toString(); });
     child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += chunk.toString(); });
     child.on('error', error => {
       clearTimeout(timer);
@@ -152,12 +128,12 @@ async function runGenDownload(url) {
       redirect: 'error',
       signal: controller.signal
     });
-    const raw = await response.text();
-    if (Buffer.byteLength(raw, 'utf8') > MAX_PROVIDER_BYTES) {
+    const body = await readResponseTextLimited(response, DEFAULT_MAX_BYTES);
+    if (body.truncated) {
       return { status: 'error', httpStatus: response.status, elapsedMs: Date.now() - startedAt, error: 'GenDownload response exceeded the 16 MiB audit safety limit', metadata: null };
     }
     let payload;
-    try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw }; }
+    try { payload = JSON.parse(body.text); } catch { payload = { nonJsonBody: body.text }; }
     return {
       status: response.ok ? 'ok' : 'http_error',
       httpStatus: response.status,
@@ -169,19 +145,6 @@ async function runGenDownload(url) {
   } finally {
     clearTimeout(timer);
   }
-}
-
-function redactDiagnosticText(value) {
-  return String(value || '')
-    .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
-      try {
-        const parsed = new URL(match);
-        return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
-      } catch {
-        return '[url-redacted]';
-      }
-    })
-    .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
 }
 
 function cleanInputUrl(value) {
