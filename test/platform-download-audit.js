@@ -84,7 +84,7 @@ function spawnBounded(command, args, timeoutMs) {
 async function toolVersion(command, args) {
   const result = await spawnBounded(command, args, 10000);
   if (result.code !== 0) return null;
-  return String(result.stdout || '').split(/\r?\n/)[0].trim().slice(0, 160) || null;
+  return String(result.stdout || result.stderr || '').split(/\r?\n/)[0].trim().slice(0, 160) || null;
 }
 async function verifyVideo(file) {
   let stat;
