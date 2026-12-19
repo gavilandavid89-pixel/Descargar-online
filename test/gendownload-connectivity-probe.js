@@ -11,6 +11,12 @@ const samples = [
   { platform: 'spankbang', url: 'https://spankbang.com/8ynaa/video/' },
   { platform: 'spankbang', url: 'https://spankbang.com/a4yiy/video/' },
   { platform: 'spankbang', url: 'https://spankbang.com/5fils/video/' },
+  { platform: 'reddit', url: 'https://www.reddit.com/r/interestingasfuck/comments/1tvnsdo/a_lion_stalks_a_man_outside_a_mud_cabin_that/' },
+  { platform: 'xhamster', url: 'https://xhamster.com/videos/milk-a-thon-3-xhWG3gA' },
+  { platform: 'youporn', url: 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/' },
+  { platform: 'eporner', url: 'https://www.eporner.com/embed/5dQMHuySsfb/' },
+  { platform: 'tnaflix', url: 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538' },
+  { platform: 'tube8_known_broken', url: 'https://www.tube8.fr/porn-video/257916991/' },
   { platform: 'tiktok_control', url: 'https://tiktok.com/@tiktok/video/6718335390845095173' }
 ];
 
@@ -47,6 +53,34 @@ async function request(url, options, timeoutMs) {
     };
   } finally { clearTimeout(timer); }
 }
+function summarizeHealth(payload) {
+  if (!payload || typeof payload !== 'object') return { payloadType: typeof payload };
+  const allowedCounters = new Set(['running', 'waiting', 'pending', 'queued', 'depth', 'active', 'size', 'total', 'count', 'healthy', 'available', 'inUse', 'in_use', 'failed', 'dead']);
+  const safeEnum = value => typeof value === 'string' && /^(ok|healthy|ready|degraded|unavailable|disabled|enabled|running|idle|busy)$/i.test(value) ? value : undefined;
+  const safeObject = value => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const result = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (!allowedCounters.has(key)) continue;
+      if (typeof item === 'number' && Number.isFinite(item)) result[key] = item;
+      else if (typeof item === 'boolean') result[key] = item;
+      else if (safeEnum(item)) result[key] = safeEnum(item);
+    }
+    const status = safeEnum(value.status);
+    if (status) result.status = status;
+    return Object.keys(result).length ? result : null;
+  };
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : {};
+  const queue = safeObject(payload.queue || data.queue);
+  const pool = safeObject(payload.proxyPool || payload.proxy_pool || payload.pool || data.proxyPool || data.proxy_pool || data.pool);
+  return {
+    ok: typeof payload.ok === 'boolean' ? payload.ok : null,
+    status: safeEnum(payload.status) || null,
+    queue,
+    proxyPool: pool,
+    diagnosticFieldsPresent: Object.keys(payload).filter(key => /queue|pool|proxy|status|ok/i.test(key)).slice(0, 12)
+  };
+}
 function summarizePayload(payload) {
   if (!payload || typeof payload !== 'object') return { payloadType: typeof payload };
   const formats = Array.isArray(payload.formats) ? payload.formats : [];
@@ -61,11 +95,22 @@ function summarizePayload(payload) {
   };
 }
 (async () => {
+  const healthResponse = await request('https://gendownload.com/api/health', { method: 'GET', headers: { accept: 'application/json' } }, HEALTH_TIMEOUT_MS);
   const report = {
     generatedAt: new Date().toISOString(),
     purpose: 'Determine whether GenDownload timeouts occur at API health, response headers, or response-body reading; no media is downloaded.',
     limits: { healthMs: HEALTH_TIMEOUT_MS, extractMs: TIMEOUT_MS },
-    health: await request('https://gendownload.com/api/health', { method: 'GET', headers: { accept: 'application/json' } }, HEALTH_TIMEOUT_MS),
+    health: {
+      ok: healthResponse.ok,
+      status: healthResponse.status ?? null,
+      phase: healthResponse.phase || null,
+      headersAtMs: healthResponse.headersAtMs ?? null,
+      totalMs: healthResponse.totalMs,
+      contentType: healthResponse.contentType || null,
+      server: healthResponse.server || null,
+      error: healthResponse.error || null,
+      result: healthResponse.payload ? summarizeHealth(healthResponse.payload) : null
+    },
     samples: []
   };
   for (const sample of samples) {
