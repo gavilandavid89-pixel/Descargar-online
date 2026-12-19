@@ -197,7 +197,6 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             qualityUnverified: true, metadataVerified: false
         })),
         providerAudioFormats: [],
-        providerRawMetadata: null
     };
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
@@ -294,7 +293,6 @@ function releaseGenDownloadAnalysisProviderUrls(job) {
     // o cancelar FFprobe; cada descarga obtiene una respuesta nueva.
     entry.providerFormats = [];
     entry.providerAudioFormats = [];
-    entry.providerRawMetadata = null;
 }
 
 function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
@@ -1448,15 +1446,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         };
         // Keep provider metadata only in the request-scoped WeakMap context.
         // It is not indexed by URL and is collectible when the request releases data.
-        const rawProviderMetadata = {
-            ...payload,
-            formats: payload.formats.map(format => {
-                if (!format || typeof format !== 'object' || Array.isArray(format)) return format;
-                const { url: _signedStreamUrl, ...metadata } = format;
-                return metadata;
-            })
-        };
-        return { data, providerFormats, providerAudioFormats, rawProviderMetadata };
+        return { data, providerFormats, providerAudioFormats };
     } catch (error) {
         console.warn('[gendownload extraction request failed]', JSON.stringify({
             platform, stage, timeoutMs, elapsedMs: Date.now() - requestStartedAt,
@@ -1690,8 +1680,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 time: Date.now(), data,
                 providerFormats: external.providerFormats,
                 providerAudioFormats: external.providerAudioFormats || [],
-                providerRawMetadata: external.rawProviderMetadata || null,
-                providerName: 'gendownload'
+                    providerName: 'gendownload'
             };
             providerContextByData.set(data, cacheEntry);
             if (platform === 'youtube') {
