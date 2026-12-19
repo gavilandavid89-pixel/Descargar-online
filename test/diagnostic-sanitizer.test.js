@@ -43,8 +43,8 @@ test('redacts camelCase signed URL and credentials in provider payloads', () => 
 });
 
 test('redacts URL queries and credential assignments inside error text', () => {
-    const result = redactDiagnosticText('failed https://cdn.example/file?signature=abc token=secret');
-    assert.doesNotMatch(result, /signature=abc|token=secret/);
+    const result = redactDiagnosticText('failed https://cdn.example/file?signature=abc token=secret licenseKey=license-secret');
+    assert.doesNotMatch(result, /signature=abc|token=secret|licenseKey=license-secret/);
     assert.match(result, /query-redacted/);
 });
 
