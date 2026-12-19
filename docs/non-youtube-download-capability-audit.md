@@ -92,3 +92,17 @@ Los dos fallos de la suite detectados en la primera ejecución posterior a estas
 - Tube8 y Eporner: los antecedentes externos incluyen contexto regional y/o errores en etapas distintas. No se trasladan automáticamente a nuestras muestras.
 
 Los resultados del primer arnés sin Deno quedan como históricos y no se usan como veredicto de compatibilidad para sitios que puedan depender de JavaScript. La matriz actualizada debe completarse y revisarse antes de cambiar el estado de cualquier plataforma.
+
+
+## Matriz declarada de GenDownload y política ejecutable
+
+La página oficial [GenDownload Supported sites](https://gendownload.com/supported-sites) lista 1.607+ sitios. Entre los que probamos aparecen Douyin, Reddit, SpankBang, XHamster, YouPorn, Eporner y TNAFlix. Tube8 figura expresamente como CURRENTLY BROKEN (19-12-2026).
+
+Antes de esta revisión, platform-provider-policy.js existía pero server.js no lo consultaba: la ruta de fallback llamaba a GenDownload para cualquier plataforma no-YouTube. Se corrigió para que el backend respete la política declarada y se añadió detección específica de Tube8 (.com y .fr).
+
+- Tube8: yt-dlp continúa como proveedor primario; GenDownload queda deshabilitado temporalmente porque su lista oficial lo marca roto.
+- YouTube: GenDownload sigue siendo exclusivo.
+- Resto de plataformas configuradas: yt-dlp primario y GenDownload solo como fallback permitido, siempre que la clasificación no indique una restricción explícita.
+- Los dominios desconocidos conservan la política por defecto, sin fallback no declarado.
+
+Se añadió una suite para comprobar la política de Tube8, la exclusividad de YouTube y el uso real de las reglas desde server.js. Esta excepción se revisará cuando GenDownload retire la marca CURRENTLY BROKEN y una prueba de descarga real confirme la recuperación.
