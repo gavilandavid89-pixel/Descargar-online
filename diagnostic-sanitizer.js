@@ -10,15 +10,15 @@ function isSensitiveKey(key) {
         normalized.includes('cookie') || normalized.includes('authorization') ||
         normalized.endsWith('token') || normalized.includes('signature') ||
         normalized.endsWith('password') || normalized.endsWith('apikey') ||
-        normalized.endsWith('secret') || normalized.endsWith('license') ||
+        normalized.endsWith('secret') || normalized.includes('license') ||
         normalized === 'key' || normalized.endsWith('privatekey') ||
         normalized.endsWith('accesskey');
 }
 
 function isUrlKey(key) {
     const normalized = normalizedKey(key);
-    return normalized === 'url' || normalized.endsWith('url') ||
-        normalized.endsWith('urls') || normalized === 'uri' ||
+    return normalized === 'url' || normalized.startsWith('url') || normalized.endsWith('url') ||
+        normalized.endsWith('urls') || normalized === 'uri' || normalized.startsWith('uri') ||
         normalized.endsWith('uri') || normalized.includes('manifest');
 }
 
