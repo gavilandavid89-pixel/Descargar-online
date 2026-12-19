@@ -101,7 +101,7 @@ La página oficial [GenDownload Supported sites](https://gendownload.com/support
 
 Antes de esta revisión, platform-provider-policy.js existía pero server.js no lo consultaba: la ruta de fallback llamaba a GenDownload para cualquier plataforma no-YouTube. Se corrigió para que el backend respete la política declarada y se añadió detección específica de Tube8 (.com y .fr).
 
-- Tube8: yt-dlp continúa como proveedor primario; GenDownload queda deshabilitado temporalmente porque su lista oficial lo marca roto.
+- Tube8: yt-dlp continúa como proveedor primario y GenDownload queda habilitado como respaldo; la compatibilidad se determina con pruebas separadas, no con una exclusión estática.
 - YouTube: GenDownload sigue siendo exclusivo.
 - Resto de plataformas configuradas: yt-dlp primario y GenDownload solo como fallback permitido, siempre que la clasificación no indique una restricción explícita.
 - Los dominios válidos no mapeados por detectPlatform se agrupan como generic, que tiene una política explícita yt-dlp → GenDownload. Solo claves de plataforma inválidas/no reconocidas por la política usan DEFAULT_POLICY sin fallback.
