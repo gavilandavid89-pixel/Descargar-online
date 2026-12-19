@@ -67,3 +67,13 @@ test('download and metadata audits use the same Deno JS runtime and extractor re
     assert.ok(metadataAudit.includes("'--extractor-retries', '2'"));
     assert.ok(metadataAudit.includes("'--socket-timeout', '15'"));
 });
+
+test('failing platforms have multiple distinct public samples before any removal decision', () => {
+    const counts = new Map();
+    for (const match of audit.matchAll(/\\['([^']+)',\\s*'https:\\/\\/([^']+)'\\]/g)) {
+        counts.set(match[1], (counts.get(match[1]) || 0) + 1);
+    }
+    for (const platform of ['douyin', 'reddit', 'xhamster', 'youporn', 'tube8', 'spankbang', 'eporner']) {
+        assert.ok((counts.get(platform) || 0) >= 2, platform + ' needs at least two samples');
+    }
+});
