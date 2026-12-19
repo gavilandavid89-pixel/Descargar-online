@@ -20,6 +20,7 @@ const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
+const { readProviderErrorSummary } = require('./gendownload-error-response');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
@@ -62,8 +63,6 @@ function allowTranscriptionSourceTokenRequest(req) {
     }
     return true;
 }
-const CREATOR_FEED_CACHE_TTL = 60 * 1000;
-const creatorFeedCache = new Map();
 // URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
 const tiktokDirectCache = new Map();
 // Estado efímero de extracción para informar actividad real de cada proveedor.
@@ -564,7 +563,6 @@ function isAdultVideoPlatform(platform) {
 }
 
 function cookieFileArgs(platform) {
-    // YouTube debe funcionar sin sesiones de usuario: PO Tokens se generan localmente.
     // Las cookies opcionales siguen disponibles para otras plataformas que las necesiten.
     if (platform === 'youtube' || isAdultVideoPlatform(platform) || platform === 'reddit') return [];
     const cookieFile = process.env.YTDLP_COOKIES_FILE;
@@ -580,8 +578,6 @@ function buildBaseArgs(platform) {
     if (platform === 'tiktok') args.userAgent = TIKTOK_USER_AGENT;
     // Reddit: yt-dlp procesa publicaciones públicas; no se suministran cookies de sesión.
 
-    // YouTube usa mweb + BgUtils PO Tokens desde la configuración del binario.
-    // El ajuste vive en el extractor de YouTube y no modifica otras plataformas.
     return args;
 }
 
@@ -817,9 +813,8 @@ function contentDisposition(name, height, extension = 'mp4') {    const safeExte
 function runBinary(args, options = {}) {
     return new Promise((resolve, reject) => {
         const binary = typeof options.binary === 'string' && options.binary.startsWith('/') ? options.binary : YTDLP_BINARY;
-        // The standalone yt-dlp binary auto-loads packages from <binary-root>/yt-dlp-plugins/<package>/yt_dlp_plugins.
-        // Do not override --plugin-dirs here: that option expects a direct namespace-package root and
-        // would hide the executable's correctly nested plugin packages (including bgutil).
+        // Keep yt-dlp's default plugin discovery; the XVideos plugin is installed
+        // under /etc/yt-dlp-plugins and validated during image construction.
         const child = spawn(binary, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             detached: options.killProcessGroup === true,
@@ -2376,7 +2371,6 @@ app.post('/api/creator/feed', async (req, res) => {
     const sort = ['recent', 'oldest', 'popular'].includes(String(req.body?.sort || '')) ? String(req.body.sort) : 'recent';
     const limit = Math.max(1, Math.min(24, Math.floor(Number(req.body?.limit) || 24)));
     const cursor = String(req.body?.cursor || '').slice(0, 500);
-    const force = Boolean(req.body?.force);
     if (!url) return res.status(400).json({ error: 'La URL del creador o vídeo es requerida.' });
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a una fuente pública.' }); }
@@ -2385,12 +2379,7 @@ app.post('/api/creator/feed', async (req, res) => {
     if (platform === 'image') {
         return res.status(422).json({ error: 'No se reconoció una plataforma compatible para explorar un canal desde este enlace.' });
     }
-    const cacheKey = [url, platform, sort, cursor, limit].join('|');
-    const cached = creatorFeedCache.get(cacheKey);
-    if (!force && cached && Date.now() - cached.time < CREATOR_FEED_CACHE_TTL) {
-        res.setHeader('Cache-Control', 'private, max-age=15');
-        return res.json(cached.data);
-    }
+    res.setHeader('Cache-Control', 'no-store');
 
     try {
         let data = null;
@@ -2527,12 +2516,6 @@ app.post('/api/creator/feed', async (req, res) => {
         }
         if (!data) throw new Error('No se pudo consultar el perfil desde la fuente original.');
         const response = { ...data, diagnosticId: crypto.randomBytes(6).toString('hex'), diagnosticStatus: 'recognized' };
-        for (const [key, item] of creatorFeedCache) {
-            if (Date.now() - item.time > CREATOR_FEED_CACHE_TTL) creatorFeedCache.delete(key);
-        }
-        if (creatorFeedCache.size > 500) creatorFeedCache.delete(creatorFeedCache.keys().next().value);
-        creatorFeedCache.set(cacheKey, { time: Date.now(), data: response });
-        res.setHeader('Cache-Control', 'private, max-age=15');
         res.json(response);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
@@ -2571,8 +2554,6 @@ app.post('/api/creator/feed', async (req, res) => {
                     diagnosticId: partial.diagnosticId, diagnosticCode: partial.diagnosticCode,
                     platform, handle, reason: 'public-profile-challenge'
                 }));
-                creatorFeedCache.set(cacheKey, { time: Date.now(), data: partial });
-                res.setHeader('Cache-Control', 'private, max-age=15');
                 return res.json(partial);
             }
         }
@@ -3778,23 +3759,9 @@ async function resolveAudioSourceForTranscription(formatToken) {
                 waitMs: sourceSlot.waitMs, active: extractorStats.active,
                 queued: extractorStats.queued, limit: extractorStats.limit
             }));
-            const logYoutubePoTokenDiagnostics = extractorOutput => {
-                const extractorLog = String(extractorOutput || '');
-                console.info('[youtube po token diagnostics]', JSON.stringify({
-                    pluginLoaded: /\[youtube\] \[pot\] PO Token Providers:.*bgutil:http/i.test(extractorLog),
-                    tokenGenerated: /\[pot:bgutil:http\].*Generating a .*PO Token.*via bgutil HTTP server/i.test(extractorLog),
-                    playerClient: 'mweb'
-                }));
-            };
-            try {
-                const extraction = await runBinary(args, {
-                    timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
-                });
-                if (platform === 'youtube') logYoutubePoTokenDiagnostics(extraction.stderr);
-            } catch (error) {
-                if (platform === 'youtube') logYoutubePoTokenDiagnostics(error.stderr || error.message);
-                throw error;
-            }
+            await runBinary(args, {
+                timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+            });
         } finally {
             sourceSlot.release();
         }
