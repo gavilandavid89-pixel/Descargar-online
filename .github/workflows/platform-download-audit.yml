@@ -76,9 +76,9 @@ jobs:
         env:
           PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
           PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/platform-download-audit-${{ matrix.platform }}.json
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 60000
-          YTDLP_DOWNLOAD_TIMEOUT_MS: 90000
-          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 60000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 120000
+          YTDLP_DOWNLOAD_TIMEOUT_MS: 120000
+          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 120000
           PLATFORM_TEST_CLIP_SECONDS: 5
         run: node test/platform-download-audit.js
       - name: Preserve complete redacted platform record
