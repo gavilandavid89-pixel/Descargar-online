@@ -83,8 +83,9 @@ function compareFieldPresence(left, right) {
 function runYtDlp(url) {
   return new Promise(resolve => {
     const child = spawn(process.env.YTDLP_BINARY || 'yt-dlp', [
-      '--no-warnings', '--no-playlist', '--skip-download', '--dump-single-json',
-      '--socket-timeout', '30', '--extractor-retries', '0', '--retries', '0', '--fragment-retries', '0', '--', url
+      '--no-warnings', '--no-playlist', '--no-write-comments', '--skip-download', '--dump-single-json',
+      '--js-runtimes', 'deno', '--socket-timeout', '15', '--extractor-retries', '2',
+      '--retries', '0', '--fragment-retries', '0', '--', url
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
@@ -165,8 +166,17 @@ function cleanInputUrl(value) {
 }
 
 (async () => {
+  const denoVersion = await new Promise(resolve => {
+    const child = spawn(process.env.DENO_BINARY || 'deno', ['--version'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', chunk => { output += chunk.toString(); });
+    child.stderr.on('data', chunk => { output += chunk.toString(); });
+    child.on('error', () => resolve(null));
+    child.on('close', code => resolve(code === 0 ? output.split(/\\r?\\n/)[0].trim() : null));
+  });
   const report = {
     schemaVersion: 1,
+    environment: { os: process.platform, arch: process.arch, node: process.version, denoVersion },
     generatedAt: new Date().toISOString(),
     purpose: 'Metadata-only comparison. No media files are downloaded.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
