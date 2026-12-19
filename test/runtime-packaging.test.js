@@ -12,7 +12,7 @@ test('obsolete BgUtils PO Token sidecar and plugin are absent from the runtime i
     const entrypoint = read('entrypoint.sh');
     const updater = read('update-ytdlp.sh');
     const server = read('server.js');
-    assert.doesNotMatch(docker + entrypoint + updater + server, /bgutil|PO Token|pot-provider|player_client=mweb|4416/i);
+    assert.doesNotMatch(docker + entrypoint + updater + server, /bgutil|PO Token|pot-provider|player_client=mweb|playerClient: 'mweb'|logYoutubePoTokenDiagnostics|4416/i);
 });
 
 test('container startup never downloads or updates yt-dlp packages', () => {
