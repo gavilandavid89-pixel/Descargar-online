@@ -44,6 +44,9 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     pornhub: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
     xvideos: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
     redgifs: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    // GenDownload marca Tube8 como CURRENTLY BROKEN en su lista pública (19-12-2026).
+    // Se conserva yt-dlp como proveedor principal y se evita el fallback que solo añade latencia.
+    tube8: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze([]) }),
     adult_extra: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
     generic: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) })
 });
