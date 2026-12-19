@@ -21,12 +21,12 @@ test('known non-YouTube platforms use yt-dlp first and GenDownload only when con
     }
 });
 
-test('Tube8 keeps yt-dlp but skips GenDownload while its own support list marks it broken', () => {
+test('Tube8 permits an independent GenDownload fallback instead of a permanent provider exclusion', () => {
     const policy = getPlatformProviderPolicy('tube8');
     assert.equal(policy.primary, 'yt-dlp');
     assert.equal(policy.metadataProvider, 'yt-dlp');
-    assert.deepEqual(policy.fallbacks, []);
-    assert.equal(canUseFallback('tube8', 'gendownload'), false);
+    assert.deepEqual(policy.fallbacks, ['gendownload']);
+    assert.equal(canUseFallback('tube8', 'gendownload'), true);
 });
 
 test('server uses explicit Tube8 detection and executes only configured fallbacks', () => {
@@ -35,6 +35,9 @@ test('server uses explicit Tube8 detection and executes only configured fallback
     assert.ok(server.includes("host === 'tube8.fr'"));
     assert.ok(server.includes("return ['xhamster', 'pornhub', 'xvideos', 'tube8', 'adult_extra', 'redgifs'].includes"));
     assert.ok(server.includes("if (!canUseFallback(platform, 'gendownload'))"));
+    assert.match(server, /extractor: 'yt-dlp', timeoutMs: 120000/);
+    assert.match(server, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
+    assert.match(server, /: 120000;/);
     assert.ok(server.includes("tryConfiguredGenDownloadFallback"));
     assert.ok(server.includes("getPlatformProviderPolicy(platform).primary === 'gendownload'"));
 });
