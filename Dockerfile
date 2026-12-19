@@ -35,7 +35,6 @@ RUN curl -fL --connect-timeout 30 --retry 8 --retry-all-errors --retry-delay 3 -
  && grep -Eqi 'country|ask not' /tmp/whisper-smoke.txt
 
 FROM node:20-slim
-ARG TARGETARCH
 ENV DEBIAN_FRONTEND=noninteractive PYTHON=/usr/bin/python3 YTDLP_BINARY=/app/yt_dlp_instrumented.py WHISPER_CPP_BINARY=/usr/local/bin/whisper-cli WHISPER_MODEL_PATH=/opt/whisper-models/ggml-tiny-q5_1.bin WHISPER_THREADS=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv python-is-python3 curl ca-certificates unzip git && python --version && python3 --version && rm -rf /var/lib/apt/lists/*
 COPY --from=whisper-builder /opt/whisper-install/ /usr/local/whisper-generic/
@@ -52,29 +51,10 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
       ! LD_LIBRARY_PATH=/usr/local/whisper-avx2/lib:/usr/local/whisper-avx2/lib64 ldd /usr/local/whisper-avx2/bin/whisper-cli | grep -q 'not found'; \
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
-# PO Token server is pinned to the same upstream release as its yt-dlp plugin.
-# It listens only on loopback; it is never exposed as a public Render port.
-RUN git clone --depth 1 --branch 2.0.0 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /opt/bgutil-ytdlp-pot-provider \
- && cd /opt/bgutil-ytdlp-pot-provider/server \
- && deno install --allow-scripts=npm:canvas --frozen \
- && test -f /opt/bgutil-ytdlp-pot-provider/server/src/main.ts
-RUN case "${TARGETARCH:-amd64}" in amd64) YTDLP_ASSET=yt-dlp_linux ;; arm64) YTDLP_ASSET=yt-dlp_linux_aarch64 ;; *) echo "Arquitectura no compatible con el runtime yt-dlp con curl_cffi: ${TARGETARCH}" >&2; exit 1 ;; esac \
- && curl -fL --retry 3 "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_ASSET}" -o /usr/local/bin/yt-dlp \
- && chmod 755 /usr/local/bin/yt-dlp \
- && YTDLP_VERSION="$(/usr/local/bin/yt-dlp --version)" \
- && /usr/local/bin/yt-dlp --list-impersonate-targets | grep -qi chrome \
- && python3 -m venv /opt/yt-dlp-venv \
- && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]==${YTDLP_VERSION}" \
- && test "$(/opt/yt-dlp-venv/bin/python -c 'import yt_dlp; print(yt_dlp.version.__version__)')" = "$YTDLP_VERSION" \
- && /opt/yt-dlp-venv/bin/python -c 'import curl_cffi; print("curl_cffi", curl_cffi.__version__)' \
- && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "bgutil-ytdlp-pot-provider==2.0.0" \
- && mkdir -p /usr/local/bin/yt-dlp-plugins/bgutil \
- && PLUGIN_SITE_PACKAGES="$(/opt/yt-dlp-venv/bin/python -c 'import site; print(site.getsitepackages()[0])')" \
- && test -f "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins/extractor/getpot_bgutil.py" \
- && cp -a "$PLUGIN_SITE_PACKAGES/yt_dlp_plugins" /usr/local/bin/yt-dlp-plugins/bgutil/ \
- && test -f /usr/local/bin/yt-dlp-plugins/bgutil/yt_dlp_plugins/extractor/getpot_bgutil.py \
- && printf '%s\n' '--extractor-args' 'youtube:player_client=mweb' > /usr/local/bin/yt-dlp.conf \
- && /usr/local/bin/yt-dlp --version
+RUN python3 -m venv /opt/yt-dlp-venv \
+ && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]" \
+ && /opt/yt-dlp-venv/bin/python -m yt_dlp --list-impersonate-targets | grep -qi chrome \
+ && /opt/yt-dlp-venv/bin/python -c 'import yt_dlp, curl_cffi; print("yt-dlp", yt_dlp.version.__version__); print("curl_cffi", curl_cffi.__version__)'
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.
 RUN python3 -m venv /opt/tiktok-transcript-venv \
  && /opt/tiktok-transcript-venv/bin/pip install --no-cache-dir \
@@ -84,15 +64,12 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY . .
-# Keep the XVideos creator extractor isolated from the bgutil package.
 # yt-dlp discovers this standard system plugin location without extra dependencies.
 RUN mkdir -p /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor \
  && cp /app/yt_dlp_plugins/extractor/creator_profiles.py /etc/yt-dlp-plugins/xvideos/yt_dlp_plugins/extractor/creator_profiles.py \
- && cp /usr/local/bin/yt-dlp.conf /etc/yt-dlp.conf \
  && /opt/yt-dlp-venv/bin/python /app/test/creator-extractor-plugin.test.py
-RUN chmod +x /app/update-ytdlp.sh /app/entrypoint.sh /app/yt_dlp_instrumented.py \
- && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version \
- && test "$(/opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version)" = "$(/usr/local/bin/yt-dlp --version)"
+RUN chmod +x /app/entrypoint.sh /app/yt_dlp_instrumented.py \
+ && /opt/yt-dlp-venv/bin/python /app/yt_dlp_instrumented.py --version
 EXPOSE 3000
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["node","server.js"]

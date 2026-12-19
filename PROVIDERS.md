@@ -99,7 +99,8 @@ La vista de creador usa un flujo de fuentes escalonado, independiente del provee
 - **YouTube:** usa YouTube Data API cuando `YOUTUBE_API_KEY` está configurada para obtener avatar, descripción, estadísticas y publicaciones. Si la clave falta o la API falla, el orden reciente puede recurrir al feed público de yt-dlp; la API ya no es un requisito para abrir perfiles. El orden por popularidad solo se ofrece cuando la API puede respaldarlo.
 - **Otras plataformas compatibles:** yt-dlp intenta leer el perfil público y sus publicaciones en modo `--flat-playlist`. La disponibilidad de avatar, descripción, seguidores, fechas y miniaturas depende de los datos públicos que cada plataforma exponga.
 - **Datos incompletos:** los campos que la fuente no entrega permanecen vacíos. No se inventan seguidores, fechas, visualizaciones ni otros valores.
-- **Paginación:** se procesa una página limitada de publicaciones por solicitud y se cachea brevemente para evitar consultas repetidas.
+- **Paginación:** se procesa una página limitada por solicitud. El navegador conserva las páginas ya consultadas durante la sesión; el servidor no mantiene una caché paralela de feeds ni ejecuta consultas periódicas.
+- **Caché de análisis y descargas:** los metadatos reutilizables se guardan únicamente en IndexedDB/sesión del navegador. El servidor no mantiene cachés de análisis por URL ni conserva URLs firmadas de TikTok entre solicitudes. Al iniciar una descarga de vídeo o audio, vuelve a consultar al proveedor y resuelve la selección solicitada. Los contextos internos asociados a una respuesta solo viven durante esa operación; los trabajos de FFprobe y permisos efímeros existen únicamente mientras una operación activa los necesita.
 
 #### Extractores ligeros de perfiles (sin APIs externas)
 
