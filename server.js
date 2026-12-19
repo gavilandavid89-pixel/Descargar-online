@@ -1224,8 +1224,8 @@ async function readJsonResponseLimited(response, maxBytes) {
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
     const configuredProviderTimeout = Number.parseInt(process.env.GENDOWNLOAD_ANALYSIS_TIMEOUT_MS || '120000', 10);
-    const providerTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
+    const providerTimeoutMs = Number.isFinite(configuredProviderTimeout)
+        ? Math.max(4000, Math.min(120000, configuredProviderTimeout))
         : 120000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
