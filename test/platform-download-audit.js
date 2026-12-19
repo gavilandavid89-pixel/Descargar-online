@@ -208,7 +208,7 @@ async function tryGenDownload(url, dir) {
     : 0;
   if (!format) return {
     extractionStatus: 'ok', downloadStatus: 'no_video_format',
-    offeredVideoFormats, elapsedMs: extracted.elapsedMs, providerResponse: extracted.payload || null
+    offeredVideoFormats, elapsedMs: Date.now() - attemptStartedAt, extractionElapsedMs: extracted.elapsedMs, providerResponse: extracted.payload || null
   };
   const output = path.join(dir, 'gendownload-sample.mp4');
   const mediaBudgetMs = Math.max(1, GEN_MEDIA_TIMEOUT - (Date.now() - attemptStartedAt));
@@ -220,13 +220,13 @@ async function tryGenDownload(url, dir) {
     const detail = media.error || media.stderr || (media.timedOut ? 'timeout_' + GEN_MEDIA_TIMEOUT + 'ms' : 'exit_' + media.code);
     return {
       extractionStatus: 'ok', downloadStatus: media.timedOut ? 'timeout' : (isRateOrAccessBlock(detail) ? 'blocked' : 'failed'),
-      elapsedMs: extracted.elapsedMs, error: detail, providerLog: redact(media.stderr), providerResponse: extracted.payload || null
+      elapsedMs: Date.now() - attemptStartedAt, extractionElapsedMs: extracted.elapsedMs, error: detail, providerLog: redact(media.stderr), providerResponse: extracted.payload || null
     };
   }
   const verified = await verifyVideo(output);
   return {
     extractionStatus: 'ok', downloadStatus: verified.ok ? 'downloaded' : 'invalid_file',
-    elapsedMs: extracted.elapsedMs, label: String(format.label || '').slice(0, 80),
+    elapsedMs: Date.now() - attemptStartedAt, extractionElapsedMs: extracted.elapsedMs, label: String(format.label || '').slice(0, 80),
     selectionBasis: choice.basis, offeredVideoFormats,
     ext: String(format.ext || '').slice(0, 12), providerLog: redact(media.stderr), providerResponse: extracted.payload || null, ...verified
   };
