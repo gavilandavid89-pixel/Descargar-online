@@ -34,7 +34,7 @@ test('all reusable analysis caches stay in the browser; the server keeps only re
     assert.match(server, /providerContextByData\.set\(data, cacheEntry\)/);
     assert.doesNotMatch(server, /providerContextByData\.set\(analysisCacheEntry\.data/);
     assert.match(server, /providerAudioFormats: \[\]/);
-    assert.match(server, /providerRawMetadata: null/);
+    assert.doesNotMatch(server, /providerRawMetadata|rawProviderMetadata/);
     assert.match(server, /function releaseGenDownloadAnalysisProviderUrls\(job\)/);
     assert.match(server, /entry\.providerFormats = \[\]/);
     assert.match(server, /entry\.providerAudioFormats = \[\]/);
