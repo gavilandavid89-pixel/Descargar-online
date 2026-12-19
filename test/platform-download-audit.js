@@ -112,17 +112,29 @@ function isRateOrAccessBlock(value) {
 }
 function classifyEvidence(ytDlp, genDownload, primaryFailure) {
   if (ytDlp?.status === 'downloaded' || genDownload?.downloadStatus === 'downloaded') return 'verified_download';
-  if (shouldSkipProviderFallback(primaryFailure) || ytDlp?.status === 'blocked' || genDownload?.extractionStatus === 'blocked' || genDownload?.downloadStatus === 'blocked') return 'explicit_access_block';
-  const attempts = [ytDlp, genDownload].filter(Boolean);
-  if (attempts.some(item => item.timedOut || item.status === 'timeout' ||
-      /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN/i.test(String(item.error || '')))) return 'transient_timeout_or_network';
+
+  const genBlocked = genDownload?.extractionStatus === 'blocked' || genDownload?.downloadStatus === 'blocked';
+  const ytBlocked = ytDlp?.status === 'blocked' || primaryFailure?.availability === 'restricted' || primaryFailure?.availability === 'private';
+  const genTimedOut = Boolean(genDownload?.timedOut) ||
+    /timeout|timed out|ETIMEDOUT|AbortError/i.test(String(genDownload?.error || ''));
+  const ytTimedOut = Boolean(ytDlp?.timedOut) || ytDlp?.status === 'timeout' ||
+    /timeout|timed out|ETIMEDOUT/i.test(String(ytDlp?.error || ''));
+
+  // A primary 403/login block plus a GenDownload timeout is NOT a two-provider
+  // rejection. Preserve the inconclusive result instead of collapsing it to "blocked".
+  if (genTimedOut && ytBlocked) return 'primary_access_block_gen_probe_inconclusive';
+  if (genTimedOut) return 'transient_gen_timeout';
+  if (genBlocked && ytBlocked) return 'both_provider_paths_explicitly_blocked';
+  if (genBlocked) return 'gendownload_explicit_access_block';
+  if (ytBlocked && (!genDownload || genDownload?.notAttempted)) return 'primary_explicit_access_block_no_fallback';
+  if (ytTimedOut) return 'transient_ytdlp_timeout_or_network';
   if (Number(genDownload?.httpStatus) >= 500) return 'transient_provider_server_error';
   if (Number(genDownload?.httpStatus) === 422) return 'provider_rejected_single_sample';
   if (genDownload?.downloadStatus === 'no_video_format') return 'no_video_format_returned';
   if (ytDlp?.status === 'invalid_file' || genDownload?.downloadStatus === 'invalid_file') return 'invalid_media_output';
+  if (genDownload?.downloadStatus === 'failed' && genDownload?.extractionStatus === 'ok') return 'download_failed_after_successful_extraction';
   return 'no_verified_download';
 }
-
 async function tryYtDlp(url, dir) {
   const output = path.join(dir, '%(id)s.%(ext)s');
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
