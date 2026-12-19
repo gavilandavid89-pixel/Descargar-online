@@ -21,6 +21,7 @@ const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-pol
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('./extraction-errors');
 const { readProviderErrorSummary, sanitizeProviderError } = require('./gendownload-error-response');
+const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
@@ -553,7 +554,8 @@ function detectPlatform(url) {
         if (host === 'xvideos.com' || host.endsWith('.xvideos.com')) return 'xvideos';
         if (host === 'redgifs.com' || host.endsWith('.redgifs.com')) return 'redgifs';
         if (host === 'reddit.com' || host.endsWith('.reddit.com') || host === 'redd.it' || host.endsWith('.redd.it')) return 'reddit';
-        if (['redtube.com', 'youporn.com', 'tube8.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'xnxx.com'].some(domain => host === domain || host.endsWith('.' + domain))) return 'adult_extra';
+        if (host === 'tube8.com' || host.endsWith('.tube8.com') || host === 'tube8.fr' || host.endsWith('.tube8.fr')) return 'tube8';
+        if (['redtube.com', 'youporn.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'xnxx.com'].some(domain => host === domain || host.endsWith('.' + domain))) return 'adult_extra';
         return 'generic';
     } catch {
         return 'unknown';
@@ -561,7 +563,7 @@ function detectPlatform(url) {
 }
 
 function isAdultVideoPlatform(platform) {
-    return ['xhamster', 'pornhub', 'xvideos', 'adult_extra', 'redgifs'].includes(String(platform || '').toLowerCase());
+    return ['xhamster', 'pornhub', 'xvideos', 'tube8', 'adult_extra', 'redgifs'].includes(String(platform || '').toLowerCase());
 }
 
 function cookieFileArgs(platform) {
@@ -1723,6 +1725,18 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
     };
 
+    const tryConfiguredGenDownloadFallback = async reason => {
+        const policy = getPlatformProviderPolicy(platform);
+        if (!canUseFallback(platform, 'gendownload')) {
+            console.info('[provider fallback skipped by policy]', JSON.stringify({
+                diagnosticId, platform, provider: 'gendownload',
+                primary: policy.primary, reason: 'fallback_not_configured'
+            }));
+            return null;
+        }
+        return tryGenDownloadProvider(reason);
+    };
+
     // YouTube tiene un único proveedor de extracción. No se consulta yt-dlp,
     // ni se intenta otro proveedor si GenDownload no puede resolver el enlace.
     if (platform === 'youtube') {
@@ -1795,7 +1809,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
 
         // Fallback directo: GenDownload se ejecuta solo después del fallo de yt-dlp.
-        const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
+        const fallback = await tryConfiguredGenDownloadFallback(primaryError?.message || 'yt-dlp failed');
         if (fallback) return fallback;
         throw primaryError;
     }
@@ -1827,7 +1841,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if (!formats.length && !audioFormats.length) {
-        const fallback = await tryGenDownloadProvider('yt-dlp returned no usable formats');
+        const fallback = await tryConfiguredGenDownloadFallback('yt-dlp returned no usable formats');
         if (fallback) return fallback;
         throw new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.');
     }
