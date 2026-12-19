@@ -66,3 +66,29 @@ La decisión final se registra como **conservar**, **corregir integración**, **
 5. Solo después decidir qué plataformas deben desaparecer de la interfaz y de la política de proveedores.
 
 La auditoría no modifica audio, transcripción, perfiles de creadores ni la política de YouTube.
+
+
+## Hallazgos de revisión de código (19 de diciembre de 2026)
+
+La lectura de los artefactos completos encontró errores del propio diagnóstico que podían generar conclusiones falsas:
+
+1. **Reddit — clasificador incompleto:** el mensaje real “Account authentication is required” no coincidía con la expresión anterior porque esta no contemplaba “is”. El E2E llamaba a GenDownload después de un requisito de autenticación explícito y esperaba 60 segundos. Se añadió la variante exacta y un test; ahora se clasifica como LOGIN_REQUIRED y detiene el fallback.
+2. **Douyin — falso LOGIN_REQUIRED:** “Fresh cookies (not necessarily logged in) are needed” no prueba que sea necesario iniciar sesión. Se creó EXTRACTOR_CHALLENGE con disponibilidad desconocida; el fallback configurado puede evaluarse, pero el mensaje al usuario no afirma que el contenido sea privado.
+3. **Evidencia mezclada:** un bloqueo del proveedor primario seguido de un timeout de GenDownload no significa que ambos proveedores rechacen la plataforma. Se separó primary_access_block_gen_probe_inconclusive de both_provider_paths_explicitly_blocked.
+4. **Disponibilidad ambigua:** “unavailable”, “deleted” y “removed” ya no se etiquetan automáticamente como contenido privado/restringido. Un contenido inexistente o no disponible no equivale a una restricción de acceso.
+5. **HTTP incompleto:** se añadieron estados 401 y 451 al tratamiento de respuestas de acceso/autorización; 404 y 422 siguen siendo fallos de otra naturaleza y no se convierten en bloqueo explícito automáticamente.
+6. **Arnés distinto de producción:** el primer arnés no instalaba Deno ni pasaba --js-runtimes deno; además usaba cero reintentos del extractor y 30 segundos de socket timeout. Se alinearon las auditorías E2E, metadata y probes independientes con Deno, dos reintentos y 15 segundos. Se registran las versiones de yt-dlp, FFmpeg, FFprobe y Deno.
+7. **Mensaje visible:** el mensaje EXTRACTOR_CHALLENGE contiene texto claro y no activa el filtro del frontend que oculta mensajes con términos internos de extractor.
+
+Los dos fallos de la suite detectados en la primera ejecución posterior a estas correcciones también se investigaron en los logs completos: ambos eran expectativas de test desactualizadas (mensaje de login modificado y filtro de UI que rechazaba la palabra “extractor”). Se corrigió el texto público para que no exponga detalles internos y se actualizó la expectativa. La nueva ejecución de CI debe confirmar que no queden fallos.
+
+## Lectura correcta de los artefactos previos
+
+- Reddit: el resultado de 60 s de GenDownload fue provocado por nuestro clasificador defectuoso; no es evidencia válida contra GenDownload.
+- Douyin: el texto “Fresh cookies” no puede contarse como prueba de que el usuario deba iniciar sesión. El antecedente upstream de firma explica por qué el mensaje puede ser ambiguo.
+- SpankBang: yt-dlp sí recibió un 403; GenDownload no recibió respuesta. No son dos rechazos.
+- XHamster: el KeyError videoModel de una muestra y un HTTP 422 de GenDownload no prueban incompatibilidad global. Hay antecedentes upstream de fallos intermitentes para ciertas URLs.
+- YouPorn: la extracción GenDownload devolvió formatos; el 404 posterior pertenece al stream y debe analizarse como fase independiente.
+- Tube8 y Eporner: los antecedentes externos incluyen contexto regional y/o errores en etapas distintas. No se trasladan automáticamente a nuestras muestras.
+
+Los resultados del primer arnés sin Deno quedan como históricos y no se usan como veredicto de compatibilidad para sitios que puedan depender de JavaScript. La matriz actualizada debe completarse y revisarse antes de cambiar el estado de cualquier plataforma.
