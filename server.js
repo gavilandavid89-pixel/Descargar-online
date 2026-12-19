@@ -31,15 +31,12 @@ const app = express();
 const pipelineAsync = promisify(pipeline);
 const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
-const INFO_CACHE_TTL = 2 * 60 * 1000;
+const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 * 60 * 1000;
 // Audio choices must survive a long video download; the source metadata can be refreshed on use.
 const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
-const infoCache = new Map();
-const infoCacheEntryByData = new WeakMap();
-function cacheInfoEntry(url, entry) {
-    infoCache.set(url, entry);
-    if (entry?.data && typeof entry.data === 'object') infoCacheEntryByData.set(entry.data, entry);
-}
+// Contexto efímero ligado al objeto de una extracción concreta. No indexa por URL
+// ni conserva resultados entre peticiones; desaparece cuando el objeto se libera.
+const providerContextByData = new WeakMap();
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
 const publicFormatTokens = new Map();
 const publicAudioFormatTokens = new Map();
@@ -63,8 +60,7 @@ function allowTranscriptionSourceTokenRequest(req) {
     }
     return true;
 }
-// URLs multimedia de TikTok quedan solo en el servidor y caducan con la caché.
-const tiktokDirectCache = new Map();
+// Las URLs firmadas de TikTok se conservan solo durante la operación que las obtiene.
 // Estado efímero de extracción para informar actividad real de cada proveedor.
 const youtubeExtractionStatuses = new Map();
 const YOUTUBE_STATUS_TTL = 5 * 60 * 1000;
@@ -199,8 +195,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         })),
         providerAudioFormats: (cacheEntry.providerAudioFormats || []).map(format => ({ ...format }))
     };
-    infoCacheEntryByData.set(analysisCacheEntry.data, analysisCacheEntry);
-    if (infoCache.get(url) === cacheEntry) cacheInfoEntry(url, analysisCacheEntry);
+    providerContextByData.set(analysisCacheEntry.data, analysisCacheEntry);
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
         createdAt: now, updatedAt: now, completed: 0, revision: 0,
@@ -319,7 +314,7 @@ function pruneGenDownloadAnalysisJobs() {
 
 function getGenDownloadAnalysisPayload(job) {
     const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.cacheEntry));
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true).length;
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
@@ -706,15 +701,10 @@ async function getTikTokWebInfo(url, parentSignal) {
         for (const item of byDimensions.values()) mediaByFormat.set('tiktok-direct-' + String(item.width || 0) + 'x' + item.height, {
             url: item.url, cookie, referer
         });
-        const now = Date.now();
-        for (const [key, entry] of tiktokDirectCache) {
-            if (now - entry.time >= INFO_CACHE_TTL) tiktokDirectCache.delete(key);
-        }
-        tiktokDirectCache.set(url, { time: now, mediaByFormat });
         const author = detail.author || {};
         const stats = detail.stats || {};
         const thumbnail = video.cover || video.originCover || video.dynamicCover || '';
-        return {
+        const result = {
             title: typeof detail.desc === 'string' && detail.desc.trim() ? detail.desc.trim().slice(0, 300) : 'Vídeo de TikTok',
             thumbnail: Array.isArray(thumbnail) ? thumbnail[0] || '' : String(thumbnail || ''),
             duration: Number(video.duration || 0),
@@ -724,18 +714,18 @@ async function getTikTokWebInfo(url, parentSignal) {
             platform: 'tiktok',
             formats
         };
+        providerContextByData.set(result, { providerName: 'tiktok-web', mediaByFormat });
+        return result;
     } finally {
         timeout.cleanup();
     }
 }
 
 async function downloadTikTokDirect(url, formatId, outputTemplate, parentSignal) {
-    let entry = tiktokDirectCache.get(url);
-    if (!entry || Date.now() - entry.time >= INFO_CACHE_TTL || !entry.mediaByFormat.has(formatId)) {
-        await getTikTokWebInfo(url, parentSignal);
-        entry = tiktokDirectCache.get(url);
-    }
-    const media = entry?.mediaByFormat.get(formatId);
+    // Las URLs firmadas pueden expirar entre análisis y descarga: obtener una nueva
+    // respuesta del proveedor dentro de esta operación y no guardarla por URL.
+    const refreshedInfo = await getTikTokWebInfo(url, parentSignal);
+    const media = providerContextByData.get(refreshedInfo)?.mediaByFormat.get(formatId);
     if (!media || !isTikTokMediaUrl(media.url)) throw new Error('El enlace multimedia de TikTok caducó o ya no es válido. Vuelve a analizar el vídeo.');
     const timeout = createTimeoutSignal(parentSignal, 12 * 60 * 1000);
     const baseName = path.basename(outputTemplate).replace('.%(ext)s', '');
@@ -1657,8 +1647,8 @@ async function getXPostImageInfo(url, signal = undefined) {
 }
 
 async function getInfo(url, platform, forceRefresh = false, signal = undefined, diagnosticId = undefined) {
-    const cached = infoCache.get(url);
-    if (!forceRefresh && cached && Date.now() - cached.time < INFO_CACHE_TTL) return cached.data;
+    // Cada petición consulta al proveedor; el navegador es el único nivel de caché.
+    void forceRefresh;
 
     const providerPolicy = getPlatformProviderPolicy(platform);
     console.info('[platform extraction policy]', JSON.stringify({
@@ -1686,7 +1676,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 providerRawMetadata: external.rawProviderMetadata || null,
                 providerName: 'gendownload'
             };
-            cacheInfoEntry(url, cacheEntry);
+            providerContextByData.set(data, cacheEntry);
             if (platform === 'youtube') {
                 setYoutubeExtractionStatus(diagnosticId, {
                     status: 'completed', winner: 'gendownload',
@@ -1778,7 +1768,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             try {
                 const imageInfo = await getXPostImageInfo(url, signal);
                 if (imageInfo) {
-                    infoCache.set(url, { time: Date.now(), data: imageInfo });
+                    providerContextByData.set(imageInfo, { providerName: 'x-image' });
                     console.info('[x image fallback success]', JSON.stringify({ diagnosticId, hasThumbnail: Boolean(imageInfo.thumbnail) }));
                     return imageInfo;
                 }
@@ -1845,14 +1835,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }))
     };
 
-    const now = Date.now();
-    for (const [key, entry] of infoCache) {
-        if (now - entry.time >= INFO_CACHE_TTL) infoCache.delete(key);
-    }
-    cacheInfoEntry(url, {
-        time: now, data, providerName: 'yt-dlp',
-        providerRawMetadata: output
-    });
+    providerContextByData.set(data, { providerName: 'yt-dlp' });
     return data;
 }
 
@@ -1954,10 +1937,10 @@ app.post('/api/info', async (req, res) => {
             }
         }
         const data = await getInfo(url, platform, false, undefined, diagnosticId);
-        const infoCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
-        if (infoCacheEntry) infoCacheEntry.diagnosticId = diagnosticId;
+        const providerContext = providerContextByData.get(data) || null;
+        if (providerContext) providerContext.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
-            ? startGenDownloadAnalysis(url, diagnosticId, infoCacheEntry)
+            ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
             : null;
 
         if (platform === 'youtube') {
@@ -1985,7 +1968,7 @@ app.post('/api/info', async (req, res) => {
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
-                formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, analysisJob?.cacheEntry)),
+                formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId)),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -2755,7 +2738,7 @@ function toPublicTranscriptionSource(sourceUrl) {
     return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCacheEntry = null) {
+function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosticId = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
     // No derivamos BPS del tamaño del archivo ni de su duración.
     const videoKbps = Number(format.videoBitrateKbps || 0);
@@ -2795,10 +2778,10 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, tokenCach
         tokenMap?.set(internalId, publicToken);
     }
     const permissionExpiresAt = publicToken
-        ? getTemporaryPermissionExpiresAt(now, tokenCacheEntry ? GENDOWNLOAD_ANALYSIS_TTL_MS : INFO_CACHE_TTL)
+        ? getTemporaryPermissionExpiresAt(now, PUBLIC_FORMAT_PERMISSION_TTL_MS)
         : null;
     if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, cacheEntry: tokenCacheEntry, expiresAt: permissionExpiresAt
+        sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt
     });
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
@@ -2877,31 +2860,25 @@ app.post('/api/formats', async (req, res) => {
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     console.info('[formats start]', JSON.stringify({ diagnosticId, platform, host }));
     try {
-        const cachedAnalysis = infoCache.get(url);
-        const reuseCachedAnalysis = cachedAnalysis?.diagnosticId === diagnosticId &&
-            Date.now() - Number(cachedAnalysis.time || 0) < INFO_CACHE_TTL;
-        if (platform === 'youtube' && !reuseCachedAnalysis) {
+        if (platform === 'youtube') {
             setYoutubeExtractionStatus(diagnosticId, { status: 'starting', providers: {}, tickAt: Date.now() });
         }
         const extractionStartedAt = Date.now();
-        const data = await getInfo(url, platform, !reuseCachedAnalysis, analysisController.signal, diagnosticId);
-        const analysisCacheEntry = infoCacheEntryByData.get(data) || (infoCache.get(url)?.data === data ? infoCache.get(url) : null);
-        if (analysisCacheEntry) analysisCacheEntry.diagnosticId = diagnosticId;
+        const data = await getInfo(url, platform, true, analysisController.signal, diagnosticId);
+        const providerContext = providerContextByData.get(data) || null;
+        if (providerContext) providerContext.diagnosticId = diagnosticId;
         const analysisJob = platform === 'youtube'
-            ? startGenDownloadAnalysis(url, diagnosticId, analysisCacheEntry)
+            ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
             : null;
         if (platform === 'youtube' && !analysisJob) {
             setYoutubeExtractionStatus(diagnosticId, {
-                status: 'completed', winner: analysisCacheEntry?.providerName || 'yt-dlp',
+                status: 'completed', winner: providerContext?.providerName || 'yt-dlp',
                 tickAt: Date.now(), elapsedMs: Date.now() - extractionStartedAt
             });
         }
 
-        const extractionCache = infoCache.get(url);
-        if (extractionCache) extractionCache.diagnosticId = diagnosticId;
-        // El token conserva el snapshot exacto durante toda su vida útil.
-        // La caché general puede vencer a los 2 min; el permiso mínimo dura 5 min.
-        const tokenCacheEntry = analysisJob?.cacheEntry || analysisCacheEntry || extractionCache;
+        // Los tokens solo autorizan una selección; nunca contienen metadatos,
+        // enlaces firmados ni referencias a resultados de extracción.
         // Solo se inspeccionan en segundo plano URLs que admiten rangos y no se consumen.
         // Los streams firmados secuenciales de GenDownload se reservan para la descarga;
         // su calidad se verifica sobre el archivo recibido antes de entregarlo.
@@ -2919,7 +2896,7 @@ app.post('/api/formats', async (req, res) => {
             // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
             // se expone como metadato para que la interfaz lo indique claramente.
             formats: data.formats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, tokenCacheEntry)),
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId)),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -3815,7 +3792,7 @@ app.post('/api/download-audio', async (req, res) => {
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
-        let info = await getInfo(url, platform, false, controller.signal);
+        let info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
         const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
         let selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
             availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
@@ -3823,8 +3800,7 @@ app.post('/api/download-audio', async (req, res) => {
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            const cached = infoCache.get(url);
-            let providerFormat = cached?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
+            let providerFormat = providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
             const downloadSelectedTrack = () => downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
                 platform, formatId: selected.formatId
@@ -3852,15 +3828,7 @@ app.post('/api/download-audio', async (req, res) => {
                         status: Number.isInteger(primaryError?.status) ? primaryError.status : null,
                         reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
                     })),
-                    onRefreshed: async (refreshedExternal, refreshedCandidate) => {
-                        const refreshedEntry = {
-                            time: Date.now(), data: refreshedExternal.data,
-                            providerFormats: refreshedExternal.providerFormats || [],
-                            providerAudioFormats: refreshedExternal.providerAudioFormats,
-                            providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
-                            providerName: 'gendownload'
-                        };
-                        cacheInfoEntry(url, refreshedEntry);
+                    onRefreshed: async (_refreshedExternal, refreshedCandidate) => {
                         providerFormat = refreshedCandidate;
                         await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
                     }
@@ -3992,7 +3960,6 @@ app.post('/api/download-best', async (req, res) => {
     const height = Number(req.body?.height);
     const requestedPublicFormatId = String(req.body?.formatId || '');
     let requestedFormatId = '';
-    let requestedCacheEntry = null;
     let requestedTokenEntry = null;
     if (requestedPublicFormatId) {
         const tokenEntry = publicFormatTokens.get(requestedPublicFormatId);
@@ -4000,7 +3967,6 @@ app.post('/api/download-best', async (req, res) => {
             return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
         }
         requestedFormatId = tokenEntry.formatId;
-        requestedCacheEntry = tokenEntry.cacheEntry || null;
         requestedTokenEntry = tokenEntry;
     }
 
@@ -4057,7 +4023,7 @@ app.post('/api/download-best', async (req, res) => {
         // No devolvemos datos privados del extractor al cliente.
         // Solo usamos la información pública ya filtrada para obtener título.
         // Volver a consultar los formatos para no descargar con un formatId obsoleto.
-        const info = requestedCacheEntry?.data || await getInfo(url, platform, false, downloadAbortController.signal);
+        const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId);
         // La calidad elegida es una identidad de formato, no solo una etiqueta
         // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
@@ -4096,8 +4062,8 @@ app.post('/api/download-best', async (req, res) => {
         }
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
-            const cachedExtraction = requestedCacheEntry || infoCacheEntryByData.get(info) || infoCache.get(url);
-            let providerFormat = cachedExtraction?.providerFormats?.find(item =>
+            const providerContext = providerContextByData.get(info);
+            let providerFormat = providerContext?.providerFormats?.find(item =>
                 item.formatId === selected.formatId && Number(item.height) === selectedHeight
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
@@ -4151,15 +4117,8 @@ app.post('/api/download-best', async (req, res) => {
                     if (!refreshedData || !Array.isArray(refreshedExternal?.providerFormats)) {
                         throw new Error('GenDownload no devolvió formatos válidos al renovar el enlace firmado.');
                     }
-                    const refreshedEntry = {
-                        time: Date.now(),
-                        data: refreshedData,
-                        providerFormats: refreshedExternal.providerFormats,
-                        providerAudioFormats: refreshedExternal.providerAudioFormats || [],
-                        providerRawMetadata: refreshedExternal.rawProviderMetadata || null,
-                        providerName: 'gendownload'
-                    };
-                    const refreshedCandidate = refreshedEntry?.providerFormats?.find(item =>
+                    const refreshedProviderFormats = refreshedExternal.providerFormats;
+                    const refreshedCandidate = refreshedProviderFormats.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
                     const refreshedFormat = refreshedCandidate &&
@@ -4168,8 +4127,8 @@ app.post('/api/download-best', async (req, res) => {
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
                     console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
-                        cacheEntryAvailable: Boolean(refreshedEntry),
-                        providerFormatCount: refreshedEntry?.providerFormats?.length || 0,
+                        freshProviderResponseAvailable: Boolean(refreshedExternal),
+                        providerFormatCount: refreshedProviderFormats.length,
                         selectedFormatId: selected.formatId,
                         candidateFound: Boolean(refreshedCandidate),
                         expectedLabel: String(providerFormat.label || '').slice(0, 40),
@@ -4180,8 +4139,6 @@ app.post('/api/download-best', async (req, res) => {
                     }));
                     if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
                     providerFormat = refreshedFormat;
-                    cacheInfoEntry(url, refreshedEntry);
-                    if (requestedTokenEntry && typeof requestedTokenEntry === 'object') requestedTokenEntry.cacheEntry = refreshedEntry;
                     received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
                         { platform, formatId: selected.formatId, firstByteTimeoutMs: 60000 });
                     const refreshedStat = await fs.promises.lstat(providerPath);
