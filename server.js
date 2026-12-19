@@ -195,7 +195,6 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         })),
         providerAudioFormats: (cacheEntry.providerAudioFormats || []).map(format => ({ ...format }))
     };
-    providerContextByData.set(analysisCacheEntry.data, analysisCacheEntry);
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
         createdAt: now, updatedAt: now, completed: 0, revision: 0,
@@ -268,6 +267,7 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             failed: probed.filter(format => !format.metadataVerified).length,
             elapsedMs: job.updatedAt - job.createdAt, formats: probed.length
         }));
+        releaseGenDownloadAnalysisProviderUrls(job);
     }).catch(error => {
         if (genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         job.status = controller.signal.aborted ? 'cancelled' : 'failed';
@@ -277,8 +277,20 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             diagnosticId, platform: 'youtube', status: job.status, errorCode: job.errorCode,
             elapsedMs: job.updatedAt - job.createdAt
         }));
+        releaseGenDownloadAnalysisProviderUrls(job);
     }).finally(() => clearTimeout(job.timer));
     return job;
+}
+
+function releaseGenDownloadAnalysisProviderUrls(job) {
+    const entry = job?.cacheEntry;
+    if (!entry) return;
+    // El estado del análisis conserva solo metadatos para la interfaz.
+    // Los enlaces firmados y metadatos crudos dejan de existir al terminar
+    // o cancelar FFprobe; cada descarga obtiene una respuesta nueva.
+    entry.providerFormats = [];
+    entry.providerAudioFormats = [];
+    entry.providerRawMetadata = null;
 }
 
 function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
@@ -295,6 +307,7 @@ function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
             : (reason === 'superseded' ? 'El análisis fue sustituido por una nueva solicitud.'
                 : 'El análisis remoto se canceló porque comenzó la descarga.'));
     job.controller.abort(new Error(abortMessage));
+    releaseGenDownloadAnalysisProviderUrls(job);
     console.info('[gendownload background analysis cancelled]', JSON.stringify({
         diagnosticId: job.diagnosticId, platform: 'youtube', reason, completed: job.completed, total: job.total,
         elapsedMs: job.updatedAt - job.createdAt
