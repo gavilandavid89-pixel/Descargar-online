@@ -36,4 +36,5 @@ test('server uses explicit Tube8 detection and executes only configured fallback
     assert.ok(server.includes("return ['xhamster', 'pornhub', 'xvideos', 'tube8', 'adult_extra', 'redgifs'].includes"));
     assert.ok(server.includes("if (!canUseFallback(platform, 'gendownload'))"));
     assert.ok(server.includes("tryConfiguredGenDownloadFallback"));
+    assert.ok(server.includes("getPlatformProviderPolicy(platform).primary === 'gendownload'"));
 });
