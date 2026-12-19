@@ -20,7 +20,7 @@ const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('./extraction-errors');
-const { readProviderErrorSummary } = require('./gendownload-error-response');
+const { readProviderErrorSummary, sanitizeProviderError } = require('./gendownload-error-response');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
@@ -1763,8 +1763,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const detail = [primaryError?.message, primaryError?.stderr].filter(Boolean).map(value => String(value)).join('\n');
         console.warn('[extractor failed]', JSON.stringify({
             diagnosticId, platform, name: primaryError?.name, code: primaryError?.code,
-            message: String(primaryError?.message || primaryError).slice(0, 500),
-            detail: detail.slice(0, 1200)
+            message: sanitizeProviderError(String(primaryError?.message || primaryError)),
+            detail: sanitizeProviderError(detail)
         }));
 
         const classifiedPrimaryFailure = classifyExtractionFailure(platform, detail);
