@@ -37,6 +37,8 @@ test('server uses explicit Tube8 detection and executes only configured fallback
     assert.ok(server.includes("if (!canUseFallback(platform, 'gendownload'))"));
     assert.match(server, /extractor: 'yt-dlp', timeoutMs: 120000/);
     assert.match(server, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
+    assert.match(server, /Number\.isFinite\(configuredProviderTimeout\)/);
+    assert.match(server, /timeoutMs: 120000,\s*diagnosticId/);
     assert.match(server, /: 120000;/);
     assert.ok(server.includes("tryConfiguredGenDownloadFallback"));
     assert.ok(server.includes("getPlatformProviderPolicy(platform).primary === 'gendownload'"));
