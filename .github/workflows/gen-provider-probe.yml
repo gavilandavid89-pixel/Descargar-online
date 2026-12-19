@@ -1,0 +1,49 @@
+name: GenDownload API diagnostics across runner environments
+
+on:
+  pull_request:
+    branches:
+      - audit/remaining-platforms-null-metadata
+    paths:
+      - 'test/platform-download-audit.js'
+      - 'test/gendownload-connectivity-probe.js'
+      - '.github/workflows/gen-provider-probe.yml'
+
+concurrency:
+  group: gendownload-api-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gen-api-diagnostics:
+    name: GenDownload API diagnostics — ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate diagnostic
+        run: node --check test/gendownload-connectivity-probe.js
+      - name: Probe API health and extraction endpoints
+        env:
+          GENDOWNLOAD_PROBE_OUT: ${{ runner.temp }}/gendownload-connectivity-probe-${{ runner.os }}.json
+        run: node test/gendownload-connectivity-probe.js
+      - name: Upload sanitized diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gendownload-api-connectivity-${{ runner.os }}
+          path: ${{ runner.temp }}/gendownload-connectivity-probe-${{ runner.os }}.json
+          if-no-files-found: warn
+          retention-days: 30

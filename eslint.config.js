@@ -15,7 +15,7 @@ const browserGlobals = {
 const nodeGlobals = {
     require: 'readonly', module: 'readonly', exports: 'readonly',
     __dirname: 'readonly', __filename: 'readonly', process: 'readonly',
-    Buffer: 'readonly', console: 'readonly', fetch: 'readonly', URL: 'readonly', URLSearchParams: 'readonly',
+    Buffer: 'readonly', console: 'readonly', fetch: 'readonly', Response: 'readonly', URL: 'readonly', URLSearchParams: 'readonly',
     AbortController: 'readonly', AbortSignal: 'readonly',
     setTimeout: 'readonly', clearTimeout: 'readonly', setInterval: 'readonly', clearInterval: 'readonly',
     TextEncoder: 'readonly', TextDecoder: 'readonly', ReadableStream: 'readonly',
@@ -25,7 +25,7 @@ const nodeGlobals = {
 
 module.exports = [
     {
-        files: ['server.js', 'platform-provider-policy.js', 'test/**/*.js'],
+        files: ['server.js', 'platform-provider-policy.js', 'extraction-errors.js', 'gendownload-error-response.js', 'diagnostic-sanitizer.js', 'bounded-response.js', 'test/**/*.js'],
         languageOptions: {
             ecmaVersion: 'latest',
             sourceType: 'commonjs',

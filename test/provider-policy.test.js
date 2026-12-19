@@ -151,10 +151,11 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
     assert.doesNotMatch(source, /raceProviders\s*\(/);
     const getInfoStart = source.indexOf('async function getInfo(');
-    const youtubeStart = source.indexOf("if (platform === 'youtube') {", getInfoStart);
-    const youtubeEnd = source.indexOf("\n    const extractArgs", youtubeStart);
+    const youtubeStart = source.indexOf("if (getPlatformProviderPolicy(platform).primary === 'gendownload')", getInfoStart);
+    const youtubeEnd = source.indexOf("const extractArgs", youtubeStart);
     const youtubeBlock = source.slice(youtubeStart, youtubeEnd);
-    assert.match(youtubeBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
+    assert.ok(youtubeStart > getInfoStart, 'la política GenDownload debe evaluarse dentro de getInfo');
+    assert.match(youtubeBlock, /tryGenDownloadProvider\(/);
     assert.match(youtubeBlock, /if \(result\) return result/);
     assert.match(youtubeBlock, /throw error/);
     assert.doesNotMatch(youtubeBlock, /runYtDlp\(/);
@@ -326,7 +327,7 @@ test('el indicador de sin audio se aplica de forma común a todas las plataforma
     const youtubeInfoStart = serverSource.indexOf('async function getInfo(');
     const youtubeInfoEnd = serverSource.indexOf("app.get('/api/download-status", youtubeInfoStart);
     const youtubeInfo = serverSource.slice(youtubeInfoStart, youtubeInfoEnd);
-    assert.match(youtubeInfo, /GenDownload es el proveedor exclusivo de YouTube/);
+    assert.match(youtubeInfo, /getPlatformProviderPolicy\(platform\)\.primary === 'gendownload'/);
     assert.doesNotMatch(youtubeInfo, /youtube:player_client=ios,web_safari|YouTube bloqueó yt-dlp/);
 });
 
@@ -501,8 +502,13 @@ test('la interfaz oculta solo variantes técnicas duplicadas y conserva las dife
 
 test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 1, 'el timeout real debe usar 120 segundos');
-    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
+    assert.match(source, /GENDOWNLOAD_ANALYSIS_TIMEOUT_MS \|\| '120000'/);
+    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredProviderTimeout\)\)/);
+    const infoStart = source.indexOf('async function getInfo(');
+    const providerAttempt = source.indexOf('const tryGenDownloadProvider = async', infoStart);
+    const ytDlpAttempt = source.indexOf('const result = await runYtDlp(extractArgs', infoStart);
+    assert.match(source.slice(providerAttempt, ytDlpAttempt), /timeoutMs: 120000/);
+    assert.match(source.slice(ytDlpAttempt - 700, ytDlpAttempt + 200), /timeoutMs: 120000/);
 });
 
 test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {
@@ -707,13 +713,13 @@ test('YouTube uses GenDownload exclusively without a yt-dlp fallback', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const policy = getPlatformProviderPolicy('youtube');
     const youtubeStart = server.indexOf('async function getInfo(');
-    const genDownloadPrimary = server.indexOf("const result = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube')", youtubeStart);
+    const genDownloadPrimary = server.indexOf("if (getPlatformProviderPolicy(platform).primary === 'gendownload')", youtubeStart);
     const firstYtDlpCall = server.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
     assert.equal(policy.primary, 'gendownload');
     assert.deepEqual(policy.fallbacks, []);
     assert.ok(youtubeStart >= 0 && genDownloadPrimary > youtubeStart);
     assert.ok(firstYtDlpCall > genDownloadPrimary, 'el bloque de yt-dlp está después del retorno/throw exclusivo');
-    const youtubeBlockEnd = server.indexOf('\n    try {', genDownloadPrimary);
+    const youtubeBlockEnd = server.indexOf('const extractArgs', genDownloadPrimary);
     assert.match(server.slice(genDownloadPrimary, youtubeBlockEnd), /throw error/);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);

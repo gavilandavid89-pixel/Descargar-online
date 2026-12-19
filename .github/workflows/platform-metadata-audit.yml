@@ -8,6 +8,7 @@ on:
   pull_request:
     branches:
       - main
+      - audit/remaining-platforms-null-metadata
   workflow_dispatch:
 
 permissions:
@@ -26,14 +27,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
       - name: Install yt-dlp
         run: python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
       - name: Verify test harness syntax
         run: node --check test/platform-metadata-audit.js
       - name: Run metadata-only audit
         env:
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
-          YTDLP_METADATA_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 120000
+          YTDLP_METADATA_TIMEOUT_MS: 120000
         run: node test/platform-metadata-audit.js
       - name: Upload redacted metadata report
         if: always()

@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - audit/remaining-platforms-null-metadata
     paths:
       - 'test/platform-download-audit.js'
       - '.github/workflows/platform-download-audit.yml'
@@ -16,7 +17,7 @@ jobs:
   platform-e2e:
     concurrency:
       group: isolated-platform-audit-${{ github.event.pull_request.number || github.ref }}-${{ matrix.platform }}
-      cancel-in-progress: false
+      cancel-in-progress: true
     name: E2E — ${{ matrix.platform }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -25,12 +26,19 @@ jobs:
       max-parallel: 1
       matrix:
         platform:
+          - x
+          - douyin
+          - reddit
           - xhamster
+          - pornhub
           - xvideos
+          - redgifs
           - redtube
           - youporn
           - tube8
           - spankbang
+          - eporner
+          - tnaflix
           - xnxx
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +48,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
       - name: Install media tools
         run: |
           sudo apt-get update
@@ -65,9 +76,9 @@ jobs:
         env:
           PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
           PLATFORM_DOWNLOAD_AUDIT_OUT: /tmp/platform-download-audit-${{ matrix.platform }}.json
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
-          YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
-          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 120000
+          YTDLP_DOWNLOAD_TIMEOUT_MS: 120000
+          GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 120000
           PLATFORM_TEST_CLIP_SECONDS: 5
         run: node test/platform-download-audit.js
       - name: Preserve complete redacted platform record

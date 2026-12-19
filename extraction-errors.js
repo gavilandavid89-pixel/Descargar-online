@@ -34,8 +34,18 @@ function classifyExtractionFailure(platform, detail) {
     if (/too many requests|rate.?limit|http error 429|status code 429|server returned 429|temporarily rate limited/.test(text)) {
         return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
-    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
+    // yt-dlp usa este mensaje también cuando falta una firma/desafío del extractor;
+    // explícitamente aclara que no necesariamente hace falta una sesión autenticada.
+    if (/fresh cookies \(not necessarily logged in\) are needed|fresh cookies are needed/.test(text)) {
+        return result('EXTRACTOR_CHALLENGE', 'unknown', 'La plataforma no completó su validación actual. Esto no confirma que el vídeo sea privado ni que requiera iniciar sesión.');
+    }
+
+    if (/login required|sign in to confirm|please log in|must be logged in|account authentication (?:is )?required|authentication (?:is )?required|http error 401|status code 401|401 unauthorized|requires? (?:you to )?log ?in|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
+        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión o una sesión autorizada.');
+    }
+
+    if (/content is not public|not public content|availability.*(?:private|restricted|login|required|subscriber|premium)|contenido no es p[uú]blico|no p[uú]blico o requiere acceso/.test(text)) {
+        return result('NON_PUBLIC_CONTENT', 'restricted', 'La plataforma indica que este contenido no es público o requiere acceso.');
     }
 
     // Restricciones de disponibilidad confirmadas por la propia plataforma.
@@ -77,7 +87,7 @@ function classifyExtractionFailure(platform, detail) {
     if (/geo.?restricted|unavailable in your country|blocked in your country|region.?restricted|not available in your region/.test(text)) {
         return result('REGION_RESTRICTED', 'restricted', 'Este contenido está restringido por región o país.');
     }
-    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|forbidden|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|requires? authentication/.test(text)) {
+    if (/sensitive content|content warning|members.?only|join this channel|http error 403|status code 403|403 forbidden|http error 451|status code 451|451 unavailable for legal reasons|forbidden|access denied|restricted|restringid|restricci[oó]n|protegido|protected|not a bot|confirm you.?re not a bot|verify (?:that )?you are human|captcha|anti.?bot|automated (?:download|access|request).*(?:block|denied|restrict)|blocking automated downloads|requires? authentication/.test(text)) {
         return result('ACCESS_RESTRICTED', 'restricted', platform === 'youtube'
             ? 'YouTube exige completar una verificación o restringe el acceso. Esto no demuestra que el vídeo sea privado.'
             : 'La plataforma restringe el acceso desde este servidor. No se puede confirmar que el contenido sea privado.');
@@ -130,6 +140,18 @@ function classifyExtractionFailure(platform, detail) {
     return null;
 }
 
+function isExplicitlyRestrictedAvailability(value) {
+    const availability = String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+    return /^(?:private|restricted|login|login_required|needs_auth|needs_authentication|requires_auth|requires_authentication|authentication_required|age_restricted|region_restricted|subscriber_only|members_only|premium_only|paid_only)$/.test(availability);
+}
+
+function shouldSkipProviderFallback(classified) {
+    if (!classified) return false;
+    if (classified.availability === 'restricted' || classified.availability === 'private') return true;
+    return ['RATE_LIMITED', 'ACCOUNT_SUSPENDED', 'ACCOUNT_DELETED', 'CONTENT_DELETED', 'MEDIA_PROTECTED']
+        .includes(String(classified.code || ''));
+}
+
 function diagnosticCode(classified) {
     return classified?.code || UNKNOWN_DIAGNOSTIC_CODE;
 }
@@ -144,4 +166,4 @@ function buildPublicError(platform, detail) {
     };
 }
 
-module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, diagnosticCode, buildPublicError };
+module.exports = { UNKNOWN_DIAGNOSTIC_CODE, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback, diagnosticCode, buildPublicError };

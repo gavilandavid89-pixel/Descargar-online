@@ -19,7 +19,8 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
-const { buildPublicError } = require('./extraction-errors');
+const { buildPublicError, classifyExtractionFailure, isExplicitlyRestrictedAvailability, shouldSkipProviderFallback } = require('./extraction-errors');
+const { readProviderErrorSummary, sanitizeProviderError } = require('./gendownload-error-response');
 const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
@@ -552,7 +553,8 @@ function detectPlatform(url) {
         if (host === 'xvideos.com' || host.endsWith('.xvideos.com')) return 'xvideos';
         if (host === 'redgifs.com' || host.endsWith('.redgifs.com')) return 'redgifs';
         if (host === 'reddit.com' || host.endsWith('.reddit.com') || host === 'redd.it' || host.endsWith('.redd.it')) return 'reddit';
-        if (['redtube.com', 'youporn.com', 'tube8.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'xnxx.com'].some(domain => host === domain || host.endsWith('.' + domain))) return 'adult_extra';
+        if (host === 'tube8.com' || host.endsWith('.tube8.com') || host === 'tube8.fr' || host.endsWith('.tube8.fr')) return 'tube8';
+        if (['redtube.com', 'youporn.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'xnxx.com'].some(domain => host === domain || host.endsWith('.' + domain))) return 'adult_extra';
         return 'generic';
     } catch {
         return 'unknown';
@@ -560,7 +562,7 @@ function detectPlatform(url) {
 }
 
 function isAdultVideoPlatform(platform) {
-    return ['xhamster', 'pornhub', 'xvideos', 'adult_extra', 'redgifs'].includes(String(platform || '').toLowerCase());
+    return ['xhamster', 'pornhub', 'xvideos', 'tube8', 'adult_extra', 'redgifs'].includes(String(platform || '').toLowerCase());
 }
 
 function cookieFileArgs(platform) {
@@ -1220,14 +1222,14 @@ async function readJsonResponseLimited(response, maxBytes) {
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
-    const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
-        : 8000;
+    const configuredProviderTimeout = Number.parseInt(process.env.GENDOWNLOAD_ANALYSIS_TIMEOUT_MS || '120000', 10);
+    const providerTimeoutMs = Number.isFinite(configuredProviderTimeout)
+        ? Math.max(4000, Math.min(120000, configuredProviderTimeout))
+        : 120000;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
-        : (platform === 'youtube' ? youtubeTimeoutMs : 20000);
+        : providerTimeoutMs;
     const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
@@ -1679,7 +1681,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const startedAt = Date.now();
         try {
             const external = await getGenDownloadInfo(url, platform, providerSignal, {
-                timeoutMs: platform === 'youtube' ? 120000 : undefined,
+                timeoutMs: 120000,
                 diagnosticId
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
@@ -1722,15 +1724,27 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
     };
 
+    const tryConfiguredGenDownloadFallback = async reason => {
+        const policy = getPlatformProviderPolicy(platform);
+        if (!canUseFallback(platform, 'gendownload')) {
+            console.info('[provider fallback skipped by policy]', JSON.stringify({
+                diagnosticId, platform, provider: 'gendownload',
+                primary: policy.primary, reason: 'fallback_not_configured'
+            }));
+            return null;
+        }
+        return tryGenDownloadProvider(reason);
+    };
+
     // YouTube tiene un único proveedor de extracción. No se consulta yt-dlp,
     // ni se intenta otro proveedor si GenDownload no puede resolver el enlace.
-    if (platform === 'youtube') {
-        const result = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube');
+    if (getPlatformProviderPolicy(platform).primary === 'gendownload') {
+        const result = await tryGenDownloadProvider('Proveedor principal según la política de plataforma');
         if (result) return result;
         setYoutubeExtractionStatus(diagnosticId, {
             status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: null
         });
-        const error = new Error('GenDownload no pudo extraer formatos de YouTube. No hay otro proveedor habilitado para esta plataforma.');
+        const error = new Error('El proveedor principal no pudo extraer formatos y la política no habilita otro proveedor para esta plataforma.');
         error.code = 'PRIMARY_PROVIDER_FAILED';
         throw error;
     }
@@ -1748,9 +1762,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     try {
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         console.info('[extractor attempt]', JSON.stringify({
-            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 45000
+            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 120000
         }));
-        const result = await runYtDlp(extractArgs, { timeoutMs: 45000, signal });
+        const result = await runYtDlp(extractArgs, { timeoutMs: 120000, signal });
         output = JSON.parse(result.stdout);
         console.info('[provider response]', JSON.stringify({
             diagnosticId, provider: 'yt-dlp', platform,
@@ -1759,20 +1773,19 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }));
     } catch (primaryError) {
         if (signal?.aborted) throw primaryError;
-        const detail = String(primaryError?.stderr || primaryError?.message || '');
+        const detail = [primaryError?.message, primaryError?.stderr].filter(Boolean).map(value => String(value)).join('\n');
         console.warn('[extractor failed]', JSON.stringify({
             diagnosticId, platform, name: primaryError?.name, code: primaryError?.code,
-            message: String(primaryError?.message || primaryError).slice(0, 500),
-            detail: detail.slice(0, 1200)
+            message: sanitizeProviderError(String(primaryError?.message || primaryError)),
+            detail: sanitizeProviderError(detail)
         }));
 
-        const audienceRestricted =
-            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(detail)) ||
-            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(detail));
-        if (audienceRestricted) {
-            primaryError.code = 'AUDIENCE_RESTRICTED';
+        const classifiedPrimaryFailure = classifyExtractionFailure(platform, detail);
+        if (shouldSkipProviderFallback(classifiedPrimaryFailure)) {
+            primaryError.code = classifiedPrimaryFailure.code;
             console.warn('[provider fallback skipped]', JSON.stringify({
-                diagnosticId, platform, reason: 'audience_restriction'
+                diagnosticId, platform, reason: classifiedPrimaryFailure.code,
+                availability: classifiedPrimaryFailure.availability
             }));
             throw primaryError;
         }
@@ -1795,9 +1808,16 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }
 
         // Fallback directo: GenDownload se ejecuta solo después del fallo de yt-dlp.
-        const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
+        const fallback = await tryConfiguredGenDownloadFallback(primaryError?.message || 'yt-dlp failed');
         if (fallback) return fallback;
         throw primaryError;
+    }
+
+    const providerAvailability = String(output?.availability || '').trim().toLowerCase();
+    if (isExplicitlyRestrictedAvailability(providerAvailability)) {
+        const error = new Error('La plataforma indica que este contenido no es público o requiere acceso.');
+        error.code = 'NON_PUBLIC_CONTENT';
+        throw error;
     }
 
     if (isAdultVideoPlatform(platform)) {
@@ -1820,7 +1840,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if (!formats.length && !audioFormats.length) {
-        const fallback = await tryGenDownloadProvider('yt-dlp returned no usable formats');
+        const fallback = await tryConfiguredGenDownloadFallback('yt-dlp returned no usable formats');
         if (fallback) return fallback;
         throw new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.');
     }

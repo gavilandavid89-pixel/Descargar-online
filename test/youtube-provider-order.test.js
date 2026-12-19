@@ -10,8 +10,8 @@ test('YouTube usa exclusivamente GenDownload para extraer formatos y descargar',
   const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
   const policy = getPlatformProviderPolicy('youtube');
   const youtubeStart = server.indexOf('async function getInfo(');
-  const primaryStart = server.indexOf("if (platform === 'youtube') {", youtubeStart);
-  const primaryEnd = server.indexOf('\n    try {', primaryStart);
+  const primaryStart = server.indexOf("if (getPlatformProviderPolicy(platform).primary === 'gendownload')", youtubeStart);
+  const primaryEnd = server.indexOf('const extractArgs', primaryStart);
   const primaryBlock = server.slice(primaryStart, primaryEnd);
   const downloadStart = server.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))");
   const downloadEnd = server.indexOf('const browserDirectUrl', downloadStart);
@@ -21,7 +21,8 @@ test('YouTube usa exclusivamente GenDownload para extraer formatos y descargar',
   assert.deepEqual(policy.fallbacks, []);
   assert.equal(canUseFallback('youtube', 'yt-dlp'), false);
   assert.ok(primaryStart > youtubeStart);
-  assert.match(primaryBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
+  assert.ok(primaryEnd > primaryStart);
+  assert.match(primaryBlock, /tryGenDownloadProvider\(/);
   assert.match(primaryBlock, /if \(result\) return result/);
   assert.match(primaryBlock, /throw error/);
   assert.doesNotMatch(primaryBlock, /runYtDlp\(/);
