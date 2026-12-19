@@ -90,3 +90,10 @@ test('Tube8 audit does not waste a GenDownload fallback while the provider marks
     assert.ok(metadataAudit.includes("const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8'])"));
     assert.ok(metadataAudit.includes("'PROVIDER_MARKED_CURRENTLY_BROKEN'"));
 });
+
+test('a GenDownload stream failure after successful extraction is not hidden by a yt-dlp timeout', () => {
+    const genStreamFailure = audit.indexOf("if (genDownload?.downloadStatus === 'failed' && genDownload?.extractionStatus === 'ok')");
+    const ytDlpTimeout = audit.indexOf("if (ytTimedOut) return 'transient_ytdlp_timeout_or_network'");
+    assert.ok(genStreamFailure >= 0 && ytDlpTimeout > genStreamFailure);
+    assert.ok(audit.includes("provider_content_not_found_single_sample"));
+});
