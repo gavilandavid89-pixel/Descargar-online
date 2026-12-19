@@ -734,16 +734,12 @@ test('la prueba E2E registra el proveedor de cada formato', () => {
     assert.match(e2e, /Proveedor \(si verificable\)/);
 });
 
-test('el runtime de yt-dlp conserva impersonación curl_cffi en Docker y en actualizaciones', () => {
+test('el runtime de yt-dlp instala una sola copia Python con impersonación curl_cffi', () => {
     const dockerfile = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
-    const updater = fs.readFileSync(path.join(__dirname, '..', 'update-ytdlp.sh'), 'utf8');
-    assert.match(dockerfile, /yt-dlp_linux(?:_aarch64)?/);
     assert.match(dockerfile, /yt-dlp\[default,curl-cffi\]/);
-    assert.match(dockerfile, /--list-impersonate-targets/);
-    assert.match(updater, /yt-dlp_linux(?:_aarch64)?/);
-    assert.match(updater, /yt-dlp\[default,curl-cffi\]/);
-    assert.match(updater, /--list-impersonate-targets/);
-    assert.match(updater, /import yt_dlp, curl_cffi/);
+    assert.match(dockerfile, /python -m yt_dlp --list-impersonate-targets/);
+    assert.match(dockerfile, /YTDLP_BINARY=\/app\/yt_dlp_instrumented\.py/);
+    assert.doesNotMatch(dockerfile, /yt-dlp_linux|\/usr\/local\/bin\/yt-dlp|update-ytdlp\.sh/);
 });
 
 test('GenDownload usa FFprobe remoto para publicar dimensiones reales y conserva la caché', () => {
@@ -837,7 +833,7 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
 });
 
 
-test('YouTube usa PO Tokens BgUtils sin cookies de cuenta y sin alterar otras plataformas', () => {
+test('YouTube no instala PO Tokens obsoletos y mantiene separada la política de cookies', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const docker = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
     const entrypoint = fs.readFileSync(path.join(__dirname, '..', 'entrypoint.sh'), 'utf8');
@@ -849,11 +845,6 @@ test('YouTube usa PO Tokens BgUtils sin cookies de cuenta y sin alterar otras pl
     assert.ok(cookiePolicy.includes("return [];"));
     assert.ok(cookiePolicy.includes('const cookieFile = process.env.YTDLP_COOKIES_FILE'));
     assert.ok(!cookiePolicy.includes('YOUTUBE_COOKIES_FILE'));
-    assert.ok(docker.includes('bgutil-ytdlp-pot-provider==2.0.0'));
-    assert.ok(docker.includes('youtube:player_client=mweb'));
-    assert.ok(docker.includes('/usr/local/bin/yt-dlp-plugins/bgutil/'));
-    assert.ok(entrypoint.includes('--host 127.0.0.1'));
-    assert.ok(entrypoint.includes('http://127.0.0.1:4416/ping'));
-    assert.ok(server.includes('[youtube po token diagnostics]'));
-    assert.ok(server.includes('tokenGenerated:'));
+    assert.doesNotMatch(docker + entrypoint + server, /bgutil|PO Token|player_client=mweb|4416|logYoutubePoTokenDiagnostics/i);
+    assert.ok(server.includes("jsRuntimes: 'deno'"));
 });
