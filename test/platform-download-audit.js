@@ -34,7 +34,6 @@ const CASES = [
 ];
 
 const INDEPENDENT_GEN_PROBE_PLATFORMS = new Set(['douyin', 'spankbang']);
-const GEN_DOWNLOAD_DISABLED_PLATFORMS = new Set(['tube8']);
 
 const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
   ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
@@ -264,8 +263,6 @@ async function tryGenDownload(url, dir) {
       item.primaryFailureCode = primaryFailure?.code || null;
       if (ytDlp.status === 'downloaded') {
         item.result = 'downloaded_by_ytdlp';
-      } else if (GEN_DOWNLOAD_DISABLED_PLATFORMS.has(platform)) {
-        item.genDownload = { notAttempted: true, reason: 'provider_marked_currently_broken' };
         item.result = 'primary_failed_gen_provider_marked_broken';
       } else if (ytDlp.status === 'blocked' || shouldSkipProviderFallback(primaryFailure)) {
         if (INDEPENDENT_GEN_PROBE_PLATFORMS.has(platform)) {
