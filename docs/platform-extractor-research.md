@@ -6,7 +6,7 @@ Este documento separa antecedentes externos reproducibles de las observaciones p
 
 ## Douyin
 
-**Antecedente:** yt-dlp issue [#9667](https://github.com/yt-dlp/yt-dlp/issues/9667). En octubre de 2026, usuarios documentaron que el error "Fresh cookies" puede ser engañoso: el endpoint web de detalle exige parámetros de firma como `uifid` y `x-secsdk-web-signature`; una petición incompleta puede ser rechazada antes de validar cookies. El hilo enlaza el trabajo de corrección [PR #17826](https://github.com/yt-dlp/yt-dlp/pull/17826), todavía separado de la versión instalada hasta comprobar su estado de integración.
+**Antecedente:** yt-dlp issue [#9667](https://github.com/yt-dlp/yt-dlp/issues/9667). En octubre de 2026, usuarios documentaron que el error "Fresh cookies" puede ser engañoso: el endpoint web de detalle exige parámetros de firma como `uifid` y `x-secsdk-web-signature`; una petición incompleta puede ser rechazada antes de validar cookies. El hilo enlaza el trabajo de corrección [PR #17826](https://github.com/yt-dlp/yt-dlp/pull/17826), abierto y sin merge en la revisión del 19-12-2026; por eso no forma parte de la release estable usada en nuestra prueba.
 
 **Relación con nuestra evidencia:** nuestra ejecución recibió `Fresh cookies (not necessarily logged in) are needed`; el sondeo independiente de GenDownload agotó 60 s sin cabeceras HTTP. Eso no prueba incompatibilidad de ninguno de los dos.
 
@@ -77,3 +77,62 @@ No se retira una plataforma por una sola muestra, 403 aislado, 422, timeout, err
 - Tube8: https://github.com/yt-dlp/yt-dlp/issues/17291
 - Eporner: https://github.com/yt-dlp/yt-dlp/issues/16277
 - GenDownload: https://gendownload.com/api-docs
+
+
+## Apéndice de revisión profunda (19-12-2026)
+
+### Douyin: el mensaje de cookies no significa necesariamente login
+
+La revisión de todo el PR #17826 confirma que la discusión técnica no se reduce a “poner cookies”. El autor describe una firma nueva del endpoint de detalle, llamada x-secsdk-web-signature, y su dependencia de uifid. Los comentarios añaden que aid es necesario para que el endpoint devuelva todos los tiers hasta 1080p y que algunas URLs de CDN douyinvod.com requieren un Referer de Douyin para que la descarga funcione. El PR sigue abierto y tiene commits de seguimiento; no debe describirse como una solución oficial integrada.
+
+La versión de nuestro arnés reportó literalmente “Fresh cookies (not necessarily logged in) are needed”. Esa frase puede ser la forma genérica en que el extractor reporta una validación incompleta. Se corrigió el clasificador para no etiquetarla como LOGIN_REQUIRED. En el flujo normal, un desafío del extractor puede usar el fallback configurado; una autenticación explícita o una restricción de acceso no.
+
+Como evidencia externa adicional, el changelog de PasteDownload informa una corrección de Douyin el 18-09-2026: sus enlaces habían estado devolviendo archivos muertos y luego volvieron a listar resoluciones hasta 1080p. Es un antecedente de volatilidad del sitio, no una prueba sobre GenDownload.
+
+### SpankBang: el workaround fijado no es una garantía
+
+La lectura completa del issue #17354 muestra un 403 en varias URLs y que el reporte ya tenía curl_cffi/impersonation activado. El comentario fijado recomienda --impersonate chrome, pero el cuerpo y el log del issue no prueban que ese parámetro solucione todos los casos. Otro comentario propone cookies anónimas y proxy; no se adopta esa vía porque sería intentar superar una restricción de acceso.
+
+El changelog independiente de PasteDownload registró dos correcciones de SpankBang en octubre de 2026: primero fallos frecuentes y luego videos que expiraban en timeout antes de empezar. Esto demuestra que otro proveedor tuvo fallos específicos y los corrigió, pero no identifica la causa de nuestro 403 ni el timeout de GenDownload.
+
+### Reddit: no es correcto resumir todo como “IP bloqueada”
+
+El issue #15520 está etiquetado cant-reproduce. Su cuerpo menciona errores desde dos IPs y varias cuentas; los comentarios describen también diferencias entre navegadores y fingerprinting de cabeceras. Un usuario consiguió completar una descarga al hacer coincidir sec-ch-ua con Chrome. Esos comentarios no autorizan a alterar fingerprints para superar un bloqueo; sí demuestran que no hay una causa universal única.
+
+En nuestra ejecución el error fue “Account authentication is required”. El clasificador no detectaba esa frase porque buscaba “authentication required” sin el “is”. El fallback a GenDownload se ejecutó indebidamente y esperó 60 segundos. Se corrigió la expresión y se añadió un test exacto para impedir que vuelva a ocurrir. Ahora se clasifica como LOGIN_REQUIRED y no se llama al segundo proveedor.
+
+### XHamster: KeyError videoModel puede ser intermitente
+
+El issue #8369 registra el KeyError videoModel desde 2023. En un comentario del 12-10-2026 un colaborador dice que el enlace original descarga con yt-dlp 2026.8.19. En cambio, el issue #13801 documenta que el mismo error puede reaparecer en ciertas URLs y entornos, aunque otras publicaciones funcionen. Esto coincide con que un extractor pueda fallar para una publicación sin que todo el dominio sea incompatible.
+
+No debe mezclarse con el issue #15802, que trataba de formatos HLS/URLs no compatibles y sí fue corregido por el PR #15831 en febrero de 2026. Nuestro KeyError no queda resuelto automáticamente por ese PR.
+
+Nuestra muestra actual devolvió KeyError videoModel y GenDownload HTTP 422 después de aproximadamente 54 segundos. Son dos fallos para una sola muestra; no justifican retirar XHamster. La siguiente prueba debe usar otra URL pública actual y mantener separadas las causas.
+
+### YouPorn: el 404 histórico de yt-dlp no es nuestro 404
+
+El issue #7967 documentó un endpoint antiguo de YouPorn que devolvía 404 y fue resuelto por el PR #8827, fusionado en 2024. Nuestro fallo documentado ocurre después de extraer cinco formatos desde GenDownload: el enlace /api/stream devuelve 404. Son capas diferentes. Además, PasteDownload registró correcciones de YouPorn en octubre de 2026, lo que refuerza que los enlaces de descarga pueden fallar después de la extracción.
+
+La investigación debe cronometrar el tiempo entre la respuesta /api/extract y el primer uso del enlace, y registrar status/content-type/fase sin conservar query tokens. No se debe declarar fallida la extracción cuando los formatos sí llegaron.
+
+### Tube8: el reporte de imagen incluye una restricción regional
+
+El issue #12294 describe que yt-dlp guardaba una miniatura JPG en vez del video. El autor indicó expresamente que accedía por VPN porque Tube8 estaba bloqueado en su país. El duplicado #17291 de julio de 2026 describe una selección incorrecta de SVG/avatar aun cuando el usuario veía HLS en el navegador. Ninguno demuestra que ese manifiesto esté accesible públicamente desde nuestra región o para cualquier video.
+
+La comprobación correcta es validar MIME y archivo final con FFprobe. Una imagen o HTML no cuenta como descarga. No se utilizarán VPN ni tokens de sesión para superar bloqueos regionales.
+
+### Eporner: ya usamos la URL embed del antecedente
+
+El issue #16277 reporta Unable to extract hash y está marcado geoblocked/patch-available. Un comentario describe una URL embed que funcionó en un caso, pero el issue no demuestra una solución universal. Nuestra muestra de prueba ya usa la ruta /embed/, así que sugerir “probar el embed” sería repetir la misma ruta. Nuestro timeout de CDN sucede en una etapa distinta del error de hash del issue.
+
+### GenDownload: promesa general frente a soporte confirmado por dominio
+
+La API oficial habla de más de 1.600 sitios y describe /api/extract, /api/stream y /api/health. La página principal nombra explícitamente YouTube, TikTok, Instagram, Facebook, Douyin, Bilibili, X y Threads. No hay una tabla pública verificable que confirme individualmente SpankBang, Reddit, XHamster, YouPorn, Tube8 y Eporner. La afirmación “1.600+” no es prueba de soporte individual; la ausencia de un sitio en la portada tampoco prueba que no esté soportado.
+
+Nuestro health check anterior respondió HTTP 200 con solo { "ok": true }, aunque la documentación muestra un ejemplo con profundidad de cola. Los POST de Douyin y SpankBang no recibieron cabeceras, mientras TikTok sí respondió. La comparación Linux/Windows puede revelar diferencias entre runners, pero ambos siguen siendo redes de GitHub Actions. Para aislar la red hace falta una prueba desde un entorno independiente, no inferirlo de dos runners alojados en GitHub.
+
+### Arnés: por qué se invalida parte de la evidencia anterior
+
+El primer arnés instalaba yt-dlp por pip sin Deno y omitía --js-runtimes deno. También usaba --extractor-retries 0 y --socket-timeout 30, frente a la configuración de producción con Deno, dos reintentos del extractor y 15 segundos de socket timeout. Eso podía crear falsos negativos en extractores que dependen de JavaScript o de reintentos.
+
+Se alinearon los workflows de metadata, E2E y sondeos independientes con Deno y esos parámetros; ahora se registran las versiones de yt-dlp, FFmpeg, FFprobe y Deno. Los artefactos de ejecuciones previas a esta corrección quedan como indicios históricos, no como veredicto final.
