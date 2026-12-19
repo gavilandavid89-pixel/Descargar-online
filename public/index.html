@@ -1512,6 +1512,23 @@
             if (url && !transcriptionDownload.disabled) window.location.assign(url);
         });
 
+        // Show bounded Share Target errors and remove them from the address bar.
+        (() => {
+            const pageUrl = new URL(window.location.href);
+            const shareError = pageUrl.searchParams.get('share_error');
+            if (shareError === 'missing' || shareError === 'invalid') {
+                pageUrl.searchParams.delete('share_error');
+                window.history.replaceState({}, document.title, pageUrl.pathname + pageUrl.search + pageUrl.hash);
+                const error = document.getElementById('errorMessage');
+                if (error) {
+                    error.textContent = shareError === 'missing'
+                        ? 'La aplicación que compartió el contenido no proporcionó un enlace válido.'
+                        : 'No se pudo procesar el contenido compartido. Vuelve a intentarlo desde la aplicación de origen.';
+                    error.classList.remove('hidden');
+                }
+            }
+        })();
+
         // Clean the shared URL before starting so a reload cannot repeat analysis.
         (() => {
             const pageUrl = new URL(window.location.href);
