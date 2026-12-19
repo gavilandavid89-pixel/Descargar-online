@@ -102,3 +102,9 @@ test('audit report records unique platform count separately from sample count', 
     assert.ok(audit.includes('uniquePlatforms: new Set(ACTIVE_CASES.map'));
     assert.ok(audit.includes('sampleCountsByPlatform: ACTIVE_CASES.reduce'));
 });
+
+test('audit artifacts expose their provider response byte ceiling', () => {
+    const metadataAudit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.ok(audit.includes('maxProviderResponseBytes: DEFAULT_MAX_BYTES'));
+    assert.ok(metadataAudit.includes('maxProviderResponseBytes: DEFAULT_MAX_BYTES'));
+});
