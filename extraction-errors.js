@@ -37,7 +37,7 @@ function classifyExtractionFailure(platform, detail) {
     // yt-dlp usa este mensaje también cuando falta una firma/desafío del extractor;
     // explícitamente aclara que no necesariamente hace falta una sesión autenticada.
     if (/fresh cookies \(not necessarily logged in\) are needed|fresh cookies are needed/.test(text)) {
-        return result('EXTRACTOR_CHALLENGE', 'unknown', 'El extractor no pudo completar la validación actual de la plataforma. Esto no confirma que el vídeo sea privado ni que requiera iniciar sesión.');
+        return result('EXTRACTOR_CHALLENGE', 'unknown', 'La plataforma no completó su validación actual. Esto no confirma que el vídeo sea privado ni que requiera iniciar sesión.');
     }
 
     if (/login required|sign in to confirm|please log in|must be logged in|account authentication (?:is )?required|authentication (?:is )?required|http error 401|status code 401|401 unauthorized|requires? (?:you to )?log ?in|cookies? (?:are|is) (?:needed|required)|requires? cookies|cookie file.*required|inicia sesi[oó]n para continuar/.test(text)) {
