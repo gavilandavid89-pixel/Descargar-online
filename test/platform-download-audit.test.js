@@ -97,3 +97,8 @@ test('a GenDownload stream failure after successful extraction is not hidden by 
     assert.ok(genStreamFailure >= 0 && ytDlpTimeout > genStreamFailure);
     assert.ok(audit.includes("provider_content_not_found_single_sample"));
 });
+
+test('audit report records unique platform count separately from sample count', () => {
+    assert.ok(audit.includes('uniquePlatforms: new Set(ACTIVE_CASES.map'));
+    assert.ok(audit.includes('sampleCountsByPlatform: ACTIVE_CASES.reduce'));
+});
