@@ -47,3 +47,12 @@ test('page removes the one-time share parameter before auto-submitting the analy
   assert.match(page, /history\.replaceState/);
   assert.match(page, /form\.requestSubmit\(\)/);
 });
+
+test('page displays bounded errors returned by the Android Share Target', () => {
+  const page = read('public/index.html');
+  assert.match(page, /searchParams\.get\('share_error'\)/);
+  assert.match(page, /shareError === 'missing' \|\| shareError === 'invalid'/);
+  assert.match(page, /searchParams\.delete\('share_error'\)/);
+  assert.match(page, /no proporcionó un enlace válido/i);
+  assert.match(page, /No se pudo procesar el contenido compartido/i);
+});
