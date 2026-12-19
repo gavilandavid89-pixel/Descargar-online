@@ -1,13 +1,6 @@
 name: Independent GenDownload probes — Douyin and SpankBang
 
 on:
-  push:
-    branches:
-      - audit/non-youtube-download-capabilities
-    paths:
-      - 'test/platform-download-audit.js'
-      - '.github/workflows/gen-provider-probe.yml'
-      - 'test/gendownload-connectivity-probe.js'
   pull_request:
     branches:
       - audit/remaining-platforms-null-metadata
