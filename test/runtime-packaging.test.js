@@ -32,6 +32,11 @@ test('all reusable analysis caches stay in the browser; the server keeps only re
     assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache|creatorFeedCache|CREATOR_FEED_CACHE_TTL/);
     assert.match(server, /const providerContextByData = new WeakMap\(\)/);
     assert.match(server, /providerContextByData\.set\(data, cacheEntry\)/);
+    assert.doesNotMatch(server, /providerContextByData\.set\(analysisCacheEntry\.data/);
+    assert.match(server, /function releaseGenDownloadAnalysisProviderUrls\(job\)/);
+    assert.match(server, /entry\.providerFormats = \[\]/);
+    assert.match(server, /entry\.providerAudioFormats = \[\]/);
+    assert.match(server, /releaseGenDownloadAnalysisProviderUrls\(job\)/);
     assert.match(server, /const info = await getInfo\(url, platform, true/);
     assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
     assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
