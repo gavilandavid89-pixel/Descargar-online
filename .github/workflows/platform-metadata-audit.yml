@@ -36,8 +36,8 @@ jobs:
         run: node --check test/platform-metadata-audit.js
       - name: Run metadata-only audit
         env:
-          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 60000
-          YTDLP_METADATA_TIMEOUT_MS: 90000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 120000
+          YTDLP_METADATA_TIMEOUT_MS: 120000
         run: node test/platform-metadata-audit.js
       - name: Upload redacted metadata report
         if: always()
