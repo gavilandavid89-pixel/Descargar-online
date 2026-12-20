@@ -19,6 +19,7 @@ function getProgressiveDirectDecision(format) {
     const audioCodec = String(format.acodec || '').toLowerCase();
     if (!videoCodec || videoCodec === 'none') return reject('missing_video_codec');
     if (!audioCodec || audioCodec === 'none') return reject('missing_embedded_audio');
+    if (format.ext && !/^(mp4|m4v|webm|mov)$/i.test(String(format.ext))) return reject('unsupported_container');
     if (format.has_drm === true || format.has_drm === 'maybe') return reject('drm');
     if (Array.isArray(format.fragments) && format.fragments.length) return reject('fragmented');
     if (format.fragment_base_url || format.manifest_url || format.hls_aes || format.hls_media_playlist_data) return reject('manifest');
