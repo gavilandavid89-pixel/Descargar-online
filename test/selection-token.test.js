@@ -17,8 +17,11 @@ test('selection tokens reject tampering, the wrong token type, and expired permi
     const token = createSelectionToken(payload, secret);
     assert.equal(readSelectionToken(token, secret, 'audio', 1000), null);
     assert.equal(readSelectionToken(token, secret, 'video', 5000), null);
-    const tampered = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
+    const parts = token.split('.');
+    parts[2] = (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1);
+    const tampered = parts.join('.');
     assert.equal(readSelectionToken(tampered, secret, 'video', 1000), null);
+    assert.equal(token.includes(payload.sourceUrl), false);
 });
 
 test('selection tokens require a strong secret and bounded payload fields', () => {
