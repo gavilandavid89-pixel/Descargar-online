@@ -111,6 +111,7 @@ function writeReport(){
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
+  if(p.download?.concurrentDirectProbe)out.push('- Concurrencia directa (2 solicitudes simultáneas): '+JSON.stringify(p.download.concurrentDirectProbe));
   if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
   out.push('','### Formatos devueltos','','| Proveedor (si verificable) | ID público | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
@@ -118,6 +119,51 @@ function writeReport(){
   out.push('');
  }
  fs.writeFileSync(MD_PATH,out.join('\n'));
+}
+async function runDirectConcurrencyProbe(rawUrl, selected, info) {
+ const concurrency=2, started=Date.now();
+ const payload={url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),analysisId:String(info.analysisId||info.diagnosticId||'')};
+ try {
+  const redirects=await Promise.all(Array.from({length:concurrency},async(_,index)=>{
+   const requestStarted=Date.now();
+   const response=await fetch(BASE_URL+'/api/download-best',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),
+    signal:AbortSignal.timeout(30000),redirect:'manual'
+   });
+   const redirectMs=Date.now()-requestStarted;
+   if(![301,302,303,307,308].includes(response.status)){
+    try{await response.body?.cancel()}catch{}
+    throw new Error('petición '+(index+1)+' no devolvió redirección directa (HTTP '+response.status+')');
+   }
+   const location=response.headers.get('location');
+   if(!location)throw new Error('redirección sin Location');
+   const target=new URL(location);
+   if(target.protocol!=='https:'||target.origin===new URL(BASE_URL).origin)throw new Error('destino directo no externo HTTPS');
+   return {index:index+1,location,host:target.hostname,redirectMs};
+  }));
+  const transfers=await Promise.all(redirects.map(async item=>{
+   const transferStarted=Date.now();
+   const response=await fetch(item.location,{signal:AbortSignal.timeout(240000),redirect:'follow'});
+   if(!response.ok)throw new Error('CDN HTTP '+response.status);
+   const finalUrl=new URL(response.url);
+   if(finalUrl.protocol!=='https:')throw new Error('el CDN terminó fuera de HTTPS');
+   const reader=response.body?.getReader();
+   if(!reader)throw new Error('CDN sin cuerpo');
+   let bytes=0;
+   try{
+    while(true){
+     const chunk=await reader.read();if(chunk.done)break;
+     bytes+=chunk.value?.byteLength||0;
+     if(bytes>MAX_BYTES){await reader.cancel();throw new Error('el clip supera 50 MB')}
+    }
+   }finally{try{reader.releaseLock()}catch{}}
+   if(bytes<1024)throw new Error('el CDN entregó menos de 1 KB');
+   return {request:item.index,host:finalUrl.hostname,bytes,elapsedMs:Date.now()-transferStarted};
+  }));
+  return {status:'passed',concurrency,redirects:redirects.map(({index,host,redirectMs})=>({request:index,host,redirectMs})),transfers,bytesDeliveredByProvider:transfers.reduce((n,x)=>n+x.bytes,0),bytesRelayedByServer:0,elapsedMs:Date.now()-started};
+ } catch(error) {
+  return {status:'warning',concurrency,error:String(error?.message||error).slice(0,350),elapsedMs:Date.now()-started};
+ }
 }
 async function post(path,payload,timeout){
  const start=Date.now();const response=await fetch(BASE_URL+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)});
@@ -321,6 +367,10 @@ async function testPlatform(platform,rawUrl,hosts){
    ? finalResponseProtocol === 'https:'
    : actualHeightHeader === actualHeight;
   p.download.deliveryMode = directExternalDelivery ? 'provider_direct' : 'server_delivery';
+  if(directExternalDelivery){
+   p.download.concurrentDirectProbe=await runDirectConcurrencyProbe(rawUrl,selected,info);
+   console.log('DIRECT_CONCURRENCY '+platform+' '+JSON.stringify(p.download.concurrentDirectProbe));
+  }
   const widthMatches=!widthKnown||actualWidth===reportedWidth;
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
