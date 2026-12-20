@@ -169,9 +169,11 @@ test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor indepe
     const end = source.indexOf("app.get('/api/download-status", start);
     const getInfo = source.slice(start, end);
     const catchStart = getInfo.indexOf('} catch (primaryError) {');
-    const fallbackCall = getInfo.indexOf("const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed')", catchStart);
+    const fallbackCall = getInfo.indexOf('const fallback = await tryIndependentProviderFallback({', catchStart);
     assert.ok(catchStart >= 0 && fallbackCall > catchStart,
         'GenDownload debe probarse después de un fallo de yt-dlp');
+    assert.match(getInfo.slice(fallbackCall), /fallback: reason => tryGenDownloadProvider\(reason\)/,
+        'el helper debe ejecutar el proveedor secundario real configurado');
     assert.doesNotMatch(getInfo.slice(catchStart, fallbackCall), /provider fallback skipped|audienceRestricted/,
         'un bloqueo o restricción reportada por yt-dlp no debe cancelar el intento independiente');
     const youtubeStart = getInfo.indexOf("if (platform === 'youtube') {");
