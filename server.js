@@ -27,7 +27,7 @@ const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
-const { getSafeProgressiveDirectUrl } = require('./browser-direct-delivery');
+const { getProgressiveDirectDecision } = require('./browser-direct-delivery');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -3051,26 +3051,29 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 // La entrega directa al navegador queda deshabilitada para que todas las
 // descargas pasen por inspección, límites y normalización del servidor.
-async function getBrowserDirectUrl(_url, _platform, selected, _signal, info) {
+function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     const context = providerContextByData.get(info);
-    if (!context || !selected) return null;
+    if (!context || !selected) return { url: null, reason: 'provider_context_missing' };
 
     if (context.providerName === 'gendownload') {
         const providerFormat = context.providerFormats?.find(item =>
             String(item.formatId) === String(selected.formatId) &&
             Number(item.height || 0) === Number(selected.height || 0)
         );
-        if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) return null;
-        if (!/^(mp4|m4v|webm|mov)$/i.test(String(providerFormat.ext || ''))) return null;
-        return providerFormat.url;
+        if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
+        if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
+        if (!/^(mp4|m4v|webm|mov)$/i.test(String(providerFormat.ext || ''))) return { url: null, reason: 'unsupported_container' };
+        return { url: providerFormat.url, reason: 'eligible_gendownload_stream' };
     }
 
     if (context.providerName === 'yt-dlp') {
         const rawFormat = context.rawFormatsById?.get(String(selected.formatId || ''));
-        if (selected.hasAudio !== true || String(selected.acodec || '').toLowerCase() === 'none') return null;
-        return getSafeProgressiveDirectUrl(rawFormat);
+        if (!rawFormat) return { url: null, reason: 'yt_dlp_raw_format_not_found' };
+        // The raw yt-dlp record is authoritative: normalized hasAudio can be
+        // unknown for some extractors even when the source format has codecs.
+        return getProgressiveDirectDecision(rawFormat);
     }
-    return null;
+    return { url: null, reason: 'unsupported_provider:' + String(context.providerName || 'unknown') };
 }
 
 async function probeMedia(filePath, options = {}) {
@@ -4101,7 +4104,8 @@ app.post('/api/download-best', async (req, res) => {
         // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
         // el navegador lo recibe directamente. Render solo resuelve metadatos y
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
-        const browserDirectUrl = await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal, info);
+        const directDecision = getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
+        const browserDirectUrl = directDecision.url;
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;
             updateDownloadJob(jobId, {
@@ -4116,6 +4120,10 @@ app.post('/api/download-best', async (req, res) => {
             res.redirect(302, browserDirectUrl);
             return;
         }
+        console.info('[provider direct delivery skipped]', JSON.stringify({
+            provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
+            platform, selectedHeight, reason: directDecision.reason || 'not_eligible'
+        }));
 
         // Las pistas separadas, manifiestos y formatos que requieren cabeceras
         // especiales conservan la ruta validada/procesada en el servidor.
