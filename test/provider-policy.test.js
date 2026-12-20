@@ -201,6 +201,8 @@ test('GenDownload se entrega directamente cuando el enlace firmado pasa la polí
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
     assert.match(source, /isAllowedGenDownloadStreamUrl\(providerFormat\.url\)/);
     assert.match(source, /return \{ url: providerFormat\.url, reason: 'eligible_gendownload_stream' \}/);
+    assert.match(source, /sequential_stream_endpoint_requires_server_delivery/);
+    assert.match(source, /new URL\(providerFormat\.url\)\.pathname/);
     assert.match(source, /res\.redirect\(302, browserDirectUrl\)/);
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
