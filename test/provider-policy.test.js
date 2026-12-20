@@ -200,7 +200,7 @@ test('GenDownload se entrega directamente cuando el enlace firmado pasa la polí
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
     assert.match(source, /isAllowedGenDownloadStreamUrl\(providerFormat\.url\)/);
-    assert.match(source, /return providerFormat\.url/);
+    assert.match(source, /return \{ url: providerFormat\.url, reason: 'eligible_gendownload_stream' \}/);
     assert.match(source, /res\.redirect\(302, browserDirectUrl\)/);
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
@@ -211,9 +211,9 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const policy = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
     assert.match(source, /rawFormatsById/);
-    assert.match(source, /getSafeProgressiveDirectUrl\(rawFormat\)/);
-    assert.match(source, /selected\.hasAudio !== true/);
-    assert.match(source, /const browserDirectUrl = await getBrowserDirectUrl\(url, platform, selected, downloadAbortController\.signal, info\)/);
+    assert.match(source, /getProgressiveDirectDecision\(rawFormat\)/);
+    assert.match(source, /raw yt-dlp record is authoritative/);
+    assert.match(source, /const directDecision = getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
     assert.match(policy, /format\.fragments/);
     assert.match(policy, /format\.http_headers/);
     assert.match(policy, /parsed\.protocol !== 'https:'/);
