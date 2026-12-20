@@ -2,6 +2,16 @@
 
 const net = require('node:net');
 
+// These headers are controlled by the browser for navigations. Their exact
+// values cannot be copied from yt-dlp, but the browser supplies its own
+// standards-compliant equivalents. Authentication, cookies, Referer, Origin,
+// and extractor-specific headers remain ineligible for direct delivery.
+function isBrowserManagedHeader(name) {
+    const key = String(name || '').toLowerCase();
+    return key === 'accept' || key === 'accept-language' || key === 'user-agent' ||
+        key.startsWith('sec-fetch-') || key.startsWith('sec-ch-');
+}
+
 function getProgressiveDirectDecision(format) {
     const reject = reason => ({ url: null, reason });
     if (!format || typeof format !== 'object') return reject('missing_format');
@@ -15,8 +25,9 @@ function getProgressiveDirectDecision(format) {
     const protocol = String(format.protocol || '').toLowerCase();
     if (protocol && !['https', 'http'].includes(protocol)) return reject('unsupported_protocol');
     const headers = format.http_headers;
-    if (headers && typeof headers === 'object' && Object.keys(headers).length) {
-        return reject('requires_headers:' + Object.keys(headers).map(key => key.toLowerCase()).sort().join(','));
+    if (headers && typeof headers === 'object') {
+        const required = Object.keys(headers).filter(key => !isBrowserManagedHeader(key)).map(key => key.toLowerCase()).sort();
+        if (required.length) return reject('requires_headers:' + required.join(','));
     }
 
     try {
@@ -33,8 +44,49 @@ function getProgressiveDirectDecision(format) {
     }
 }
 
+function getBestProgressiveDirectFormat(formats, selected) {
+    if (!Array.isArray(formats) || !selected || !Number.isFinite(Number(selected.height)) || Number(selected.height) <= 0) {
+        return { url: null, reason: 'matching_quality_formats_missing', candidateReasons: [] };
+    }
+    const sameHeight = formats.filter(format => Number(format?.height || 0) === Number(selected.height));
+    const selectedId = String(selected.formatId || selected.format_id || '');
+    sameHeight.sort((a, b) => {
+        const aSelected = String(a.format_id || a.formatId || '') === selectedId ? 1 : 0;
+        const bSelected = String(b.format_id || b.formatId || '') === selectedId ? 1 : 0;
+        if (aSelected !== bSelected) return bSelected - aSelected;
+        return Number(b.tbr || b.abr || 0) - Number(a.tbr || a.abr || 0);
+    });
+    const candidateReasons = [];
+    for (const format of sameHeight) {
+        const decision = getProgressiveDirectDecision(format);
+        if (decision.url) {
+            return {
+                ...decision,
+                formatId: String(format.format_id || format.formatId || ''),
+                selectedFormatId: selectedId,
+                usedAlternateFormat: String(format.format_id || format.formatId || '') !== selectedId,
+                candidateReasons
+            };
+        }
+        candidateReasons.push({
+            formatId: String(format.format_id || format.formatId || ''),
+            reason: decision.reason
+        });
+    }
+    return {
+        url: null,
+        reason: sameHeight.length ? 'no_eligible_progressive_format_at_selected_height' : 'no_format_at_selected_height',
+        candidateReasons
+    };
+}
+
 function getSafeProgressiveDirectUrl(format) {
     return getProgressiveDirectDecision(format).url;
 }
 
-module.exports = { getSafeProgressiveDirectUrl, getProgressiveDirectDecision };
+module.exports = {
+    getSafeProgressiveDirectUrl,
+    getProgressiveDirectDecision,
+    getBestProgressiveDirectFormat,
+    isBrowserManagedHeader
+};
