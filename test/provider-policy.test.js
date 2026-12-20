@@ -215,7 +215,7 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     assert.match(policy, /isBrowserManagedHeader/);
     assert.match(policy, /no_eligible_progressive_format_at_selected_height/);
     assert.match(policy, /requires_headers/);
-    assert.match(source, /raw yt-dlp record is authoritative/);
+    assert.match(source, /raw yt-dlp variant/);
     assert.match(source, /const directDecision = getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
     assert.match(policy, /format\.fragments/);
     assert.match(policy, /format\.http_headers/);
