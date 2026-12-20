@@ -174,16 +174,6 @@ test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor indepe
         'GenDownload debe probarse después de un fallo de yt-dlp');
     assert.doesNotMatch(getInfo.slice(catchStart, fallbackCall), /provider fallback skipped|audienceRestricted/,
         'un bloqueo o restricción reportada por yt-dlp no debe cancelar el intento independiente');
-    for (const providerFailure of [
-        'HTTP Error 403: Forbidden',
-        'HTTP Error 429: Too Many Requests',
-        'Login required',
-        'Sign in to confirm',
-        'This post may not be comfortable for some audiences',
-        'This content is private'
-    ]) {
-        assert.ok(providerFailure.length > 0);
-    }
     const youtubeStart = getInfo.indexOf("if (platform === 'youtube') {");
     const youtubeEnd = getInfo.indexOf('const extractArgs', youtubeStart);
     const youtube = getInfo.slice(youtubeStart, youtubeEnd);
