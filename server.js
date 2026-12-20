@@ -11,6 +11,7 @@ const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
@@ -1780,7 +1781,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         // también esté bloqueado. Incluso 403/429, login, verificación o restricciones
         // detectadas por yt-dlp deben permitir el intento independiente de GenDownload.
         // YouTube queda fuera de esta ruta por su política exclusiva anterior.
-        const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
+        const fallback = await tryIndependentProviderFallback({
+            platform, primaryError, signal,
+            fallback: reason => tryGenDownloadProvider(reason)
+        });
         if (fallback) return fallback;
         if (genDownloadFailure) {
             const unavailable = new Error('PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
@@ -1797,6 +1801,11 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         if (availability && availability !== 'public') {
             const error = new Error('Solo se permiten vídeos públicos; la plataforma marca este contenido como no público o restringido.');
             error.code = 'NON_PUBLIC_CONTENT';
+            const fallback = await tryIndependentProviderFallback({
+                platform, primaryError: error, signal,
+                fallback: reason => tryGenDownloadProvider(reason)
+            });
+            if (fallback) return fallback;
             throw error;
         }
         console.info('[adult public video check]', JSON.stringify({
@@ -1812,7 +1821,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if (!formats.length && !audioFormats.length) {
-        const fallback = await tryGenDownloadProvider('yt-dlp returned no usable formats');
+        const fallback = await tryIndependentProviderFallback({
+            platform,
+            primaryError: new Error('yt-dlp returned no usable formats'),
+            signal,
+            fallback: reason => tryGenDownloadProvider(reason)
+        });
         if (fallback) return fallback;
         throw new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.');
     }
