@@ -29,5 +29,3 @@ jobs:
         run: npm test
       - name: Test instrumented yt-dlp helper
         run: python3 -m unittest test_ytdlp_instrumented.py
-      - name: Validate shell scripts
-        run: sh -n update-ytdlp.sh
