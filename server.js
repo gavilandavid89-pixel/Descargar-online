@@ -1759,17 +1759,6 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             detail: detail.slice(0, 1200)
         }));
 
-        const audienceRestricted =
-            (platform === 'instagram' && /this content isn't available to everyone|can't be seen by certain audiences|not available to everyone/i.test(detail)) ||
-            (platform === 'tiktok' && /this (?:post|video) may not be comfortable for some audiences|not be comfortable for some audiences/i.test(detail));
-        if (audienceRestricted) {
-            primaryError.code = 'AUDIENCE_RESTRICTED';
-            console.warn('[provider fallback skipped]', JSON.stringify({
-                diagnosticId, platform, reason: 'audience_restriction'
-            }));
-            throw primaryError;
-        }
-
         // X puede publicar una imagen sin vídeo; este endpoint de vista previa
         // no participa en la extracción ni en la selección de proveedores de vídeo.
         if (platform === 'x' && /no video could be found in this tweet|tweet.*does not contain.*video|no video.*tweet/i.test(detail)) {
@@ -1787,7 +1776,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             }
         }
 
-        // Fallback directo: GenDownload se ejecuta solo después del fallo de yt-dlp.
+        // Los fallos de yt-dlp pertenecen a ese proveedor, no prueban que GenDownload
+        // también esté bloqueado. Incluso 403/429, login, verificación o restricciones
+        // detectadas por yt-dlp deben permitir el intento independiente de GenDownload.
+        // YouTube queda fuera de esta ruta por su política exclusiva anterior.
         const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
         if (fallback) return fallback;
         if (genDownloadFailure) {
