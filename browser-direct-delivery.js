@@ -23,7 +23,8 @@ function getProgressiveDirectDecision(format) {
         const parsed = new URL(String(format.url || ''));
         if (parsed.protocol !== 'https:' || !parsed.hostname) return reject('https_required');
         if (parsed.username || parsed.password) return reject('url_credentials');
-        if (net.isIP(parsed.hostname.replace(/^\\[|\\]$/g, ''))) return reject('ip_literal_not_allowed');
+        const hostname = parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']') ? parsed.hostname.slice(1, -1) : parsed.hostname;
+        if (net.isIP(hostname)) return reject('ip_literal_not_allowed');
         if (parsed.hostname === 'localhost' || parsed.hostname.endsWith('.localhost') ||
             parsed.hostname.endsWith('.local') || parsed.hostname.endsWith('.internal')) return reject('local_host');
         return { url: parsed.toString(), reason: 'eligible_progressive_https' };
