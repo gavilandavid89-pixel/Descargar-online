@@ -257,8 +257,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok){
-   if(platform==='youtube' && fr.data.failureCode==='PROVIDER_UNAVAILABLE' && youtubeProviderUnavailable(logStartIndex)){
-    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'formats',failureCode:fr.data.failureCode,message:fr.data.error||null};
+   if(platform==='youtube' && fr.data.failureCode==='PROVIDER_UNAVAILABLE' && (REMOTE_SERVICE||youtubeProviderUnavailable(logStartIndex))){
+    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'formats',failureCode:fr.data.failureCode,message:fr.data.error||null,evidence:REMOTE_SERVICE?'public_api_failure_code':'server_logs'};
     console.log('PROVIDER_UNAVAILABLE youtube stage=formats; GenDownload exclusivo no entregó enlaces; yt-dlp no se intentó.');
     return;
    }
@@ -320,8 +320,9 @@ async function testPlatform(platform,rawUrl,hosts){
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
   if(!response.ok){
    const failureBody=(await response.text()).slice(0,1000);
-   if(platform==='youtube' && response.status===502 && youtubeProviderUnavailable(logStartIndex)){
-    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'download',httpStatus:response.status,message:failureBody.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,300)};
+   let failurePayload={};try{failurePayload=JSON.parse(failureBody)}catch{}
+   if(platform==='youtube' && response.status===502 && ((REMOTE_SERVICE&&failurePayload.failureCode==='PROVIDER_UNAVAILABLE')||youtubeProviderUnavailable(logStartIndex))){
+    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'download',httpStatus:response.status,failureCode:failurePayload.failureCode||null,evidence:REMOTE_SERVICE?'public_api_failure_code':'server_logs',message:failureBody.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,300)};
     console.log('PROVIDER_UNAVAILABLE youtube stage=download; GenDownload no entregó el stream; yt-dlp no se intentó.');
     return;
    }
