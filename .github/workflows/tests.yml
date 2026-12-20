@@ -5,9 +5,11 @@ on:
     branches:
       - main
       - diagnostics/provider-e2e
+      - feature/android-share-target
   pull_request:
     branches:
       - main
+      - feature/android-share-target
 
 permissions:
   contents: read
@@ -27,5 +29,9 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run tests
         run: npm test
+      - name: Validate PWA share target scripts
+        run: |
+          node --check public/share-target.js
+          node --check public/service-worker.js
       - name: Test yt-dlp network instrumentation
         run: python3 -m unittest test_ytdlp_instrumented.py
