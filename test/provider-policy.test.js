@@ -99,7 +99,7 @@ test('las búsquedas de subtítulos de transcripción comparten el semáforo glo
 test('el workflow remoto espera el SHA exacto y tres comprobaciones estables de Render', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
     assert.match(workflow, /EXPECTED_RENDER_COMMIT/);
-    assert.match(workflow, /stable -ge 3/);
+    assert.match(workflow, /stable.*-ge 3/);
     assert.match(workflow, /commit.*expected/);
 });
 
@@ -501,7 +501,8 @@ test('las pruebas reales de descarga usan el servicio Render desplegado y no eje
     const remoteJob = workflow.slice(start);
     assert.doesNotMatch(remoteJob, /github\.event_name == 'pull_request'/);
     assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
-    assert.match(remoteJob, /Wait for the deployed Render service/);
+    assert.match(remoteJob, /Wait for the exact deployed Render revision to stabilize/);
+    assert.match(remoteJob, /EXPECTED_RENDER_COMMIT/);
     assert.match(remoteJob, /DOWNLOADER_BASE_URL: https:\/\/descargar-online\.onrender\.com/);
     assert.match(remoteJob, /DOWNLOADER_REMOTE_SERVICE: '1'/);
     for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
