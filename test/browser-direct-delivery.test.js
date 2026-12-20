@@ -42,3 +42,8 @@ test('rejects formats with no source codecs instead of trusting normalized metad
     assert.equal(getProgressiveDirectDecision({ ...base, vcodec: '' }).reason, 'missing_video_codec');
     assert.equal(getProgressiveDirectDecision({ ...base, acodec: '' }).reason, 'missing_embedded_audio');
 });
+
+test('rejects IP-literal destinations even when the address is public-looking', () => {
+    assert.equal(getProgressiveDirectDecision({ ...base, url: 'https://127.0.0.1/video.mp4' }).reason, 'ip_literal_not_allowed');
+    assert.equal(getProgressiveDirectDecision({ ...base, url: 'https://[::1]/video.mp4' }).reason, 'ip_literal_not_allowed');
+});
