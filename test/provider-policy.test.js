@@ -853,3 +853,18 @@ test('YouTube no instala PO Tokens obsoletos y mantiene separada la política de
     assert.doesNotMatch(docker + entrypoint + server, /bgutil|PO Token|player_client=mweb|4416|logYoutubePoTokenDiagnostics/i);
     assert.ok(server.includes("jsRuntimes: 'deno'"));
 });
+
+test('cada proveedor de extracción dispone de su propio límite de 120 segundos', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const genAttemptStart = source.indexOf('const tryGenDownloadProvider = async');
+    const genAttemptEnd = source.indexOf('// YouTube tiene un único proveedor', genAttemptStart);
+    const genAttempt = source.slice(genAttemptStart, genAttemptEnd);
+    assert.match(genAttempt, /timeoutMs: 120000/);
+
+    const ytAttemptStart = source.indexOf("console.info('[extractor attempt]'");
+    const ytAttemptEnd = source.indexOf('output = JSON.parse(result.stdout)', ytAttemptStart);
+    const ytAttempt = source.slice(ytAttemptStart, ytAttemptEnd);
+    assert.match(ytAttempt, /timeoutMs: 120000/);
+    assert.match(ytAttempt, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
+    assert.doesNotMatch(genAttempt, /timeoutMs: platform === 'youtube' \? 120000 : undefined/);
+});
