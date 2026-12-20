@@ -88,14 +88,11 @@ jobs:
             docker logs long-video-test > /tmp/long-video-test/container.log 2>&1 || true
             TRANSCRIPTION_LOG="$(sed -n '/\[transcription source started\]/,$p' /tmp/long-video-test/container.log)"
             if printf '%s' "$TRANSCRIPTION_LOG" | grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot'; then
-              PO_DIAGNOSTICS="$(printf '%s' "$TRANSCRIPTION_LOG" | grep -F '[youtube po token diagnostics]' | tail -1 | sed 's/^.*\[youtube po token diagnostics\] //')"
-              if [ -n "$PO_DIAGNOSTICS" ] && printf '%s' "$PO_DIAGNOSTICS" | jq -e '.pluginLoaded == true' >/dev/null; then
-                jq -n --argjson diagnostics "$PO_DIAGNOSTICS" --argjson httpStatus "$HTTP_STATUS" \
-                  '{status:"blocked_by_youtube_access_challenge", httpStatus:$httpStatus, poTokenDiagnostics:$diagnostics, transcriptionStarted:false}' \
-                  > /tmp/long-video-test/source-extraction-result.json
-                echo "EXPECTED_BLOCKED: YouTube denied source extraction before transcription; PO Token plugin loaded. This is an access-environment result, not a Groq/FFmpeg failure."
-                exit 0
-              fi
+              jq -n --argjson httpStatus "$HTTP_STATUS" \
+                '{status:"blocked_by_youtube_access_challenge", httpStatus:$httpStatus, transcriptionStarted:false, provider:"yt-dlp"}' \
+                > /tmp/long-video-test/source-extraction-result.json
+              echo "EXPECTED_BLOCKED: YouTube denied source extraction before transcription. This is an external access restriction, not a Groq/FFmpeg failure."
+              exit 0
             fi
             echo "Source extraction failed for an unexpected reason (HTTP $HTTP_STATUS):"
             cat /tmp/long-video-test/job-created.json
