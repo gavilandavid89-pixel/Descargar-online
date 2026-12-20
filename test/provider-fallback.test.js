@@ -94,4 +94,7 @@ test('getInfo conecta el helper ejecutable en errores, restricciones de disponib
     assert.ok(getInfo.includes('primaryError: error, signal'));
     assert.ok(getInfo.includes("primaryError: new Error('yt-dlp returned no usable formats')"));
     assert.ok(getInfo.includes("fallback: reason => tryGenDownloadProvider(reason)"));
+    assert.ok(getInfo.includes('throw createProviderUnavailableError(primaryError)'));
+    assert.ok(getInfo.includes('throw createProviderUnavailableError(error)'));
+    assert.ok(getInfo.includes('throw createProviderUnavailableError(new Error('));
 });
