@@ -2,8 +2,9 @@
 
 function getSafeProgressiveDirectUrl(format) {
     if (!format || typeof format !== 'object') return null;
-    if (String(format.vcodec || '').toLowerCase() === 'none' ||
-        String(format.acodec || '').toLowerCase() === 'none') return null;
+    const videoCodec = String(format.vcodec || '').toLowerCase();
+    const audioCodec = String(format.acodec || '').toLowerCase();
+    if (!videoCodec || !audioCodec || videoCodec === 'none' || audioCodec === 'none') return null;
     if (format.has_drm === true || format.has_drm === 'maybe') return null;
     if (Array.isArray(format.fragments) && format.fragments.length) return null;
     if (format.fragment_base_url || format.manifest_url || format.hls_aes || format.hls_media_playlist_data) return null;
