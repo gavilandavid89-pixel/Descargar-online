@@ -1671,7 +1671,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const startedAt = Date.now();
         try {
             const external = await getGenDownloadInfo(url, platform, providerSignal, {
-                timeoutMs: platform === 'youtube' ? 120000 : undefined,
+                timeoutMs: 120000,
                 diagnosticId
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
@@ -1739,9 +1739,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     try {
         if (signal?.aborted) throw signal.reason || new Error('La extracción fue cancelada.');
         console.info('[extractor attempt]', JSON.stringify({
-            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 45000
+            diagnosticId, platform, extractor: 'yt-dlp', timeoutMs: 120000
         }));
-        const result = await runYtDlp(extractArgs, { timeoutMs: 45000, signal });
+        const result = await runYtDlp(extractArgs, { timeoutMs: 120000, signal });
         output = JSON.parse(result.stdout);
         console.info('[provider response]', JSON.stringify({
             diagnosticId, provider: 'yt-dlp', platform,
