@@ -2920,10 +2920,8 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        res.status(502).json({
-            ...buildPublicError(platform, detail + ' ' + String(error?.code || '')),
-            platform, diagnosticId, failureCode: error.code || undefined
-        });
+        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+        res.status(502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
@@ -4348,17 +4346,20 @@ app.post('/api/download-best', async (req, res) => {
 
         if (!res.headersSent) {
             const detail = String(error?.stderr || error?.message || error || '');
-            const publicMessage = buildPublicError(platform, detail).error;
+            const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+            const publicMessage = publicError.error;
+            const upstreamFailure = ['PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR', 'INVALID_PROVIDER_RESPONSE'].includes(publicError.failureCode);
+            const responseStatus = upstreamFailure ? 502 : (publicError.failureCode === 'NO_DOWNLOADABLE_MEDIA' ? 422 : 500);
             updateDownloadJob(jobId, { status: 'error', phase: 'error', message: publicMessage });
             if (req.accepts('html')) {
-                res.status(500).type('html').send(
+                res.status(responseStatus).type('html').send(
                     '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
                     '<title>Descarga no completada</title><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:2rem;max-width:40rem;margin:auto">' +
                     '<h2>La descarga no se pudo completar</h2><p>' + escapeHtml(publicMessage) + '</p>' +
                     '<p><a style="color:#a5b4fc" href="/">Volver a MediaGrab</a></p></body></html>'
                 );
             } else {
-                res.status(500).json({ error: publicMessage });
+                res.status(responseStatus).json({ ...publicError });
             }
         }
     } finally {
