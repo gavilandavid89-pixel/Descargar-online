@@ -602,9 +602,9 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(router, /router\.post\('\/jobs\/from-source'/);
     assert.match(router, /options\.resolveSource\(formatId\)/);
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
-    assert.match(server, /readSelectionToken\(token, getSelectionTokenSecret\(\), 'transcription'\)/);
+    assert.match(server, /publicTranscriptionSourceTokens\.get\(token\)/);
     assert.match(server, /readSelectionToken\(token, getSelectionTokenSecret\(\), 'audio'\)/);
-    assert.doesNotMatch(server, /publicTranscriptionSourceTokens|publicAudioFormatTokens/);
+    assert.doesNotMatch(server, /publicAudioFormatTokens/);
     assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
     assert.match(server, /allowTranscriptionSourceTokenRequest\(req\)/);
     assert.match(server, /transcriptionSourceTokenRateLimits = new Map\(\)/);
