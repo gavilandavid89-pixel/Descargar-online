@@ -96,6 +96,13 @@ test('las búsquedas de subtítulos de transcripción comparten el semáforo glo
     assert.match(manager, /yt_dlp_extractor_slot_acquired/);
 });
 
+test('el workflow remoto espera el SHA exacto y tres comprobaciones estables de Render', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
+    assert.match(workflow, /EXPECTED_RENDER_COMMIT/);
+    assert.match(workflow, /stable.*-ge 3/);
+    assert.match(workflow, /commit.*expected/);
+});
+
 test('la selección de calidad usa una política centralizada y nunca degrada la resolución', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const policy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
@@ -186,7 +193,8 @@ test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor indepe
 test('los permisos de vídeo conservan solo la identidad de selección y fuerzan una extracción fresca al descargar', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 \* 60 \* 1000/);
-    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.match(server, /type: 'video', sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.match(server, /readSelectionToken\(requestedPublicFormatId, getSelectionTokenSecret\(\), 'video'\)/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(server, /const info = await getInfo\(url, platform, true, downloadAbortController\.signal/);
     assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
@@ -493,7 +501,8 @@ test('las pruebas reales de descarga usan el servicio Render desplegado y no eje
     const remoteJob = workflow.slice(start);
     assert.doesNotMatch(remoteJob, /github\.event_name == 'pull_request'/);
     assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
-    assert.match(remoteJob, /Wait for the deployed Render service/);
+    assert.match(remoteJob, /Wait for the exact deployed Render revision to stabilize/);
+    assert.match(remoteJob, /EXPECTED_RENDER_COMMIT/);
     assert.match(remoteJob, /DOWNLOADER_BASE_URL: https:\/\/descargar-online\.onrender\.com/);
     assert.match(remoteJob, /DOWNLOADER_REMOTE_SERVICE: '1'/);
     for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
@@ -587,13 +596,16 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /const AUDIO_SELECTION_TOKEN_TTL_MS = 30 \* 60 \* 1000/);
+    assert.match(server, /createSelectionToken\(/);
+    assert.match(server, /SELECTION_TOKEN_SECRET/);
     assert.match(server, /getTemporaryPermissionExpiresAt\(now, AUDIO_SELECTION_TOKEN_TTL_MS\)/);
     assert.match(server, /availableAudioFormats\.find\(f => audioFormatFingerprint\(f\) === tokenEntry\.fingerprint\)/);
     assert.match(router, /router\.post\('\/jobs\/from-source'/);
     assert.match(router, /options\.resolveSource\(formatId\)/);
     assert.match(router, /\^\[a-f0-9\]\{36\}\$/);
     assert.match(server, /publicTranscriptionSourceTokens\.get\(token\)/);
-    assert.match(server, /publicAudioFormatTokens\.get\(token\)/);
+    assert.match(server, /readSelectionToken\(token, getSelectionTokenSecret\(\), 'audio'\)/);
+    assert.doesNotMatch(server, /publicAudioFormatTokens/);
     assert.match(server, /app\.post\('\/api\/transcription\/source-token'/);
     assert.match(server, /allowTranscriptionSourceTokenRequest\(req\)/);
     assert.match(server, /transcriptionSourceTokenRateLimits = new Map\(\)/);
@@ -606,6 +618,10 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(ui, /requestIndependentTranscriptionSource\(analyzedUrl, formatsController\.signal\)/);
     assert.match(ui, /transcriptionSource,\s*infoOnly: false/);
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
+    assert.match(server, /type: 'audio', sourceUrl, formatId: internalId/);
+    assert.match(server, /X-Extraction-Provider/);
+    assert.match(server, /X-Download-Provider/);
+    assert.match(server, /X-Audio-Provider/);
     const sourceStart = server.indexOf('async function resolveAudioSourceForTranscription(formatToken)');
     const sourceEnd = server.indexOf("\napp.post('/api/download-audio'", sourceStart);
     const sourceResolver = server.slice(sourceStart, sourceEnd);

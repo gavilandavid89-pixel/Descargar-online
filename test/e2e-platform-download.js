@@ -83,6 +83,14 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.fallback.used=evidence.fallbackUsed;
  p.fallback.provider=evidence.fallbackProvider;
  p.formats.selectedProvider=evidence.selectedProvider;
+ if(p.extractionProvider){
+  const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
+  p.primary.provider=expectedPrimary;
+  p.primary.worked=p.extractionProvider===expectedPrimary;
+  p.primary.evidence='api_response_header';
+  p.formats.selectedProvider=p.extractionProvider;
+  if(p.extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=p.extractionProvider;p.fallback.evidence='api_response_header';}
+ }
 }
 
 function writeReport(){
@@ -224,7 +232,7 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
  try{
   const audioSelected=audioFormats[0];
   const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(600000),redirect:'follow'});
-  p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();
+  p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();p.audio.provider=audioResponse.headers.get('x-audio-provider')||null;
   if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
   if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
   const reader=audioResponse.body?.getReader();if(!reader)throw new Error('Descarga MP3 sin cuerpo');
@@ -237,7 +245,7 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
   if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
   p.audio.success=true;p.audio.bytes=bytes;p.audio.elapsedMs=Date.now()-started;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
   report.summary.audioPassed++;
-  console.log('AUDIO_OK '+platform+' provider=no-verificado ms='+p.audio.elapsedMs+' bytes='+bytes);
+  console.log('AUDIO_OK '+platform+' provider='+(p.audio.provider||'no-verificado')+' ms='+p.audio.elapsedMs+' bytes='+bytes);
  }catch(error){
   p.audio.error=String(error?.message||error);p.audio.elapsedMs=Date.now()-started;
   report.summary.audioFailed++;
@@ -256,6 +264,16 @@ async function testPlatform(platform,rawUrl,hosts){
   if(platform==='youtube') p.remoteAnalysis={status:'deferred_until_download',diagnosticOnly:true,reason:'signed stream is not byte-range safe'};
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
+   const extractionProvider=String(fr.response.headers.get('x-extraction-provider')||'').toLowerCase();
+   if(extractionProvider){
+    p.extractionProvider=extractionProvider;
+    p.formats.selectedProvider=extractionProvider;
+    const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
+    p.primary.provider=expectedPrimary;
+    p.primary.worked=extractionProvider===expectedPrimary;
+    p.primary.evidence='api_response_header';
+    if(extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=extractionProvider;p.fallback.evidence='api_response_header';}
+   }
   if(!fr.response.ok){
    if(platform==='youtube' && fr.data.failureCode==='PROVIDER_UNAVAILABLE' && (REMOTE_SERVICE||youtubeProviderUnavailable(logStartIndex))){
     p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'formats',failureCode:fr.data.failureCode,message:fr.data.error||null,evidence:REMOTE_SERVICE?'public_api_failure_code':'server_logs'};
@@ -316,7 +334,7 @@ async function testPlatform(platform,rawUrl,hosts){
   }
   const ds=Date.now();
   const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
-  p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=null;
+  p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=response.headers.get('x-download-provider')||p.formats.selectedProvider||null;
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
   if(!response.ok){
    const failureBody=(await response.text()).slice(0,1000);
@@ -385,7 +403,7 @@ async function testPlatform(platform,rawUrl,hosts){
    throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+reportedWidth+' px)');
   p.download.success=true;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
-  p.download.selectedProvider=p.formats.selectedProvider||null;
+  p.download.selectedProvider=p.download.selectedProvider||p.formats.selectedProvider||null;
   const ls=logs();
   const platformLogLines=ls.slice(logStartIndex);
   const readTimingEvents=marker=>platformLogLines.filter(line=>line.includes(marker)).map(line=>{
@@ -407,7 +425,7 @@ async function testPlatform(platform,rawUrl,hosts){
   if(mline){const i=mline.indexOf('{');if(i>=0)try{p.download.quality=JSON.parse(mline.slice(i))}catch{}}
   await verifyAudioDownload(platform,rawUrl,audioFormats,p);
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
-  console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' ms='+p.download.elapsedMs+' bytes='+bytes);
+  console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' audioProvider='+(p.audio.provider||'unknown')+' ms='+p.download.elapsedMs+' bytes='+bytes);
  }catch(e){if(audioFormats.length&&!p.audio.tested)await verifyAudioDownload(platform,rawUrl,audioFormats,p);p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';console.error('PLATFORM_FAILED '+platform+': '+p.error)}
  finally{
   p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();

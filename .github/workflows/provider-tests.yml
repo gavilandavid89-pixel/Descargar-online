@@ -113,21 +113,33 @@ jobs:
 
       - name: Verify distro FFprobe for comparison
         run: /usr/bin/ffprobe -version
-      - name: Wait for the deployed Render service
+      - name: Wait for the exact deployed Render revision to stabilize
         env:
           DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
+          EXPECTED_RENDER_COMMIT: ${{ github.ref == 'refs/heads/main' && github.sha || '' }}
         run: |
-          for attempt in $(seq 1 60); do
+          expected="${EXPECTED_RENDER_COMMIT:-}"
+          stable=0
+          last_commit=""
+          for attempt in $(seq 1 80); do
             status=$(curl --silent --show-error --output /tmp/render-health.json --write-out '%{http_code}' "$DOWNLOADER_BASE_URL/api/health" || true)
-            if [ "$status" = "200" ]; then
-              echo "Deployed Render service is healthy."
-              cat /tmp/render-health.json
-              exit 0
+            commit=$(node -e "try { process.stdout.write(require('/tmp/render-health.json').commit || '') } catch {}")
+            if [ "$status" = "200" ] && { [ -z "$expected" ] || [ "$commit" = "$expected" ]; }; then
+              if [ "$commit" = "$last_commit" ]; then stable=$((stable + 1)); else stable=1; fi
+              last_commit="$commit"
+              echo "Render healthy on commit ${commit:-unknown}; stable check ${stable}/3."
+              if [ "$stable" -ge 3 ]; then
+                cat /tmp/render-health.json
+                exit 0
+              fi
+            else
+              stable=0
+              last_commit="$commit"
+              echo "Waiting for exact Render revision ($attempt/80); HTTP ${status:-unavailable}; deployed=${commit:-unknown}; expected=${expected:-any}."
             fi
-            echo "Waiting for Render deploy ($attempt/60); HTTP ${status:-unavailable}"
             sleep 15
           done
-          echo "Render service did not become healthy within 15 minutes."
+          echo "Render service did not reach the expected stable revision within 20 minutes."
           cat /tmp/render-health.json 2>/dev/null || true
           exit 1
       - name: Test each supplied platform through /api/formats and /api/download-best

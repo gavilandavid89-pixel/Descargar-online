@@ -28,6 +28,7 @@ const { getTranscriptionFormatSelector } = require('./transcription/source-forma
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
 const { getBestProgressiveDirectFormat } = require('./browser-direct-delivery');
+const { createSelectionToken, readSelectionToken } = require('./selection-token');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -40,11 +41,16 @@ const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
 // ni conserva resultados entre peticiones; desaparece cuando el objeto se libera.
 const providerContextByData = new WeakMap();
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
-const publicFormatTokens = new Map();
-const publicAudioFormatTokens = new Map();
-// Transcription gets its own short-lived capability; it is not a download/audio-track token.
+// Video/audio selection capabilities are encrypted and self-contained across Render instances.
 const publicTranscriptionSourceTokens = new Map();
 const transcriptionSourceTokenRateLimits = new Map();
+const localSelectionTokenSecret = process.env.RENDER_SERVICE_ID ? '' : crypto.randomBytes(32).toString('hex');
+function getSelectionTokenSecret() {
+    const secret = String(process.env.SELECTION_TOKEN_SECRET || localSelectionTokenSecret);
+    if (Buffer.byteLength(secret) < 32) throw new Error('SELECTION_TOKEN_SECRET debe contener al menos 32 bytes.');
+    return secret;
+}
+
 function allowTranscriptionSourceTokenRequest(req) {
     const now = Date.now();
     const windowMs = 60 * 60 * 1000;
@@ -1992,6 +1998,10 @@ app.post('/api/info', async (req, res) => {
         console.info('[analysis success]', JSON.stringify({
             diagnosticId, platform, formats: Array.isArray(data.formats) ? data.formats.length : 0
         }));
+        const extractionProvider = providerContextByData.get(data)?.providerName || data.extractionProvider || null;
+        if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
+            res.setHeader('X-Extraction-Provider', extractionProvider);
+        }
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
@@ -2740,12 +2750,12 @@ function toPublicAudioFormat(format, sourceUrl) {
     const internalId = String(result.formatId || '');
     delete result.formatId;
     const now = Date.now();
-    for (const [token, entry] of publicAudioFormatTokens) if (entry.expiresAt <= now) publicAudioFormatTokens.delete(token);
-    const token = internalId && sourceUrl ? crypto.randomBytes(18).toString('hex') : '';
-    const permissionExpiresAt = token ? getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS) : null;
-    if (token) publicAudioFormatTokens.set(token, {
-        sourceUrl, formatId: internalId, fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt
-    });
+    const permissionExpiresAt = internalId && sourceUrl
+        ? getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS) : null;
+    const token = permissionExpiresAt ? createSelectionToken({
+        type: 'audio', sourceUrl, formatId: internalId,
+        fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt
+    }, getSelectionTokenSecret()) : '';
     return {
         ...result,
         ...(token ? { formatId: token, permissionExpiresAt } : {}),
@@ -2795,21 +2805,21 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosti
         'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
     ]) delete publicFormat[key];
     const now = Date.now();
-    for (const [token, entry] of publicFormatTokens) {
-        if (entry.expiresAt <= now) publicFormatTokens.delete(token);
-    }
     const internalId = String(internalFormatId || '');
-    let publicToken = internalId && sourceUrl ? tokenMap?.get(internalId) : '';
-    if (internalId && sourceUrl && !publicToken) {
-        publicToken = crypto.randomBytes(18).toString('hex');
-        tokenMap?.set(internalId, publicToken);
+    let cachedToken = internalId && sourceUrl ? tokenMap?.get(internalId) : null;
+    if (cachedToken && cachedToken.expiresAt <= now) {
+        tokenMap?.delete(internalId);
+        cachedToken = null;
     }
-    const permissionExpiresAt = publicToken
-        ? getTemporaryPermissionExpiresAt(now, PUBLIC_FORMAT_PERMISSION_TTL_MS)
-        : null;
-    if (publicToken) publicFormatTokens.set(publicToken, {
-        sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt
-    });
+    let permissionExpiresAt = cachedToken?.expiresAt || null;
+    let publicToken = cachedToken?.token || '';
+    if (internalId && sourceUrl && !publicToken) {
+        permissionExpiresAt = getTemporaryPermissionExpiresAt(now, PUBLIC_FORMAT_PERMISSION_TTL_MS);
+        publicToken = createSelectionToken({
+            type: 'video', sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt
+        }, getSelectionTokenSecret());
+        tokenMap?.set(internalId, { token: publicToken, expiresAt: permissionExpiresAt });
+    }
     const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
     return {
         ...publicFormat,
@@ -2894,6 +2904,10 @@ app.post('/api/formats', async (req, res) => {
         const data = await getInfo(url, platform, true, analysisController.signal, diagnosticId);
         const providerContext = providerContextByData.get(data) || null;
         if (providerContext) providerContext.diagnosticId = diagnosticId;
+        const extractionProvider = providerContext?.providerName || data.extractionProvider || null;
+        if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
+            res.setHeader('X-Extraction-Provider', extractionProvider);
+        }
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
             : null;
@@ -3759,7 +3773,7 @@ async function runFfmpeg(args, options = {}) {
 async function resolveAudioSourceForTranscription(formatToken) {
     const token = String(formatToken || '');
     const independentSource = publicTranscriptionSourceTokens.get(token);
-    const audioSelection = publicAudioFormatTokens.get(token);
+    const audioSelection = readSelectionToken(token, getSelectionTokenSecret(), 'audio');
     const tokenEntry = independentSource || audioSelection;
     if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
     const url = tokenEntry.sourceUrl;
@@ -3831,8 +3845,8 @@ async function resolveAudioSourceForTranscription(formatToken) {
 app.post('/api/download-audio', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const token = String(req.body?.formatId || '');
-    const tokenEntry = publicAudioFormatTokens.get(token);
-    if (!url || !tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
+    const tokenEntry = readSelectionToken(token, getSelectionTokenSecret(), 'audio');
+    if (!url || !tokenEntry || tokenEntry.sourceUrl !== url) {
         return res.status(400).json({ error: 'La selección de audio caducó. Analiza el enlace otra vez.' });
     }
     try { await assertPublicHttpUrl(url); }
@@ -3856,6 +3870,8 @@ app.post('/api/download-audio', async (req, res) => {
         let selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
             availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
+        const audioProvider = String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
+        res.setHeader('X-Audio-Provider', audioProvider);
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
@@ -4021,8 +4037,8 @@ app.post('/api/download-best', async (req, res) => {
     let requestedFormatId = '';
     let requestedTokenEntry = null;
     if (requestedPublicFormatId) {
-        const tokenEntry = publicFormatTokens.get(requestedPublicFormatId);
-        if (!tokenEntry || tokenEntry.expiresAt <= Date.now() || tokenEntry.sourceUrl !== url) {
+        const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
+        if (!tokenEntry || tokenEntry.sourceUrl !== url) {
             return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
         }
         requestedFormatId = tokenEntry.formatId;
@@ -4099,6 +4115,8 @@ app.post('/api/download-best', async (req, res) => {
         }
 
         let selectedHeight = Number(selected.height);
+        const selectedProvider = String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'));
+        res.setHeader('X-Download-Provider', selectedProvider);
         console.log('[download selection]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
             requestedFormatId: requestedFormatId || null,
