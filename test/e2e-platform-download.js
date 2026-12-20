@@ -111,6 +111,7 @@ function writeReport(){
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
+  if(p.download?.concurrentDirectProbe)out.push('- Concurrencia de transferencias CDN (2 lecturas simultáneas): '+JSON.stringify(p.download.concurrentDirectProbe));
   if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
   out.push('','### Formatos devueltos','','| Proveedor (si verificable) | ID público | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
@@ -118,6 +119,38 @@ function writeReport(){
   out.push('');
  }
  fs.writeFileSync(MD_PATH,out.join('\n'));
+}
+async function runDirectConcurrencyProbe(directUrl) {
+ const concurrency=2, started=Date.now();
+ try {
+  const target=new URL(String(directUrl||''));
+  if(target.protocol!=='https:')throw new Error('el enlace firmado no es HTTPS');
+  // Reuse the already-issued provider URL. Do not call /api/download-best
+  // again: that would trigger more provider extractions and can consume a
+  // one-time/rate-limited URL, contaminating the platform download result.
+  const transfers=await Promise.all(Array.from({length:concurrency},async(_,index)=>{
+   const transferStarted=Date.now();
+   const response=await fetch(target.toString(),{signal:AbortSignal.timeout(240000),redirect:'follow'});
+   if(!response.ok)throw new Error('CDN HTTP '+response.status+' en transferencia '+(index+1));
+   const finalUrl=new URL(response.url);
+   if(finalUrl.protocol!=='https:')throw new Error('el CDN terminó fuera de HTTPS');
+   const reader=response.body?.getReader();
+   if(!reader)throw new Error('CDN sin cuerpo');
+   let bytes=0;
+   try{
+    while(true){
+     const chunk=await reader.read();if(chunk.done)break;
+     bytes+=chunk.value?.byteLength||0;
+     if(bytes>MAX_BYTES){await reader.cancel();throw new Error('el clip supera 50 MB')}
+    }
+   }finally{try{reader.releaseLock()}catch{}}
+   if(bytes<1024)throw new Error('el CDN entregó menos de 1 KB');
+   return {request:index+1,host:finalUrl.hostname,bytes,elapsedMs:Date.now()-transferStarted};
+  }));
+  return {status:'passed',concurrency,source:'existing_provider_redirect',host:target.hostname,transfers,bytesDeliveredByProvider:transfers.reduce((n,x)=>n+x.bytes,0),bytesRelayedByServer:0,elapsedMs:Date.now()-started};
+ } catch(error) {
+  return {status:'warning',concurrency,error:String(error?.message||error).slice(0,350),elapsedMs:Date.now()-started};
+ }
 }
 async function post(path,payload,timeout){
  const start=Date.now();const response=await fetch(BASE_URL+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)});
@@ -308,7 +341,23 @@ async function testPlatform(platform,rawUrl,hosts){
   const widthKnown=reportedWidth>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
   const heightMatches=expectedQualityHeight===0?qualityHeight>0:(widthKnown?actualHeight===expectedQualityHeight:qualityHeight===expectedQualityHeight);
-  const headerMatches=actualHeightHeader===actualHeight;
+  const finalResponseOrigin = (() => {
+   try { return new URL(response.url).origin; } catch { return new URL(BASE_URL).origin; }
+  })();
+  const directExternalDelivery = finalResponseOrigin !== new URL(BASE_URL).origin;
+  const finalResponseProtocol = (() => {
+   try { return new URL(response.url).protocol; } catch { return ''; }
+  })();
+  // A provider redirect ends at the CDN, whose response cannot carry our
+  // server-only X-Actual-Height header. FFprobe remains the source of truth.
+  const headerMatches = directExternalDelivery
+   ? finalResponseProtocol === 'https:'
+   : actualHeightHeader === actualHeight;
+  p.download.deliveryMode = directExternalDelivery ? 'provider_direct' : 'server_delivery';
+  if(directExternalDelivery){
+   p.download.concurrentDirectProbe=await runDirectConcurrencyProbe(response.url);
+   console.log('DIRECT_CONCURRENCY '+platform+' '+JSON.stringify(p.download.concurrentDirectProbe));
+  }
   const widthMatches=!widthKnown||actualWidth===reportedWidth;
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
