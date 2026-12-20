@@ -196,40 +196,28 @@ test('los permisos de vídeo conservan solo la identidad de selección y fuerzan
     assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache/);
 });
 
-test('los vídeos de GenDownload se descargan y procesan en el servidor, nunca se redirigen al navegador', () => {
+test('GenDownload se entrega directamente cuando el enlace firmado pasa la política y conserva la ruta segura de respaldo', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
-    assert.match(source, /GENDOWNLOAD_HEADERS_TIMEOUT/);
-    assert.match(source, /GENDOWNLOAD_FIRST_BYTE_TIMEOUT/);
-    assert.match(source, /GENDOWNLOAD_BODY_IDLE_TIMEOUT/);
-    assert.doesNotMatch(source, /downloadYoutubeGenDownloadFallback/);
-    assert.match(source, /getGenDownloadInfo\(url, platform, downloadAbortController\.signal, \{/);
-    assert.match(source, /String\(item\.formatId\) === String\(selected\.formatId\)/);
-    assert.match(source, /refreshedCandidate\.label.*providerFormat\.label/);
-    assert.match(source, /firstByteTimeoutMs: 60000/);
-    assert.match(source, /https\.request\(parsed, \{/);
-    assert.match(source, /lookup: \(_hostname, lookupOptions, callback\)/);
-    assert.match(source, /transport: 'https_pinned_ipv4'/);
-    assert.match(source, /isAllowedGenDownloadStreamUrl\(nextUrl\)/);
-    assert.match(source, /socket\.once\('secureConnect'/);
-    assert.match(source, /const maxBytes = 512 \* 1024 \* 1024/);
+    assert.match(source, /isAllowedGenDownloadStreamUrl\(providerFormat\.url\)/);
+    assert.match(source, /return providerFormat\.url/);
+    assert.match(source, /res\.redirect\(302, browserDirectUrl\)/);
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
-    const providerBlock = source.slice(
-        source.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))"),
-        source.indexOf('const browserDirectUrl', source.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))"))
-    );
-    assert.doesNotMatch(providerBlock, /res\.redirect/);
+    assert.match(source, /firstByteTimeoutMs: 60000/);
 });
 
-test('ninguna plataforma entrega archivos sin inspección mediante redirección directa', () => {
+test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS completos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const start = source.indexOf('async function getBrowserDirectUrl()');
-    const end = source.indexOf('async function probeMedia(', start);
-    assert.ok(start >= 0 && end > start);
-    assert.match(source.slice(start, end), /return null/);
-    assert.match(source, /const browserDirectUrl = providerDownloadResult \? null : await getBrowserDirectUrl/);
-    assert.match(source, /La entrega directa al navegador queda deshabilitada/);
+    const policy = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
+    assert.match(source, /rawFormatsById/);
+    assert.match(source, /getSafeProgressiveDirectUrl\(rawFormat\)/);
+    assert.match(source, /selected\.hasAudio !== true/);
+    assert.match(source, /const browserDirectUrl = await getBrowserDirectUrl\(url, platform, selected, downloadAbortController\.signal, info\)/);
+    assert.match(policy, /format\.fragments/);
+    assert.match(policy, /format\.http_headers/);
+    assert.match(policy, /parsed\.protocol !== 'https:'/);
+    assert.match(policy, /format\.has_drm/);
 });
 
 test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia de streams', () => {
