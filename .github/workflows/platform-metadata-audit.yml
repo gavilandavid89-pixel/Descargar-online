@@ -35,11 +35,19 @@ jobs:
           GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
           YTDLP_METADATA_TIMEOUT_MS: 180000
         run: node test/platform-metadata-audit.js
+      - name: Verify GenDownload browser delivery probe syntax
+        run: node --check test/gendownload-direct-browser-audit.js
+      - name: Probe one fresh GenDownload link as a browser navigation
+        env:
+          GENDOWNLOAD_DIRECT_AUDIT_OUT: /tmp/gendownload-direct-audit.json
+        run: node test/gendownload-direct-browser-audit.js
       - name: Upload redacted metadata report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: remaining-platform-metadata-audit
-          path: /tmp/platform-metadata-audit.json
+          path: |
+            /tmp/platform-metadata-audit.json
+            /tmp/gendownload-direct-audit.json
           if-no-files-found: ignore
           retention-days: 7
