@@ -14,13 +14,14 @@ const PLATFORM_TESTS = [
  ['reddit',process.env.TEST_REDDIT_URL,['reddit.com','redd.it']]
 ].filter(([,url])=>String(url||'').trim());
 const BASE_URL=process.env.DOWNLOADER_BASE_URL||'http://127.0.0.1:3000';
-const LOG_PATH='/tmp/downloader-server.log';
+const REMOTE_SERVICE=process.env.DOWNLOADER_REMOTE_SERVICE==='1';
+const LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH||'/tmp/downloader-server.log';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,executionTarget:REMOTE_SERVICE?'deployed_service':'local_server',limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -29,12 +30,15 @@ function allowedUrl(platform,raw,hosts){
  if(!hosts.some(h=>host===h||host.endsWith('.'+h)))throw new Error('Host no corresponde a '+platform+': '+host);
  return u;
 }
-function logs(){return fs.existsSync(LOG_PATH)?fs.readFileSync(LOG_PATH,'utf8').split(/\r?\n/):[]}
+function logs(){return !REMOTE_SERVICE&&fs.existsSync(LOG_PATH)?fs.readFileSync(LOG_PATH,'utf8').split(/\r?\n/):[]}
 function eventsFor(lines,id,platform){
  return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
 function youtubeProviderUnavailable(logStartIndex) {
+ // The deployed public API does not expose private server logs. Never infer
+ // provider-specific rejection from an HTTP status alone in remote mode.
+ if(REMOTE_SERVICE)return false;
  const recent=logs().slice(logStartIndex);
  const providerFailure=recent.some(line=>
   (line.includes('[provider attempt failed]') && line.includes('"provider":"gendownload"')) ||
@@ -73,7 +77,7 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.primary.rawFormats=evidence.rawFormats;
  p.primary.normalizedFormats=evidence.normalizedFormats;
  p.primary.elapsedMs=evidence.elapsedMs;
- p.primary.evidence=ev.length?'server_logs':'unavailable';
+ p.primary.evidence=ev.length?'server_logs':(REMOTE_SERVICE?'remote_api_no_server_logs':'unavailable');
  p.primary.worked=evidence.primaryWorked;
  p.fallback.attempts=evidence.fallbackAttempts;
  p.fallback.used=evidence.fallbackUsed;
