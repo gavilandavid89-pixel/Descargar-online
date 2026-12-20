@@ -4,21 +4,36 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { getPlatformProviderPolicy, canUseFallback } = require('../platform-provider-policy');
 
-test('YouTube tries yt-dlp first, then GenDownload sequentially, without racing providers', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  const policy = fs.readFileSync(path.join(__dirname, '..', 'platform-provider-policy.js'), 'utf8');
+test('YouTube usa exclusivamente GenDownload para extraer formatos y descargar', () => {
+  const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const policy = getPlatformProviderPolicy('youtube');
+  const youtubeStart = server.indexOf('async function getInfo(');
+  const primaryStart = server.indexOf("if (platform === 'youtube') {", youtubeStart);
+  const primaryEnd = server.indexOf('\n    try {', primaryStart);
+  const primaryBlock = server.slice(primaryStart, primaryEnd);
+  const downloadStart = server.indexOf("if (String(selected.formatId || '').startsWith('gendownload-'))");
+  const downloadEnd = server.indexOf('const browserDirectUrl', downloadStart);
+  const downloadBlock = server.slice(downloadStart, downloadEnd);
 
-  assert.doesNotMatch(source, /require\(['"]\.\/provider-race['"]\)/);
-  assert.doesNotMatch(source, /raceProviders\s*\(/);
-  assert.match(policy, /youtube:[\s\S]*?primary: 'yt-dlp',[\s\S]*?fallbacks: Object\.freeze\(\['gendownload'\]\)/);
+  assert.equal(policy.primary, 'gendownload');
+  assert.deepEqual(policy.fallbacks, []);
+  assert.equal(canUseFallback('youtube', 'yt-dlp'), false);
+  assert.ok(primaryStart > youtubeStart);
+  assert.match(primaryBlock, /tryGenDownloadProvider\('GenDownload es el proveedor exclusivo de YouTube'/);
+  assert.match(primaryBlock, /if \(result\) return result/);
+  assert.match(primaryBlock, /throw error/);
+  assert.doesNotMatch(primaryBlock, /runYtDlp\(/);
+  assert.doesNotMatch(downloadBlock, /downloadYoutubeGenDownloadFallback|runYtDlp\(/);
+  assert.doesNotMatch(server, /raceProviders\s*\(/);
+});
 
-  const youtubeStart = source.indexOf('async function getInfo(');
-  const ytDlpPrimary = source.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
-  const genDownloadFallback = source.indexOf("tryGenDownloadProvider('YouTube bloqueó yt-dlp con un desafío anti-bot'", ytDlpPrimary);
-  const alternatePlayer = source.indexOf("youtube:player_client=ios,web_safari", genDownloadFallback);
-
-  assert.ok(youtubeStart >= 0 && ytDlpPrimary > youtubeStart, 'yt-dlp must be the first YouTube extractor');
-  assert.ok(genDownloadFallback > ytDlpPrimary, 'GenDownload must only run after the yt-dlp challenge');
-  assert.ok(alternatePlayer > genDownloadFallback, 'the alternate player is attempted only after GenDownload');
+test('las plataformas distintas de YouTube usan yt-dlp y GenDownload como fallback', () => {
+  const policy = require('../platform-provider-policy');
+  for (const platform of Object.keys(policy.PLATFORM_PROVIDER_POLICIES).filter(name => name !== 'youtube')) {
+    const entry = policy.getPlatformProviderPolicy(platform);
+    assert.equal(entry.primary, 'yt-dlp', platform);
+    assert.deepEqual(entry.fallbacks, ['gendownload'], platform);
+  }
 });

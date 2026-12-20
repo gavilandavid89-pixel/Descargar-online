@@ -16,6 +16,15 @@ const formats = [
     { formatId: 'unknown1600', height: 1600, hasAudio: null, canCombineAudio: false }
 ];
 
+test('provider labels retain a verifiable quality tier when dimensions are initially unknown', () => {
+    const { getReportedQualityHeight } = require('../media-quality');
+    assert.equal(getReportedQualityHeight('720p'), 720);
+    assert.equal(getReportedQualityHeight('608p'), 608);
+    assert.equal(getReportedQualityHeight('4K'), 2160);
+    assert.equal(getReportedQualityHeight('2K'), 1440);
+    assert.equal(getReportedQualityHeight('Video'), 0);
+});
+
 test('advertises video formats with audio, without audio, or unknown audio metadata', () => {
     assert.equal(isAdvertisableVideoFormat(formats[0]), true);
     assert.equal(isAdvertisableVideoFormat(formats[3]), true);

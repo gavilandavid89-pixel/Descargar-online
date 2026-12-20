@@ -18,6 +18,15 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
 
+function getReportedQualityHeight(label) {
+    const text = String(label || '');
+    const tier = /\b(\d{3,4})p\b/i.exec(text);
+    if (tier) return Number(tier[1]);
+    if (/\b4k\b/i.test(text)) return 2160;
+    if (/\b2k\b/i.test(text)) return 1440;
+    return 0;
+}
+
 function assertDetectedVideoDimensions(actualHeight, actualWidth) {
     const height = Number(actualHeight);
     const width = Number(actualWidth);
@@ -35,4 +44,4 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth) {
     };
 }
 
-module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions };
+module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight };

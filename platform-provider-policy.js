@@ -6,12 +6,12 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     tiktok: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze(['tiktok-web'])
+        fallbacks: Object.freeze(['gendownload'])
     }),
     youtube: Object.freeze({
-        metadataProvider: 'youtube-data-api',
+        metadataProvider: 'gendownload',
         primary: 'gendownload',
-        fallbacks: Object.freeze(['yt-dlp'])
+        fallbacks: Object.freeze([])
     }),
     instagram: Object.freeze({
         metadataProvider: 'yt-dlp',
@@ -36,8 +36,16 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     reddit: Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
-        fallbacks: Object.freeze([])
-    })
+        fallbacks: Object.freeze(['gendownload'])
+    }),
+    // yt-dlp conserva la prioridad; GenDownload solo se consulta en secuencia
+    // cuando la extracción primaria falla o no produce formatos utilizables.
+    xhamster: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    pornhub: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    xvideos: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    redgifs: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    adult_extra: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
+    generic: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) })
 });
 
 const DEFAULT_POLICY = Object.freeze({

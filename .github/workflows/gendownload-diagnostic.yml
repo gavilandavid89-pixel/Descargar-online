@@ -1,0 +1,51 @@
+name: GenDownload upstream diagnostics
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      timeout_ms:
+        description: "Maximum time per GenDownload extraction request"
+        required: false
+        type: choice
+        default: "45000"
+        options:
+          - "15000"
+          - "30000"
+          - "45000"
+          - "60000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gendownload-diagnostic-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    name: Health and YouTube extraction timings
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check diagnostic runner syntax
+        run: node --check scripts/gendownload-diagnostic.js
+      - name: Probe GenDownload health and two YouTube URLs
+        env:
+          GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS: ${{ inputs.timeout_ms || '45000' }}
+          GENDOWNLOAD_DIAGNOSTIC_REPORT: /tmp/gendownload-diagnostic.json
+        run: node scripts/gendownload-diagnostic.js
+      - name: Upload sanitized diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gendownload-upstream-diagnostic
+          path: /tmp/gendownload-diagnostic.json
+          if-no-files-found: ignore
+          retention-days: 7

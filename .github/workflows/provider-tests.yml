@@ -108,6 +108,14 @@ jobs:
       - name: Install FFmpeg
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            # GitHub-hosted Ubuntu images may include Microsoft's package feed.
+            # A transient 403 from that unrelated feed must not block Ubuntu's
+            # FFmpeg packages, so disable only that feed for this ephemeral job.
+            while IFS= read -r source; do
+              [ -n "$source" ] || continue
+              sudo mv "$source" "$source.disabled"
+              echo "Temporarily disabled unrelated Microsoft APT source: $source"
+            done < <(sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
             sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 update
             sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends ffmpeg
           else
@@ -150,7 +158,7 @@ jobs:
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
-          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://youtube.com/shorts/pTJMjGRxyUI?si=RaC_PePXrRGhckiB') }}
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://vt.tiktok.com/ZSsobmdrG/') }}
           TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.instagram.com/share/BAdOVqgjWF') }}
           TEST_FACEBOOK_URL: ${{ inputs.facebook_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.facebook.com/share/r/1A5uXubex3/') }}

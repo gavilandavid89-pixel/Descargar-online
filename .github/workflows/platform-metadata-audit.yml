@@ -1,0 +1,45 @@
+name: Remaining platform metadata audit
+
+concurrency:
+  group: remaining-platform-metadata-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata-audit:
+    name: Compare yt-dlp and GenDownload metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install yt-dlp
+        run: python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Verify test harness syntax
+        run: node --check test/platform-metadata-audit.js
+      - name: Run metadata-only audit
+        env:
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
+          YTDLP_METADATA_TIMEOUT_MS: 180000
+        run: node test/platform-metadata-audit.js
+      - name: Upload redacted metadata report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remaining-platform-metadata-audit
+          path: /tmp/platform-metadata-audit.json
+          if-no-files-found: ignore
+          retention-days: 7
