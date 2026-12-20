@@ -2890,9 +2890,11 @@ app.post('/api/formats', async (req, res) => {
         // su calidad se verifica sobre el archivo recibido antes de entregarlo.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
-            error.code = data.extractionStatus === 'bot_challenge'
-                ? 'AUTH_OR_BOT_CHALLENGE'
-                : (data.extractionStatus === 'timeout' ? 'EXTRACTOR_TIMEOUT' : 'NO_FORMATS');
+            error.code = platform === 'youtube'
+                ? 'PRIMARY_PROVIDER_FAILED'
+                : (data.extractionStatus === 'bot_challenge'
+                    ? 'AUTH_OR_BOT_CHALLENGE'
+                    : (data.extractionStatus === 'timeout' ? 'EXTRACTOR_TIMEOUT' : 'NO_FORMATS'));
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
