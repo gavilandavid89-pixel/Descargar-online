@@ -27,6 +27,7 @@ const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
+const { getSafeProgressiveDirectUrl } = require('./browser-direct-delivery');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -1858,7 +1859,10 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         }))
     };
 
-    providerContextByData.set(data, { providerName: 'yt-dlp' });
+    const rawFormatsById = new Map((Array.isArray(output.formats) ? output.formats : [])
+        .filter(format => format?.format_id != null && String(format.format_id).length > 0)
+        .map(format => [String(format.format_id), format]));
+    providerContextByData.set(data, { providerName: 'yt-dlp', rawFormatsById });
     return data;
 }
 
@@ -3047,7 +3051,25 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 // La entrega directa al navegador queda deshabilitada para que todas las
 // descargas pasen por inspección, límites y normalización del servidor.
-async function getBrowserDirectUrl() {
+async function getBrowserDirectUrl(_url, _platform, selected, _signal, info) {
+    const context = providerContextByData.get(info);
+    if (!context || !selected) return null;
+
+    if (context.providerName === 'gendownload') {
+        const providerFormat = context.providerFormats?.find(item =>
+            String(item.formatId) === String(selected.formatId) &&
+            Number(item.height || 0) === Number(selected.height || 0)
+        );
+        if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) return null;
+        if (!/^(mp4|m4v|webm|mov)$/i.test(String(providerFormat.ext || ''))) return null;
+        return providerFormat.url;
+    }
+
+    if (context.providerName === 'yt-dlp') {
+        const rawFormat = context.rawFormatsById?.get(String(selected.formatId || ''));
+        if (selected.hasAudio !== true || String(selected.acodec || '').toLowerCase() === 'none') return null;
+        return getSafeProgressiveDirectUrl(rawFormat);
+    }
     return null;
 }
 
@@ -4076,9 +4098,27 @@ app.post('/api/download-best', async (req, res) => {
             extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
         }));
 
-        // Las descargas de proveedores externos nunca se redirigen al navegador:
-        // se validan y descargan en un temporal privado para aplicar las mismas
-        // comprobaciones de formato, límites y normalización que a yt-dlp.
+        // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
+        // el navegador lo recibe directamente. Render solo resuelve metadatos y
+        // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
+        const browserDirectUrl = await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal, info);
+        if (browserDirectUrl) {
+            const sourceHost = new URL(browserDirectUrl).hostname;
+            updateDownloadJob(jobId, {
+                status: 'completed', phase: 'descarga directa en el navegador', percent: 100,
+                message: 'El proveedor entrega el archivo directamente al navegador. Revisa la carpeta Descargas.'
+            });
+            res.setHeader('Cache-Control', 'no-store');
+            console.info('[provider direct delivery]', JSON.stringify({
+                provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
+                platform, selectedHeight, sourceHost, elapsedMs: Date.now() - requestStartedAt
+            }));
+            res.redirect(302, browserDirectUrl);
+            return;
+        }
+
+        // Las pistas separadas, manifiestos y formatos que requieren cabeceras
+        // especiales conservan la ruta validada/procesada en el servidor.
         let providerDownloadResult = null;
         if (String(selected.formatId || '').startsWith('cobalt-direct')) {
             throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
@@ -4196,21 +4236,6 @@ app.post('/api/download-best', async (req, res) => {
                 // se devuelve el error sin intentar una extracción alternativa con yt-dlp.
                 throw providerError;
             }
-        }
-
-        const browserDirectUrl = providerDownloadResult ? null : await getBrowserDirectUrl(url, platform, selected, downloadAbortController.signal);
-        if (browserDirectUrl) {
-            const sourceHost = new URL(browserDirectUrl).hostname;
-            updateDownloadJob(jobId, {
-                status: 'completed', phase: 'descarga directa en el navegador', percent: 100,
-                message: 'El navegador recibe el vídeo directamente desde la plataforma. Revisa la carpeta Descargas.'
-            });
-            res.setHeader('Cache-Control', 'no-store');
-            console.log('[mobile direct delivery]', JSON.stringify({
-                platform, selectedHeight, sourceHost, elapsedMs: Date.now() - requestStartedAt
-            }));
-            res.redirect(302, browserDirectUrl);
-            return;
         }
 
         updateDownloadJob(jobId, { status: 'active', phase: 'obteniendo video', percent: 65 });
