@@ -142,7 +142,7 @@ function writeReport(){
   for(const f of p.formats?.items||[]){const declared=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':''):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');const actual=f.metadataVerified&&f.actualWidth>0&&f.actualHeight>0?' · FFprobe '+f.actualWidth+'×'+f.actualHeight+' px':(f.width>0&&f.height>0?'':' (dimensiones no declaradas)');const dimensionLabel=declared+actual;out.push('| '+(f.provider||'No verificable')+' | '+f.formatId+' | '+dimensionLabel+' | '+(f.frameRate||f.fps)+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
   out.push('');
  }
- fs.writeFileSync(MD_PATH,out.join('\\n'));
+ fs.writeFileSync(MD_PATH,out.join('\n'));
 }
 async function runDirectConcurrencyProbe(directUrl) {
  const concurrency=2, started=Date.now();
