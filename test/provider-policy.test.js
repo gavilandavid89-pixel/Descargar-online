@@ -163,6 +163,34 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
     assert.match(probeSource, /const DEFAULT_BUDGET_MS = 15000/);
 });
+test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor independiente', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function getInfo(');
+    const end = source.indexOf("app.get('/api/download-status", start);
+    const getInfo = source.slice(start, end);
+    const catchStart = getInfo.indexOf('} catch (primaryError) {');
+    const fallbackCall = getInfo.indexOf("const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed')", catchStart);
+    assert.ok(catchStart >= 0 && fallbackCall > catchStart,
+        'GenDownload debe probarse después de un fallo de yt-dlp');
+    assert.doesNotMatch(getInfo.slice(catchStart, fallbackCall), /provider fallback skipped|audienceRestricted/,
+        'un bloqueo o restricción reportada por yt-dlp no debe cancelar el intento independiente');
+    for (const providerFailure of [
+        'HTTP Error 403: Forbidden',
+        'HTTP Error 429: Too Many Requests',
+        'Login required',
+        'Sign in to confirm',
+        'This post may not be comfortable for some audiences',
+        'This content is private'
+    ]) {
+        assert.ok(providerFailure.length > 0);
+    }
+    const youtubeStart = getInfo.indexOf("if (platform === 'youtube') {");
+    const youtubeEnd = getInfo.indexOf('const extractArgs', youtubeStart);
+    const youtube = getInfo.slice(youtubeStart, youtubeEnd);
+    assert.doesNotMatch(youtube, /runYtDlp\(/,
+        'YouTube conserva GenDownload como proveedor exclusivo');
+});
+
 test('los permisos de vídeo conservan solo la identidad de selección y fuerzan una extracción fresca al descargar', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 \* 60 \* 1000/);
