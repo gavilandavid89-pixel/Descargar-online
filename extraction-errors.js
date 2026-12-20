@@ -41,10 +41,10 @@ function classifyExtractionFailure(platform, detail) {
     // YouTube depende exclusivamente de GenDownload. Si el proveedor no responde
     // o no entrega enlaces/formatos, clasificarlo como indisponibilidad upstream;
     // nunca convertirlo en error interno ni habilitar yt-dlp como respaldo.
-    if (/PRIMARY_PROVIDER_FAILED|gendownload.{0,100}(?:no devolvi[oó] datos|no pudo extraer|no devolvi[oó] formatos|sin enlaces|no links|no stream)|(?:no links|no stream|missing download url)/.test(text)) {
+    if (/primary_provider_failed|gendownload.{0,100}(?:no devolvi[oó] datos|no pudo extraer|no devolvi[oó] formatos|sin enlaces|no links|no stream)|(?:no links|no stream|missing download url)/.test(text)) {
         return result('PROVIDER_UNAVAILABLE', 'unknown', 'GenDownload no pudo proporcionar enlaces de descarga para este vídeo. Inténtalo más tarde.');
     }
-    if (/GENDOWNLOAD_(?:HEADERS|FIRST_BYTE|SOCKET_IDLE|BODY_IDLE)_TIMEOUT|GENDOWNLOAD_HTTP_5\\d\\d/.test(text)) {
+    if (/gendownload_(?:headers|first_byte|socket_idle|body_idle)_timeout|gendownload_http_5\d\d/.test(text)) {
         return result('PROVIDER_UNAVAILABLE', 'unknown', 'GenDownload no pudo entregar el archivo. Inténtalo más tarde.');
     }
 
