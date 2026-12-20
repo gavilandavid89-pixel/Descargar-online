@@ -196,11 +196,11 @@ test('los permisos de vídeo conservan solo la identidad de selección y fuerzan
     assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache/);
 });
 
-test('GenDownload se entrega directamente cuando el enlace firmado pasa la política y conserva la ruta segura de respaldo', () => {
+test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
     assert.match(source, /isAllowedGenDownloadStreamUrl\(providerFormat\.url\)/);
-    assert.match(source, /return \{ url: providerFormat\.url, reason: 'eligible_gendownload_stream' \}/);
+    assert.match(source, /reason: 'sequential_stream_endpoint_requires_server_delivery'/);
     assert.match(source, /sequential_stream_endpoint_requires_server_delivery/);
     assert.match(source, /new URL\(providerFormat\.url\)\.pathname/);
     assert.match(source, /res\.redirect\(302, browserDirectUrl\)/);
