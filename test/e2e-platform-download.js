@@ -83,6 +83,14 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.fallback.used=evidence.fallbackUsed;
  p.fallback.provider=evidence.fallbackProvider;
  p.formats.selectedProvider=evidence.selectedProvider;
+ if(p.extractionProvider){
+  const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
+  p.primary.provider=expectedPrimary;
+  p.primary.worked=p.extractionProvider===expectedPrimary;
+  p.primary.evidence='api_response_header';
+  p.formats.selectedProvider=p.extractionProvider;
+  if(p.extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=p.extractionProvider;p.fallback.evidence='api_response_header';}
+ }
 }
 
 function writeReport(){
