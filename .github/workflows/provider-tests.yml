@@ -46,15 +46,6 @@ on:
         description: "Public Reddit video post URL"
         required: false
         type: string
-      gendownload_timeout_ms:
-        description: "GenDownload YouTube primary timeout in milliseconds"
-        required: false
-        type: choice
-        default: "60000"
-        options:
-          - "20000"
-          - "30000"
-          - "60000"
 
 permissions:
   contents: read
@@ -88,10 +79,7 @@ jobs:
        (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
         inputs.instagram_url != '' || inputs.facebook_url != '' ||
         inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
-      github.event_name == 'pull_request' ||
-      github.ref == 'refs/heads/main' ||
-      github.ref == 'refs/heads/diagnostics/provider-e2e' ||
-      github.ref == 'refs/heads/experiment/gendownload-normalization'
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -99,12 +87,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
       - name: Install FFmpeg
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
@@ -131,49 +113,42 @@ jobs:
 
       - name: Verify distro FFprobe for comparison
         run: /usr/bin/ffprobe -version
-      - name: Install runtime dependencies
-        run: |
-          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
-          python -c "import curl_cffi; print('curl_cffi ready:', curl_cffi.__version__)"
-          curl -fL --retry 3 https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o "$RUNNER_TEMP/yt-dlp"
-          chmod 755 "$RUNNER_TEMP/yt-dlp"
-          "$RUNNER_TEMP/yt-dlp" --list-impersonate-targets | grep -qi chrome
-          npm install --no-audit --no-fund
-      - name: Start our downloader server
+      - name: Wait for the deployed Render service
         env:
-          YTDLP_BINARY: ${{ runner.temp }}/yt-dlp
-          MAX_ACTIVE_DOWNLOADS: '1'
-          GENDOWNLOAD_YOUTUBE_TIMEOUT_MS: ${{ inputs.gendownload_timeout_ms || '60000' }}
+          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
         run: |
-          nohup npm start > /tmp/downloader-server.log 2>&1 &
-          for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:3000/api/health >/dev/null; then
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --show-error --output /tmp/render-health.json --write-out '%{http_code}' "$DOWNLOADER_BASE_URL/api/health" || true)
+            if [ "$status" = "200" ]; then
+              echo "Deployed Render service is healthy."
+              cat /tmp/render-health.json
               exit 0
             fi
-            sleep 2
+            echo "Waiting for Render deploy ($attempt/60); HTTP ${status:-unavailable}"
+            sleep 15
           done
-          cat /tmp/downloader-server.log
-          echo "Downloader server did not become healthy"
+          echo "Render service did not become healthy within 15 minutes."
+          cat /tmp/render-health.json 2>/dev/null || true
           exit 1
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
-          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
-          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
-          TEST_TIKTOK_URL: ${{ inputs.tiktok_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://vt.tiktok.com/ZSsobmdrG/') }}
-          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.instagram.com/share/BAdOVqgjWF') }}
-          TEST_FACEBOOK_URL: ${{ inputs.facebook_url || ((github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/diagnostics/provider-e2e' || github.ref == 'refs/heads/experiment/gendownload-normalization') && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
+          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
+          DOWNLOADER_REMOTE_SERVICE: '1'
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || (github.ref == 'refs/heads/main' && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
+          TEST_TIKTOK_URL: ${{ inputs.tiktok_url || (github.ref == 'refs/heads/main' && 'https://vt.tiktok.com/ZSsobmdrG/') }}
+          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/BAdOVqgjWF') }}
+          TEST_FACEBOOK_URL: ${{ inputs.facebook_url || (github.ref == 'refs/heads/main' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
           # X stays opt-in until a public test post with a verified audio/video stream is available.
           TEST_X_URL: ${{ inputs.x_url }}
           TEST_DOUYIN_URL: ${{ inputs.douyin_url }}
           TEST_REDDIT_URL: ${{ inputs.reddit_url }}
         run: node test/e2e-platform-download.js
-      - name: Upload complete provider test report and server diagnostics
+      - name: Upload deployed-service provider test report and downloaded media
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: provider-download-diagnostics
           path: |
-            /tmp/downloader-server.log
             /tmp/provider-test-report.json
             /tmp/provider-test-report.md
             /tmp/provider-downloads/

@@ -485,16 +485,21 @@ test('la etiqueta de resolución prefiere dimensiones verificables y conserva la
     assert.match(helper, /H: .* px/);
 });
 
-test('las pruebas reales de descarga se ejecutan en PR hacia main y al actualizar main', () => {
+test('las pruebas reales de descarga usan el servicio Render desplegado y no ejecutan E2E remoto en PR', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
     assert.match(workflow, /pull_request:\s*\n\s*branches:\s*\n\s*- main/);
-    assert.match(workflow, /github\.event_name == 'pull_request'/);
-    assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
+    const start = workflow.indexOf('  real-download:');
+    assert.ok(start >= 0, 'debe existir el job de descargas reales');
+    const remoteJob = workflow.slice(start);
+    assert.doesNotMatch(remoteJob, /github\.event_name == 'pull_request'/);
+    assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
+    assert.match(remoteJob, /Wait for the deployed Render service/);
+    assert.match(remoteJob, /DOWNLOADER_BASE_URL: https:\/\/descargar-online\.onrender\.com/);
+    assert.match(remoteJob, /DOWNLOADER_REMOTE_SERVICE: '1'/);
     for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
-        assert.match(workflow, new RegExp('TEST_' + platform + '_URL:'));
+        assert.match(remoteJob, new RegExp('TEST_' + platform + '_URL:'));
     }
 });
-
 test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor solo dé un nivel de calidad', () => {
     const source = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
     assert.match(source, /verifiedByFfprobe:\s*true/);
