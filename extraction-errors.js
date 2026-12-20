@@ -48,6 +48,12 @@ function classifyExtractionFailure(platform, detail) {
         return result('PROVIDER_UNAVAILABLE', 'unknown', 'GenDownload no pudo entregar el archivo. Inténtalo más tarde.');
     }
 
+    // Cualquier fallo tipado del transporte GenDownload pertenece al proveedor
+    // upstream (incluidos HTTP 4xx, DNS, MIME inesperado y transferencias cortadas).
+    if (/gendownload_[a-z0-9_]+/.test(text)) {
+        return result('PROVIDER_UNAVAILABLE', 'unknown', 'GenDownload no pudo entregar un enlace de descarga válido para este vídeo. Inténtalo más tarde.');
+    }
+
     // Restricciones de disponibilidad confirmadas por la propia plataforma.
     if (/this (?:video|post|photo|picture|story|reel|image|content|media) is private|(?:video|post|photo|picture|image|media) is private|private (?:video|post|photo|picture|image|media)|private video|video is private|this tweet is protected|protected tweet|protected account|private account|account is private|this account is private|this content is private|marcado como privado|est[aá] en privado|v[ií]deo.*privad|video.*privad|foto.*privad|imagen.*privad|publicaci[oó]n.*privad|publicaci[oó]n.*protegida|contenido.*privado/.test(text)) {
         return result('PRIVATE_CONTENT', 'private', platform === 'x'
