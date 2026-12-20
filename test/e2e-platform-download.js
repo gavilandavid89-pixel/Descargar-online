@@ -308,7 +308,19 @@ async function testPlatform(platform,rawUrl,hosts){
   const widthKnown=reportedWidth>0;
   const qualityHeight=Math.min(actualWidth,actualHeight);
   const heightMatches=expectedQualityHeight===0?qualityHeight>0:(widthKnown?actualHeight===expectedQualityHeight:qualityHeight===expectedQualityHeight);
-  const headerMatches=actualHeightHeader===actualHeight;
+  const finalResponseOrigin = (() => {
+   try { return new URL(response.url).origin; } catch { return new URL(BASE_URL).origin; }
+  })();
+  const directExternalDelivery = finalResponseOrigin !== new URL(BASE_URL).origin;
+  const finalResponseProtocol = (() => {
+   try { return new URL(response.url).protocol; } catch { return ''; }
+  })();
+  // A provider redirect ends at the CDN, whose response cannot carry our
+  // server-only X-Actual-Height header. FFprobe remains the source of truth.
+  const headerMatches = directExternalDelivery
+   ? finalResponseProtocol === 'https:'
+   : actualHeightHeader === actualHeight;
+  p.download.deliveryMode = directExternalDelivery ? 'provider_direct' : 'server_delivery';
   const widthMatches=!widthKnown||actualWidth===reportedWidth;
   p.download.qualityMatch={
    qualityTier:String(selected.quality||''),
