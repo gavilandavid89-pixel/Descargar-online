@@ -3067,7 +3067,8 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
         // Keep it on the validated server-transfer path instead of redirecting
         // users to a stream URL that may stall or fail after the redirect.
         try {
-            if (new URL(providerFormat.url).pathname.replace(/\\/+$/, '') === '/api/stream') {
+            const streamPath = new URL(providerFormat.url).pathname;
+            if (streamPath === '/api/stream' || streamPath === '/api/stream/') {
                 return { url: null, reason: 'sequential_stream_endpoint_requires_server_delivery' };
             }
         } catch { return { url: null, reason: 'invalid_gendownload_stream_url' }; }
