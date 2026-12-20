@@ -38,7 +38,8 @@ function youtubeProviderUnavailable(logStartIndex) {
  const recent=logs().slice(logStartIndex);
  const providerFailure=recent.some(line=>
   (line.includes('[provider attempt failed]') && line.includes('"provider":"gendownload"')) ||
-  (line.includes('[download failed]') && /GenDownload|GENDOWNLOAD_|PRIMARY_PROVIDER_FAILED/i.test(line))
+  (line.includes('[download failed]') && /GenDownload|GENDOWNLOAD_|PRIMARY_PROVIDER_FAILED/i.test(line)) ||
+  (line.includes('[formats failed]') && /PRIMARY_PROVIDER_FAILED/i.test(line))
  );
  const ytDlpAttempt=recent.some(line=>
   line.includes('[extractor attempt]') && line.includes('"platform":"youtube"')
