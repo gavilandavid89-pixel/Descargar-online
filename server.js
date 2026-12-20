@@ -1666,6 +1666,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
 
     let genDownloadAttempted = false;
     let genDownloadFailure = null;
+    const createProviderUnavailableError = primaryError => {
+        if (!genDownloadFailure) return primaryError;
+        const unavailable = new Error('PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
+        unavailable.code = 'PROVIDER_UNAVAILABLE';
+        unavailable.providerError = String(genDownloadFailure?.message || genDownloadFailure).slice(0, 1000);
+        unavailable.cause = primaryError;
+        return unavailable;
+    };
+
     const tryGenDownloadProvider = async (reason, providerSignal = signal) => {
         if (genDownloadAttempted ||
             (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
@@ -1786,14 +1795,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             fallback: reason => tryGenDownloadProvider(reason)
         });
         if (fallback) return fallback;
-        if (genDownloadFailure) {
-            const unavailable = new Error('PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
-            unavailable.code = 'PROVIDER_UNAVAILABLE';
-            unavailable.providerError = String(genDownloadFailure?.message || genDownloadFailure).slice(0, 1000);
-            unavailable.cause = primaryError;
-            throw unavailable;
-        }
-        throw primaryError;
+        throw createProviderUnavailableError(primaryError);
     }
 
     if (isAdultVideoPlatform(platform)) {
@@ -1806,7 +1808,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
                 fallback: reason => tryGenDownloadProvider(reason)
             });
             if (fallback) return fallback;
-            throw error;
+            throw createProviderUnavailableError(error);
         }
         console.info('[adult public video check]', JSON.stringify({
             diagnosticId, platform, availability: availability || 'not-reported',
@@ -1828,7 +1830,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             fallback: reason => tryGenDownloadProvider(reason)
         });
         if (fallback) return fallback;
-        throw new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.');
+        throw createProviderUnavailableError(new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.'));
     }
 
     const data = {
