@@ -27,7 +27,7 @@ const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
-const { getProgressiveDirectDecision } = require('./browser-direct-delivery');
+const { getBestProgressiveDirectFormat } = require('./browser-direct-delivery');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -3067,11 +3067,12 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     }
 
     if (context.providerName === 'yt-dlp') {
-        const rawFormat = context.rawFormatsById?.get(String(selected.formatId || ''));
-        if (!rawFormat) return { url: null, reason: 'yt_dlp_raw_format_not_found' };
-        // The raw yt-dlp record is authoritative: normalized hasAudio can be
-        // unknown for some extractors even when the source format has codecs.
-        return getProgressiveDirectDecision(rawFormat);
+        const rawFormats = Array.from(context.rawFormatsById?.values() || []);
+        if (!rawFormats.length) return { url: null, reason: 'yt_dlp_raw_formats_missing' };
+        // Keep the requested resolution, but inspect every raw yt-dlp variant
+        // at that exact height. A video-only DASH selection must not hide a
+        // complete progressive alternative at the same quality.
+        return getBestProgressiveDirectFormat(rawFormats, selected);
     }
     return { url: null, reason: 'unsupported_provider:' + String(context.providerName || 'unknown') };
 }
@@ -4115,14 +4116,19 @@ app.post('/api/download-best', async (req, res) => {
             res.setHeader('Cache-Control', 'no-store');
             console.info('[provider direct delivery]', JSON.stringify({
                 provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
-                platform, selectedHeight, sourceHost, elapsedMs: Date.now() - requestStartedAt
+                platform, selectedHeight, sourceHost,
+                directFormatId: directDecision.formatId || selected.formatId || null,
+                usedAlternateFormat: directDecision.usedAlternateFormat === true,
+                elapsedMs: Date.now() - requestStartedAt
             }));
             res.redirect(302, browserDirectUrl);
             return;
         }
         console.info('[provider direct delivery skipped]', JSON.stringify({
             provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
-            platform, selectedHeight, reason: directDecision.reason || 'not_eligible'
+            platform, selectedHeight, reason: directDecision.reason || 'not_eligible',
+            candidateReasons: Array.isArray(directDecision.candidateReasons)
+                ? directDecision.candidateReasons.slice(0, 12) : undefined
         }));
 
         // Las pistas separadas, manifiestos y formatos que requieren cabeceras
