@@ -44,8 +44,9 @@ const providerContextByData = new WeakMap();
 // Video/audio selection capabilities are encrypted and self-contained across Render instances.
 const publicTranscriptionSourceTokens = new Map();
 const transcriptionSourceTokenRateLimits = new Map();
+const localSelectionTokenSecret = process.env.RENDER_SERVICE_ID ? '' : crypto.randomBytes(32).toString('hex');
 function getSelectionTokenSecret() {
-    const secret = String(process.env.SELECTION_TOKEN_SECRET || '');
+    const secret = String(process.env.SELECTION_TOKEN_SECRET || localSelectionTokenSecret);
     if (Buffer.byteLength(secret) < 32) throw new Error('SELECTION_TOKEN_SECRET debe contener al menos 32 bytes.');
     return secret;
 }
@@ -2771,7 +2772,8 @@ function toPublicTranscriptionSource(sourceUrl) {
     const token = crypto.randomBytes(18).toString('hex');
     const permissionExpiresAt = getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS);
     publicTranscriptionSourceTokens.set(token, { sourceUrl, expiresAt: permissionExpiresAt });
-    return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };}
+    return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };
+}
 
 function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosticId = null) {
     // Solo publicamos tasas presentes en los metadatos de la pista original.
@@ -2902,6 +2904,10 @@ app.post('/api/formats', async (req, res) => {
         const data = await getInfo(url, platform, true, analysisController.signal, diagnosticId);
         const providerContext = providerContextByData.get(data) || null;
         if (providerContext) providerContext.diagnosticId = diagnosticId;
+        const extractionProvider = providerContext?.providerName || data.extractionProvider || null;
+        if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
+            res.setHeader('X-Extraction-Provider', extractionProvider);
+        }
         const analysisJob = platform === 'youtube'
             ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
             : null;
