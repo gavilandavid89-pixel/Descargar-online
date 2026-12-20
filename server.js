@@ -1664,6 +1664,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     let genDownloadAttempted = false;
+    let genDownloadFailure = null;
     const tryGenDownloadProvider = async (reason, providerSignal = signal) => {
         if (genDownloadAttempted ||
             (providerPolicy.primary !== 'gendownload' && !canUseFallback(platform, 'gendownload'))) return null;
@@ -1702,6 +1703,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             return data;
         } catch (error) {
             if (providerSignal?.aborted) throw error;
+            genDownloadFailure = error;
             console.warn('[provider attempt failed]', JSON.stringify({
                 diagnosticId, provider: 'gendownload',
                 role: providerPolicy.primary === 'gendownload' ? 'primary' : 'fallback',
@@ -1788,6 +1790,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         // Fallback directo: GenDownload se ejecuta solo después del fallo de yt-dlp.
         const fallback = await tryGenDownloadProvider(primaryError?.message || 'yt-dlp failed');
         if (fallback) return fallback;
+        if (genDownloadFailure) {
+            const unavailable = new Error('PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
+            unavailable.code = 'PROVIDER_UNAVAILABLE';
+            unavailable.providerError = String(genDownloadFailure?.message || genDownloadFailure).slice(0, 1000);
+            unavailable.cause = primaryError;
+            throw unavailable;
+        }
         throw primaryError;
     }
 
