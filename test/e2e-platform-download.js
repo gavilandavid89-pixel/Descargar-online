@@ -89,28 +89,40 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
   p.primary.worked=p.extractionProvider===expectedPrimary;
   p.primary.evidence='api_response_header';
   p.formats.selectedProvider=p.extractionProvider;
+  p.policy={primary:expectedPrimary,fallbacks:platform==='youtube'?[]:['gendownload'],metadataProvider:p.extractionProvider};
+  for(const item of p.formats?.items||[])item.provider=p.extractionProvider;
   if(p.extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=p.extractionProvider;p.fallback.evidence='api_response_header';}
  }
 }
 
+function redactSelectionTokens(value){
+ if(Array.isArray(value))return value.map(redactSelectionTokens);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,child])=>[key,key==='formatId'&&typeof child==='string'&&child.startsWith('v1.')?'[selection-token-redacted]':redactSelectionTokens(child)]));
+ return value;
+}
 function writeReport(){
  report.generatedAt=new Date().toISOString();
- fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
- const out=['# Informe E2E de proveedores','', 'Generado: '+report.generatedAt,
- 'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; proveedores temporalmente no disponibles: '+report.summary.providerUnavailable+'; fallos técnicos: '+report.summary.failed,
- 'Proveedor principal confirmado por logs: '+report.summary.primaryWorked+'/'+report.summary.total,
- 'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,
- 'Pruebas MP3 disponibles: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos de audio: '+report.summary.audioFailed,'',
- 'Los enlaces se muestran sin parámetros de consulta. Tiempos en milisegundos.',''];
- for(const p of report.platforms){
+ const safeReport=redactSelectionTokens(report);
+ fs.writeFileSync(JSON_PATH,JSON.stringify(safeReport,null,2));
+ const out=['# Informe E2E de proveedores','', 'Generado: '+safeReport.generatedAt,
+ 'Descargas completas: '+safeReport.summary.passed+'/'+safeReport.summary.total+'; restricciones de acceso: '+safeReport.summary.restricted+'; proveedores temporalmente no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
+ 'Proveedor principal confirmado por evidencia (logs/cabecera HTTP): '+safeReport.summary.primaryWorked+'/'+safeReport.summary.total,
+ 'Respaldo que rescató una extracción: '+safeReport.summary.fallbackRescued,
+ 'Pruebas MP3 disponibles: '+safeReport.summary.audioPassed+'/'+safeReport.summary.audioAvailable+'; fallos de audio: '+safeReport.summary.audioFailed,'',
+ 'Los enlaces se muestran sin parámetros de consulta. Los identificadores de selección se redactan porque son permisos temporales. Tiempos en milisegundos.',''];
+ for(const p of safeReport.platforms){
+  const providerMetrics=p.primary?.evidence==='api_response_header'
+   ? 'formatos públicos '+(p.formats?.count??0)+'; métricas internas no expuestas'
+   : 'tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0);
+  const providerEvidence=p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='api_response_header'?'cabecera HTTP X-Extraction-Provider':p.primary?.evidence==='remote_api_no_server_logs'?'atribución no disponible: API pública sin logs privados':'no disponibles';
   out.push('## '+p.platform+' — '+p.status,'',
    '- URL: '+(p.url||'N/D'),
    '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
    '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
    '- Política: principal '+(p.policy?.primary||'N/D')+'; respaldos configurados '+JSON.stringify(p.policy?.fallbacks||[]),
    '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
-   '- Proveedor principal ('+(p.primary?.provider||'no identificado')+'): '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0),
-   '- Evidencia del proveedor: '+(p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='remote_api_no_server_logs'?'atribución no disponible: API pública sin logs privados':'no disponibles (API pública oculta el proveedor)'),
+   '- Proveedor principal ('+(p.primary?.provider||'no identificado')+'): '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; '+providerMetrics,
+   '- Evidencia del proveedor: '+providerEvidence,
    '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
@@ -119,18 +131,18 @@ function writeReport(){
    '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
    '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
-   '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME'),
-   '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME'));
+   '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME')+'; proveedor '+(p.audio?.provider||'N/D'),
+   '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME')+'; proveedor '+(p.download?.selectedProvider||p.formats?.selectedProvider||'N/D'));
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
   if(p.download?.concurrentDirectProbe)out.push('- Concurrencia de transferencias CDN (2 lecturas simultáneas): '+JSON.stringify(p.download.concurrentDirectProbe));
   if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
   if(p.error)out.push('- Error: '+p.error);
-  out.push('','### Formatos devueltos','','| Proveedor (si verificable) | ID público | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
+  out.push('','### Formatos devueltos','','| Proveedor | ID de selección | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
   for(const f of p.formats?.items||[]){const declared=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':''):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');const actual=f.metadataVerified&&f.actualWidth>0&&f.actualHeight>0?' · FFprobe '+f.actualWidth+'×'+f.actualHeight+' px':(f.width>0&&f.height>0?'':' (dimensiones no declaradas)');const dimensionLabel=declared+actual;out.push('| '+(f.provider||'No verificable')+' | '+f.formatId+' | '+dimensionLabel+' | '+(f.frameRate||f.fps)+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
   out.push('');
  }
- fs.writeFileSync(MD_PATH,out.join('\n'));
+ fs.writeFileSync(MD_PATH,out.join('\\n'));
 }
 async function runDirectConcurrencyProbe(directUrl) {
  const concurrency=2, started=Date.now();
