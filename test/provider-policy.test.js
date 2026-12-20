@@ -770,7 +770,7 @@ test('YouTube uses GenDownload exclusively without a yt-dlp fallback', () => {
 test('la prueba E2E registra el proveedor de cada formato', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
     assert.match(e2e, /provider:f\.sourceLabel\|\|null/);
-    assert.match(e2e, /Proveedor \(si verificable\)/);
+    assert.match(e2e, /Proveedor \| ID de selección/);
 });
 
 test('el runtime de yt-dlp instala una sola copia Python con impersonación curl_cffi', () => {
