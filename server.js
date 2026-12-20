@@ -3062,6 +3062,15 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
+        // GenDownload's /api/stream endpoint is sequential and has not proven
+        // reliable as a browser navigation (the provider returned HTTP 502).
+        // Keep it on the validated server-transfer path instead of redirecting
+        // users to a stream URL that may stall or fail after the redirect.
+        try {
+            if (new URL(providerFormat.url).pathname.replace(/\\/+$/, '') === '/api/stream') {
+                return { url: null, reason: 'sequential_stream_endpoint_requires_server_delivery' };
+            }
+        } catch { return { url: null, reason: 'invalid_gendownload_stream_url' }; }
         if (!/^(mp4|m4v|webm|mov)$/i.test(String(providerFormat.ext || ''))) return { url: null, reason: 'unsupported_container' };
         return { url: providerFormat.url, reason: 'eligible_gendownload_stream' };
     }
