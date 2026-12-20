@@ -3049,8 +3049,8 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
     throw new Error('Falló la ruta principal y su único respaldo. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
-// La entrega directa al navegador queda deshabilitada para que todas las
-// descargas pasen por inspección, límites y normalización del servidor.
+// La entrega directa solo se habilita para archivos progresivos completos con
+// URL HTTPS y sin cabeceras, cookies ni manifiestos que el navegador no pueda reproducir.
 function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     const context = providerContextByData.get(info);
     if (!context || !selected) return { url: null, reason: 'provider_context_missing' };
