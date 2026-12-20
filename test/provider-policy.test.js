@@ -902,3 +902,13 @@ test('cada proveedor de extracción dispone de su propio límite de 120 segundos
     assert.match(ytAttempt, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
     assert.doesNotMatch(genAttempt, /timeoutMs: platform === 'youtube' \? 120000 : undefined/);
 });
+
+
+test('el informe E2E atribuye el proveedor por cabecera y redacta permisos temporales', () => {
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(e2e, /cabecera HTTP X-Extraction-Provider/);
+    assert.match(e2e, /item\.provider=p\.extractionProvider/);
+    assert.match(e2e, /function redactSelectionTokens/);
+    assert.match(e2e, /selection-token-redacted/);
+    assert.match(e2e, /Los identificadores de selección se redactan/);
+});
