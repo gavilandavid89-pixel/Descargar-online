@@ -41,7 +41,8 @@ const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
 // ni conserva resultados entre peticiones; desaparece cuando el objeto se libera.
 const providerContextByData = new WeakMap();
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
-// Selection capabilities are encrypted and self-contained so any Render instance can validate them.
+// Video/audio selection capabilities are encrypted and self-contained across Render instances.
+const publicTranscriptionSourceTokens = new Map();
 const transcriptionSourceTokenRateLimits = new Map();
 function getSelectionTokenSecret() {
     const secret = String(process.env.SELECTION_TOKEN_SECRET || '');
@@ -2762,12 +2763,14 @@ function toPublicAudioFormat(format, sourceUrl) {
 }
 
 function toPublicTranscriptionSource(sourceUrl) {
-    if (!sourceUrl) return null;
     const now = Date.now();
+    for (const [token, entry] of publicTranscriptionSourceTokens) {
+        if (entry.expiresAt <= now) publicTranscriptionSourceTokens.delete(token);
+    }
+    if (!sourceUrl) return null;
+    const token = crypto.randomBytes(18).toString('hex');
     const permissionExpiresAt = getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS);
-    const token = createSelectionToken({
-        type: 'transcription', sourceUrl, formatId: 'bestaudio/best', expiresAt: permissionExpiresAt
-    }, getSelectionTokenSecret());
+    publicTranscriptionSourceTokens.set(token, { sourceUrl, expiresAt: permissionExpiresAt });
     return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };}
 
 function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosticId = null) {
@@ -3763,10 +3766,10 @@ async function runFfmpeg(args, options = {}) {
 
 async function resolveAudioSourceForTranscription(formatToken) {
     const token = String(formatToken || '');
-    const independentSource = readSelectionToken(token, getSelectionTokenSecret(), 'transcription');
+    const independentSource = publicTranscriptionSourceTokens.get(token);
     const audioSelection = readSelectionToken(token, getSelectionTokenSecret(), 'audio');
     const tokenEntry = independentSource || audioSelection;
-    if (!tokenEntry) throw new Error('La selección de audio caducó.');
+    if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
     const url = tokenEntry.sourceUrl;
     await assertPublicHttpUrl(url);
     const platform = detectPlatform(url);
