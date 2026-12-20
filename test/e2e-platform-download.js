@@ -20,7 +20,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -34,6 +34,18 @@ function eventsFor(lines,id,platform){
  return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
  .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
 }
+function youtubeProviderUnavailable(logStartIndex) {
+ const recent=logs().slice(logStartIndex);
+ const providerFailure=recent.some(line=>
+  (line.includes('[provider attempt failed]') && line.includes('"provider":"gendownload"')) ||
+  (line.includes('[download failed]') && /GenDownload|GENDOWNLOAD_|PRIMARY_PROVIDER_FAILED/i.test(line))
+ );
+ const ytDlpAttempt=recent.some(line=>
+  line.includes('[extractor attempt]') && line.includes('"platform":"youtube"')
+ );
+ return providerFailure && !ytDlpAttempt;
+}
+
 function fmt(f){return {formatId:String(f.formatId||''),provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,providerReportedWidth:Number(f.providerReportedWidth||0),providerReportedHeight:Number(f.providerReportedHeight||0),metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
 
 function collectProviderDiagnostics(p, diagnosticId, platform) {
@@ -72,7 +84,7 @@ function writeReport(){
  report.generatedAt=new Date().toISOString();
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const out=['# Informe E2E de proveedores','', 'Generado: '+report.generatedAt,
- 'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; fallos técnicos: '+report.summary.failed,
+ 'Descargas completas: '+report.summary.passed+'/'+report.summary.total+'; restricciones de acceso: '+report.summary.restricted+'; proveedores temporalmente no disponibles: '+report.summary.providerUnavailable+'; fallos técnicos: '+report.summary.failed,
  'Proveedor principal confirmado por logs: '+report.summary.primaryWorked+'/'+report.summary.total,
  'Respaldo que rescató una extracción: '+report.summary.fallbackRescued,
  'Pruebas MP3 disponibles: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos de audio: '+report.summary.audioFailed,'',
@@ -207,6 +219,11 @@ async function testPlatform(platform,rawUrl,hosts){
   const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
   if(!fr.response.ok){
+   if(platform==='youtube' && fr.data.failureCode==='PROVIDER_UNAVAILABLE' && youtubeProviderUnavailable(logStartIndex)){
+    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'formats',failureCode:fr.data.failureCode,message:fr.data.error||null};
+    console.log('PROVIDER_UNAVAILABLE youtube stage=formats; GenDownload exclusivo no entregó enlaces; yt-dlp no se intentó.');
+    return;
+   }
    if(fr.data.failureCode==='AUDIENCE_RESTRICTED'){
     p.status='BLOCKED_RESTRICTION';p.restrictionMessage=fr.data.error||'La plataforma restringió esta publicación por audiencia.';
     console.log('CONTENT_RESTRICTED '+platform+' code='+fr.data.failureCode+' elapsedMs='+fr.elapsedMs);
@@ -263,7 +280,15 @@ async function testPlatform(platform,rawUrl,hosts){
   const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
   p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=null;
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
-  if(!response.ok)throw new Error('/api/download-best HTTP '+response.status+': '+(await response.text()).slice(0,1000));
+  if(!response.ok){
+   const failureBody=(await response.text()).slice(0,1000);
+   if(platform==='youtube' && response.status===502 && youtubeProviderUnavailable(logStartIndex)){
+    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'download',httpStatus:response.status,message:failureBody.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,300)};
+    console.log('PROVIDER_UNAVAILABLE youtube stage=download; GenDownload no entregó el stream; yt-dlp no se intentó.');
+    return;
+   }
+   throw new Error('/api/download-best HTTP '+response.status+': '+failureBody);
+  }
   const reader=response.body?.getReader();if(!reader)throw new Error('Descarga sin cuerpo');
   let bytes=0;const chunks=[];try{while(true){const r=await reader.read();if(r.done)break;const chunk=Buffer.from(r.value||[]);bytes+=chunk.length;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El clip supera 50 MB')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
   p.download.bytes=bytes;p.download.elapsedMs=Date.now()-ds;p.download.transferMs=Math.max(0,p.download.elapsedMs-p.download.responseHeadersMs);if(bytes<1024)throw new Error('Muy pocos bytes descargados: '+bytes);
@@ -333,7 +358,8 @@ async function testPlatform(platform,rawUrl,hosts){
   p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();
   report.summary.passed=report.platforms.filter(x=>x.status.startsWith('PASS')).length;
   report.summary.restricted=report.platforms.filter(x=>x.status==='BLOCKED_RESTRICTION').length;
-  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted;
+  report.summary.providerUnavailable=report.platforms.filter(x=>x.status==='BLOCKED_PROVIDER').length;
+  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted-report.summary.providerUnavailable;
   report.summary.primaryWorked=report.platforms.filter(x=>x.primary.worked).length;
   report.summary.fallbackRescued=report.platforms.filter(x=>!x.primary.worked&&x.fallback.used&&x.download.success).length;
   writeReport();
