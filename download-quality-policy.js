@@ -47,7 +47,8 @@ function compareFormats(a, b, platform = '') {
         const publicRate = Number(format.rateBps || 0);
         return publicRate > 0 ? publicRate / 1000 : 0;
     };
-    const providerOrderDifference = Number(b.providerIndex ?? -1) - Number(a.providerIndex ?? -1);
+    const providerIndexOf = format => Number.isFinite(Number(format.providerIndex)) ? Number(format.providerIndex) : Number.MAX_SAFE_INTEGER;
+    const providerOrderDifference = providerIndexOf(a) - providerIndexOf(b);
     if (policy.formatTieBreak === 'provider-order' && providerOrderDifference) return providerOrderDifference;
     if (policy.formatTieBreak === 'video-bitrate') {
         const videoDifference = Number(b.videoBitrateKbps || 0) - Number(a.videoBitrateKbps || 0);
