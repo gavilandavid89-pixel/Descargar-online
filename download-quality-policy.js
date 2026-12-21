@@ -18,8 +18,10 @@ function hasEmbeddedAudio(format) {
 function hasVideoTrack(format) {
     const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
     if (codec === 'none') return false;
-    return Boolean(codec && codec !== 'unknown') ||
-        (Number(format?.width || 0) > 0 && Number(format?.height || 0) > 0);
+    if (Boolean(codec && codec !== 'unknown')) return true;
+    if (String(format?.type || format?.kind || '').toLowerCase() === 'video') return true;
+    if (/^gendownload-(?!audio-)/.test(String(format?.formatId || ''))) return true;
+    return Number(format?.width || 0) > 0 && Number(format?.height || 0) > 0;
 }
 function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
@@ -41,8 +43,25 @@ function compareFormats(a, b) {
 
 // Main ranges are preferred. Expansion is upward only and only when that
 // category has no muxed format in its main range. Ranges never overlap.
-function selectQualityCategories(formats) {
+function getCandidateQualityHeight(format) {
+    const actual = getQualityHeight(format);
+    if (actual) return actual;
+    const width = Number(format?.providerReportedWidth || format?.reportedWidth || 0);
+    const height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
+    if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
+    return width > 0 ? Math.min(width, height) : height;
+}
+function isKnownVideoOnly(format) {
+    const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
+    return format?.hasAudio === false || codec === 'none';
+}
+function mayContainMuxedVideo(format) {
+    return hasVideoTrack(format) && !isKnownVideoOnly(format) && !isAdvertisableVideoFormat(format);
+}
+function selectQualityCategories(formats, unresolvedCandidates = formats) {
+    const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
     const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
+    const unresolved = allCandidates.filter(mayContainMuxedVideo);
     const definitions = [
         { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 680 },
         { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1260 },
@@ -56,6 +75,7 @@ function selectQualityCategories(formats) {
         }).sort(compareFormats);
         let selected = main[0] || null;
         let expanded = false;
+        let selectedRange = selected ? 'main' : '';
         if (!selected && Number.isInteger(definition.fallbackMin)) {
             const fallback = available.filter(format => {
                 const height = getQualityHeight(format);
@@ -63,9 +83,25 @@ function selectQualityCategories(formats) {
             }).sort(compareFormats);
             selected = fallback[0] || null;
             expanded = Boolean(selected);
+            selectedRange = selected ? 'fallback' : '';
         }
-        if (selected) result[definition.key] = {
-            ...selected, qualityHeight: getQualityHeight(selected),
+        if (!selected) continue;
+
+        const selectedHeight = getQualityHeight(selected);
+        const unresolvedCouldBeatSelection = unresolved.some(candidate => {
+            const height = getCandidateQualityHeight(candidate);
+            if (!height) return true;
+            if (definition.key === 'twoK') return height >= 1440 && height >= selectedHeight;
+            if (selectedRange === 'main') {
+                return height >= definition.min && height <= definition.max && height >= selectedHeight;
+            }
+            if (height >= definition.min && height <= definition.max) return true;
+            return height >= definition.fallbackMin && height <= definition.fallbackMax && height >= selectedHeight;
+        });
+        if (unresolvedCouldBeatSelection) continue;
+
+        result[definition.key] = {
+            ...selected, qualityHeight: selectedHeight,
             category: definition.key, expanded
         };
     }
