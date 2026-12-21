@@ -47,7 +47,8 @@ test('TikTok quality ordering uses the public rateBps field when internal bitrat
     assert.deepEqual(Array.from(context.result, item => item.formatId), [
         '1080-high', '1080-low', '720-high', '720-low'
     ]);
-    assert.match(html, /Number\(f\.rateBps\) > 0 \? Number\(f\.rateBps\) \/ 1000/);
+    assert.match(html, /const publicBps = Number\(format\.rateBps \|\| 0\)/);
+    assert.match(html, /return publicBps > 0 \? publicBps \/ 1000 : 0/);
     assert.match(html, /f\.rateApproximate \? '≈ ' : ''/);
 });
 
