@@ -35,7 +35,7 @@ function classifyExtractionFailure(platform, detail) {
         return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
     if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
+        return result('LOGIN_REQUIRED', 'unknown', 'El extractor solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.');
     }
 
     // YouTube depende exclusivamente de GenDownload. Si el proveedor no responde
