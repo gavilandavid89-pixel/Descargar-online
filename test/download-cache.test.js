@@ -44,13 +44,12 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
 test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
   assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
-  assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*actionBtn\.disabled = true/);
+  assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*action\.disabled = true/);
   assert.match(htmlSource, /imageDownload\.disabled = Boolean\(data\.cacheMode\)/);
-  assert.match(htmlSource, /if \(!data\.cacheMode\) actionBtn\.onclick/);
-  assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
+  assert.match(htmlSource, /if \(!data\.cacheMode\) action\.onclick/);
+  assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(format\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
-});
-test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
+});test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
   assert.match(workflowSource, /https:\/\/youtube\.com\/shorts\/XGDsI4Ky1Xg\?si=Doh5bREMlY2GjShb/);
   assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
 });
