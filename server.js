@@ -10,7 +10,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
-const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
@@ -371,11 +371,24 @@ function pruneGenDownloadAnalysisJobs() {
     }
 }
 
+function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCandidates, platform) {
+    const selected = selectQualityCategories(internalFormats, unresolvedCandidates, platform);
+    const publicByInternalId = new Map(internalFormats.map((format, index) =>
+        [String(format.formatId), publicFormats[index]]
+    ));
+    return Object.fromEntries(Object.entries(selected)
+        .map(([category, format]) => [category, publicByInternalId.get(String(format.formatId))])
+        .filter(([, format]) => Boolean(format)));
+}
+
 function getGenDownloadAnalysisPayload(job) {
-    const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
+    const internalFormats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat);
+    const formats = internalFormats
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
-    const downloadOptions = selectQualityCategories(formats, job.cacheEntry.data.formats);
+    const downloadOptions = buildPublicDownloadOptions(
+        internalFormats, formats, job.cacheEntry.data.formats, job.cacheEntry.data.platform
+    );
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
         total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
@@ -993,7 +1006,7 @@ function normalizeFormats(output, platform = '') {
         String(f?.vcodec || '') === 'none' &&
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
-    const candidates = all.map(f => {
+    const candidates = all.map((f, providerIndex) => {
         const formatLabel = [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ');
         const explicitHeight = Number(f.height || f.resolutionHeight || f.videoHeight || 0);
         const explicitWidth = Number(f.width || f.resolutionWidth || f.videoWidth || 0);
@@ -1011,15 +1024,30 @@ function normalizeFormats(output, platform = '') {
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
+        const hasExplicitVideoCodec = Boolean(vcodec && vcodec !== 'none');
+        const hasDimensions = width > 0 && height > 0;
+        const hasPublicStreamReference = [f.url, f.manifest_url].some(value =>
+            typeof value === 'string' && /^https?:\/\//i.test(value)
+        );
+        // Instagram y X pueden omitir vcodec. En esas plataformas las
+        // dimensiones por sí solas no bastan: también exigimos una URL/manifest.
+        const mayInferVideoWithoutCodec = !['instagram', 'x'].includes(platform);
         const hasVideoEvidence = vcodec === 'none'
             ? false
-            : (Boolean(vcodec) || width > 0 || height > 0);
-        return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
+            : (hasExplicitVideoCodec ||
+                (hasDimensions && (mayInferVideoWithoutCodec || hasPublicStreamReference)));
+        return {
+            ...f, _providerIndex: providerIndex,
+            _normalizedHeight: height, _normalizedWidth: width,
+            _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence
+        };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
         f._hasVideoEvidence && (f._normalizedWidth > 0 || f._normalizedHeight > 0)
     ).map(f => ({
         formatId: String(f.format_id),
+        providerIndex: Number(f._providerIndex),
+        videoEvidenceVerified: Boolean(f._hasVideoEvidence),
         height: Number(f._normalizedHeight),
         width: Number(f._normalizedWidth || 0),
         fps: Number(f.fps || 0),
@@ -1358,7 +1386,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 qualityUnverified: !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
@@ -1381,6 +1409,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
+                providerIndex: index,
                 formatId
             };
         // Mantener el orden original de GenDownload: no inferimos una jerarquía
@@ -1864,8 +1893,26 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const formats = normalizeFormats(output, platform);
     const audioFormats = normalizeAudioFormats(output);
     console.info('[provider normalized]', JSON.stringify({
-        diagnosticId, provider: 'yt-dlp', platform, formats: formats.length
+        diagnosticId, provider: 'yt-dlp', platform, formats: formats.length,
+        muxedFormats: formats.filter(isAdvertisableVideoFormat).length
     }));
+
+    if ((formats.length || audioFormats.length) &&
+        !formats.some(isAdvertisableVideoFormat) &&
+        shouldFallbackWhenNoMuxedFormats(platform) && !genDownloadAttempted) {
+        console.info('[provider fallback on no muxed formats]', JSON.stringify({
+            diagnosticId, platform, primary: 'yt-dlp', fallback: 'gendownload',
+            rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
+        }));
+        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified muxed video format');
+        if (fallback?.formats?.some(isAdvertisableVideoFormat)) return fallback;
+        console.info('[provider fallback produced no muxed formats]', JSON.stringify({
+            diagnosticId, platform, fallback: 'gendownload',
+            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length
+        }));
+        // Preserve the primary provider's metadata/audio result if the fallback
+        // cannot supply a complete, already-muxed video file.
+    }
 
     if (!formats.length && !audioFormats.length) {
         const fallback = await tryIndependentProviderFallback({
@@ -2040,15 +2087,17 @@ app.post('/api/info', async (req, res) => {
         if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
+        const internalFormats = Array.isArray(data.formats) && data.mediaType !== 'image'
+            ? data.formats.filter(isAdvertisableVideoFormat) : [];
         const publicFormats = Array.isArray(data.formats)
-            ? (data.mediaType === 'image' ? data.formats : data.formats.filter(isAdvertisableVideoFormat))
+            ? (data.mediaType === 'image' ? data.formats : internalFormats)
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
             : [];
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
-                downloadOptions: selectQualityCategories(publicFormats, data.formats),
+                downloadOptions: buildPublicDownloadOptions(internalFormats, publicFormats, data.formats, platform),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -2835,7 +2884,7 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosti
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
         'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
-        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
+        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'videoEvidenceVerified', 'extractionProvider'
     ]) delete publicFormat[key];
     const now = Date.now();
     const internalId = String(internalFormatId || '');
