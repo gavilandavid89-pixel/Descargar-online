@@ -2162,7 +2162,12 @@ app.post('/api/info', async (req, res) => {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
                 downloadOptions: buildPublicDownloadOptions(internalFormats, selectablePublicFormats, data.formats, platform),
-                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+                const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
+                    String(item.formatId) === String(format.formatId)
+                ) || null;
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+            }),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
             }
@@ -2891,16 +2896,35 @@ function deduplicateAudioFormats(formats) {
     return unique;
 }
 
-function toPublicAudioFormat(format, sourceUrl) {
+function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '') {
     const result = { ...format };
     const internalId = String(result.formatId || '');
     delete result.formatId;
     const now = Date.now();
+    const providerUrl = String(providerFormat?.url || '');
+    const canUseProviderUrl = internalId.startsWith('gendownload-audio-') &&
+        isAllowedGenDownloadStreamUrl(providerUrl);
+    const audioMetadata = {
+        ext: result.ext || '',
+        audioCodec: result.audioCodec || null,
+        bitrateKbps: result.bitrateKbps || null,
+        sampleRateHz: result.sampleRateHz || null,
+        bitDepth: result.bitDepth || null,
+        channels: result.channels || null,
+        filesize: result.filesize || null,
+        providerUrlExpiresAt: result.providerUrlExpiresAt || null
+    };
     const permissionExpiresAt = internalId && sourceUrl
         ? getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS) : null;
     const token = permissionExpiresAt ? createSelectionToken({
         type: 'audio', sourceUrl, formatId: internalId,
-        fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt
+        fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt,
+        ...(canUseProviderUrl ? {
+            providerName: 'gendownload',
+            providerUrl,
+            audioMetadata,
+            title: String(title || 'audio').slice(0, 300)
+        } : {})
     }, getSelectionTokenSecret()) : '';
     return {
         ...result,
@@ -3995,17 +4019,35 @@ app.post('/api/download-audio', async (req, res) => {
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
-        let info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
-        const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
-        let selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
-            availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
+        // GenDownload: la selección cifrada ya conserva el enlace firmado obtenido
+        // durante /api/formats. No volver a extraer metadatos para una descarga normal.
+        // Solo se consulta de nuevo al proveedor si ese enlace fue rechazado/caducó.
+        const hasStoredGenDownloadSource = tokenEntry.providerName === 'gendownload' &&
+            typeof tokenEntry.providerUrl === 'string' &&
+            isAllowedGenDownloadStreamUrl(tokenEntry.providerUrl) &&
+            tokenEntry.audioMetadata && typeof tokenEntry.audioMetadata === 'object';
+        let info, selected;
+        if (hasStoredGenDownloadSource) {
+            selected = {
+                formatId: tokenEntry.formatId,
+                ...tokenEntry.audioMetadata
+            };
+            info = { title: tokenEntry.title || 'audio' };
+        } else {
+            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
+            const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
+            selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
+                availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
+        }
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
-        const audioProvider = String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
+        const audioProvider = hasStoredGenDownloadSource || String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
         res.setHeader('X-Audio-Provider', audioProvider);
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            let providerFormat = providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
+            let providerFormat = hasStoredGenDownloadSource
+                ? { ...selected, url: tokenEntry.providerUrl }
+                : providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
             const downloadSelectedTrack = () => downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
                 platform, formatId: selected.formatId
