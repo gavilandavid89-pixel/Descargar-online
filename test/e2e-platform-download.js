@@ -16,7 +16,7 @@ const PLATFORM_CONFIGS = [
 function parsePlatformUrls(key) {
  const plural=String(process.env['TEST_'+key+'_URLS']||'').trim();
  const singular=String(process.env['TEST_'+key+'_URL']||'').trim();
- return (plural||singular).split(/[;\\r\\n]+/).map(value=>value.trim()).filter(Boolean).slice(0,5);
+ return (plural||singular).split(/[;\r\n]+/).map(value=>value.trim()).filter(Boolean).slice(0,5);
 }
 const PLATFORM_TESTS = PLATFORM_CONFIGS.flatMap(([platform,key,hosts]) =>
  parsePlatformUrls(key).map((url,index)=>[platform,url,hosts,index+1]));
