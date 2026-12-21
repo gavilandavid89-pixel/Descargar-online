@@ -12,12 +12,12 @@ function providerFailureClass(result) {
         result.error, result.message, result.code, metadata.error,
         metadata.message, metadata.detail, metadata.code, metadata.status, metadata.nonJsonBody
     ].filter(Boolean).join(' ').slice(0, 12000);
-    if (DEFINITIVE_UNSUPPORTED.test(detail)) return 'unsupported';
     const status = Number(result.httpStatus || result.statusCode || 0);
-    if ([401, 403, 408, 425, 429, 500, 502, 503, 504].includes(status) ||
+    if ([401, 403, 404, 408, 425, 429, 500, 502, 503, 504].includes(status) ||
         /timeout|timed out|rate.?limit|forbidden|unauthori[sz]ed|login required|private|not available|temporar|network|econn|reset by peer/i.test(detail)) {
         return 'temporary_or_content_restricted';
     }
+    if (DEFINITIVE_UNSUPPORTED.test(detail)) return 'unsupported';
     return 'unknown';
 }
 
