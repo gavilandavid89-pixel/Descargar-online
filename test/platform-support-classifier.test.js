@@ -29,6 +29,7 @@ test('does not count repeated copies of the same link twice', () => {
 test('403, 429, 502, timeouts and restricted content are not unsupported evidence', () => {
     assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 403 }), 'temporary_or_content_restricted');
     assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 429 }), 'temporary_or_content_restricted');
+    assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 404, error: 'Unsupported site' }), 'temporary_or_content_restricted');
     assert.equal(providerFailureClass(temporary), 'temporary_or_content_restricted');
     assert.equal(providerFailureClass({ status: 'error', error: 'login required' }), 'temporary_or_content_restricted');
     assert.equal(classifyPlatformSupport([
