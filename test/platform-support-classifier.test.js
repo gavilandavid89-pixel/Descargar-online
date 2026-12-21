@@ -1,0 +1,45 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { providerFailureClass, classifyPlatformSupport } = require('../platform-support-classifier');
+
+const unsupported = { status: 'error', error: 'Unsupported URL: no suitable extractor found' };
+const supported = { status: 'ok', metadata: { title: 'Public sample' } };
+const temporary = { status: 'http_error', httpStatus: 502, metadata: { message: 'upstream unavailable' } };
+
+test('requires two distinct links rejected as unsupported by both providers', () => {
+    const result = classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: unsupported, genDownload: { status: 'http_error', httpStatus: 422, metadata: { error: 'Unsupported platform' } } },
+        { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: { status: 'error', error: 'This site is not supported' } }
+    ]);
+    assert.equal(result.status, 'unsupported');
+    assert.equal(result.qualifyingDistinctLinks, 2);
+});
+
+test('does not count repeated copies of the same link twice', () => {
+    const result = classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: unsupported, genDownload: { status: 'error', error: 'Unsupported site' } },
+        { inputUrl: 'https://example.test/a#duplicate', ytDlp: unsupported, genDownload: { status: 'error', error: 'Unsupported site' } }
+    ]);
+    assert.equal(result.status, 'inconclusive');
+    assert.equal(result.qualifyingDistinctLinks, 1);
+});
+
+test('403, 429, 502, timeouts and restricted content are not unsupported evidence', () => {
+    assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 403 }), 'temporary_or_content_restricted');
+    assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 429 }), 'temporary_or_content_restricted');
+    assert.equal(providerFailureClass(temporary), 'temporary_or_content_restricted');
+    assert.equal(providerFailureClass({ status: 'error', error: 'login required' }), 'temporary_or_content_restricted');
+    assert.equal(classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: unsupported, genDownload: temporary },
+        { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: temporary }
+    ]).status, 'inconclusive');
+});
+
+test('a successful provider keeps the platform supported', () => {
+    assert.equal(classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: supported, genDownload: unsupported },
+        { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: unsupported }
+    ]).status, 'supported');
+});
