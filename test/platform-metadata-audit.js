@@ -213,8 +213,8 @@ function cleanInputUrl(value) {
     const urls = inputUrls.filter(value => {
       try {
         const parsed = new URL(value);
-        const identity = parsed.toString();
-        if (seen.has(identity)) return false;
+        const identity = fingerprintDistinctUrl(parsed.toString());
+        if (!identity || seen.has(identity)) return false;
         seen.add(identity);
         return true;
       } catch { return false; }
