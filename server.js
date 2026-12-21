@@ -3123,7 +3123,12 @@ app.post('/api/formats', async (req, res) => {
             downloadOptions: buildPublicDownloadOptions(
                 internalFormats, selectablePublicFormats, data.formats, platform
             ),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+                const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
+                    String(item.formatId) === String(format.formatId)
+                ) || null;
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+            }),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
