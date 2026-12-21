@@ -5,13 +5,20 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'test/platform-metadata-audit.js'
+      - 'platform-support-classifier.js'
+      - '.github/workflows/platform-metadata-audit.yml'
   pull_request:
     branches:
       - main
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   metadata-audit:
@@ -42,6 +49,18 @@ jobs:
         env:
           GENDOWNLOAD_DIRECT_AUDIT_OUT: /tmp/gendownload-direct-audit.json
         run: node test/gendownload-direct-browser-audit.js
+      - name: Persist confirmed unsupported platform exclusions
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          if ! git diff --quiet -- test/platform-audit-exclusions.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add test/platform-audit-exclusions.json
+            git commit -m "chore: exclude confirmed unsupported platforms [skip ci]"
+            git push
+          else
+            echo "No newly confirmed unsupported platforms."
+          fi
       - name: Upload redacted metadata report
         if: always()
         uses: actions/upload-artifact@v4
