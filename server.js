@@ -3088,11 +3088,11 @@ app.post('/api/formats', async (req, res) => {
             });
         }
 
-        // Los tokens solo autorizan una selección; nunca contienen metadatos,
-        // enlaces firmados ni referencias a resultados de extracción.
-        // Los formatos GenDownload con URLs secuenciales se inspeccionan mediante
-        // una extracción independiente; las URLs originales se reservan intactas
-        // para la descarga seleccionada.
+        // Los tokens de vídeo solo autorizan la selección y no exponen datos del extractor.
+        // Para audio GenDownload, el token AES-GCM puede transportar la URL firmada
+        // cifrada junto con la identidad exacta de la pista: el navegador nunca recibe
+        // esa URL en claro y la descarga no necesita repetir la extracción normal.
+        // Las URLs secuenciales de vídeo siguen reservadas para la descarga seleccionada.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = platform === 'youtube'
