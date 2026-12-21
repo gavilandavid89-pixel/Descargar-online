@@ -1,8 +1,8 @@
 name: Remaining platform metadata audit
 
 concurrency:
-  group: remaining-platform-metadata-audit-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: platform-support-exclusions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 
 on:
   push:
