@@ -32,7 +32,7 @@ function normalizeDistinctUrl(value) {
 function classifyPlatformSupport(samples) {
     const byUrl = new Map();
     for (const sample of Array.isArray(samples) ? samples : []) {
-        const url = normalizeDistinctUrl(sample?.inputUrl || sample?.url);
+        const url = String(sample?.urlFingerprint || '') || normalizeDistinctUrl(sample?.inputUrl || sample?.url);
         if (!url || byUrl.has(url)) continue;
         byUrl.set(url, {
             ytDlp: providerFailureClass(sample.ytDlp),
