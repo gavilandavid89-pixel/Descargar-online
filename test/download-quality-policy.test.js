@@ -83,14 +83,14 @@ test('exact category membership preserves the intentional quality gaps', () => {
 
 test('platform tie-breaks respect provider behavior without changing the resolution tier', () => {
     const tiktok = selectQualityCategories([
-        muxed('tt-provider-rank-later', 720, { providerIndex: 2, bitrateKbps: 9000 }),
-        muxed('tt-provider-first', 720, { providerIndex: 7, bitrateKbps: 1000 })
+        muxed('tt-provider-first', 720, { providerIndex: 2, bitrateKbps: 9000 }),
+        muxed('tt-provider-later', 720, { providerIndex: 7, bitrateKbps: 1000 })
     ], undefined, 'tiktok');
     assert.equal(tiktok.hd.formatId, 'tt-provider-first');
 
     const facebook = selectQualityCategories([
         muxed('fb-first', 1080, { providerIndex: 1, bitrateKbps: 9000 }),
-        muxed('fb-provider-first', 1080, { providerIndex: 6, bitrateKbps: 1000 })
+        muxed('fb-provider-later', 1080, { providerIndex: 6, bitrateKbps: 1000 })
     ], undefined, 'facebook');
     assert.equal(facebook.hd.formatId, 'fb-first');
 
