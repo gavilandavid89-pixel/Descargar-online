@@ -29,6 +29,7 @@ const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl,
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
 const { getBestProgressiveDirectFormat } = require('./browser-direct-delivery');
 const { createSelectionToken, readSelectionToken } = require('./selection-token');
+const { audioFormatFingerprint } = require('./audio-format-fingerprint');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -2763,23 +2764,7 @@ function getAudioFormatMetadata(format) {
     };
 }
 
-function audioFormatFingerprint(value) {
-    const canonicalize = item => {
-        if (Array.isArray(item)) return '[' + item.map(canonicalize).join(',') + ']';
-        if (item && typeof item === 'object') {
-            return '{' + Object.keys(item)
-                .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
-                .sort()
-                .map(key => JSON.stringify(key) + ':' + canonicalize(item[key]))
-                .join(',') + '}';
-        }
-        const serialized = JSON.stringify(item);
-        return serialized === undefined ? 'null' : serialized;
-    };
-    // Keep the capability payload bounded even when an extractor returns large
-    // metadata objects or signed URLs. The digest remains stable across key order.
-    return crypto.createHash('sha256').update(canonicalize(value), 'utf8').digest('hex');
-}
+
 
 function deduplicateAudioFormats(formats) {
     const seen = new Set(), unique = [];
