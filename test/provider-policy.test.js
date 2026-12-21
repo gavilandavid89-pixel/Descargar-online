@@ -540,7 +540,7 @@ test('normalizar formatos no inventa resolución, códec ni extensión cuando fa
 test('el renderizador presenta únicamente las tres categorías disponibles', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('const categories = [');
-    const end = ui.indexOf('categories.forEach', start);
+    const end = ui.indexOf('availableCategories.forEach', start);
     assert.ok(start >= 0 && end > start, 'debe existir el renderizador de categorías');
     const renderer = ui.slice(start, ui.indexOf('formatsList.appendChild(row)', end));
     assert.match(renderer, /standard/);
@@ -587,7 +587,7 @@ test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor
 test('la interfaz no duplica variantes porque el servidor entrega un formato por categoría', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('const options = data.downloadOptions');
-    const end = ui.indexOf('categories.forEach', start);
+    const end = ui.indexOf('availableCategories.forEach', start);
     assert.ok(start >= 0 && end > start);
     const renderer = ui.slice(start, end);
     assert.match(renderer, /const categories = \[/);
@@ -858,7 +858,7 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(server.includes('[download verified format metadata attached]'));
     assert.ok(server.includes('analysisJob.cacheEntry.data.formats'));
     assert.ok(server.includes('hasAudio: true, probeAudioAvailable: true'));
-    assert.ok(server.includes('downloadOptions: selectQualityCategories(publicFormats, data.formats)'));
+    assert.ok(server.includes('downloadOptions: buildPublicDownloadOptions('));
     assert.ok(server.includes("metadataVerificationIncomplete: job.status === 'partial'"));
     assert.ok(ui.includes('metadataVerificationIncomplete: status.metadataVerificationIncomplete'));
     assert.ok(server.includes('const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])'));
@@ -910,7 +910,7 @@ test('GenDownload download telemetry verifies that the selected muxed file inclu
 test('las categorías se presentan en orden Estándar, HD y 2K', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('const categories = [');
-    const end = ui.indexOf('categories.forEach', start);
+    const end = ui.indexOf('availableCategories.forEach', start);
     assert.ok(start >= 0 && end > start);
     const categoryBlock = ui.slice(start, end);
     assert.ok(categoryBlock.indexOf('standard') < categoryBlock.indexOf('hd'));
