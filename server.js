@@ -1931,16 +1931,28 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
         }));
         const fallback = await tryGenDownloadProvider('yt-dlp returned no verified quality in any label');
+        const primaryCategories = selectQualityCategories(formats, formats, platform);
         const fallbackCategories = fallback?.formats
             ? selectQualityCategories(fallback.formats, fallback.formats, platform) : {};
-        if (Object.keys(fallbackCategories).length > 0) return fallback;
-        console.info('[provider fallback produced no usable quality category]', JSON.stringify({
+        const fallbackHasMuxedQuality = (fallback?.formats || []).some(format =>
+            isAdvertisableVideoFormat(format) &&
+            ['standard', 'hd', 'twoK'].some(category =>
+                isFormatInQualityCategory(format, category, fallback.formats)
+            )
+        );
+        if (fallbackHasMuxedQuality ||
+            (Object.keys(primaryCategories).length === 0 && Object.keys(fallbackCategories).length > 0)) {
+            return fallback;
+        }
+        console.info('[provider fallback produced no better quality category]', JSON.stringify({
             diagnosticId, platform, fallback: 'gendownload',
+            primaryCategories: Object.keys(primaryCategories),
+            fallbackCategories: Object.keys(fallbackCategories),
             muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length,
             splitFormats: (fallback?.formats || []).filter(isMergeFallbackVideoFormat).length
         }));
-        // Preserve the primary provider's metadata/audio result if the fallback
-        // cannot supply any Standard, HD or 2K quality option.
+        // Keep the primary provider when it already offers a split-track option
+        // and the fallback can only offer another split-track option.
     }
 
     if (!formats.length && !audioFormats.length) {
