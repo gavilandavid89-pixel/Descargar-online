@@ -4265,7 +4265,7 @@ app.post('/api/download-best', async (req, res) => {
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
         if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
-            throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
+            throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
         const matchingCategory = ['twoK', 'hd', 'standard'].find(category =>
             isFormatInQualityCategory(selected, category, info.formats)
@@ -4275,7 +4275,7 @@ app.post('/api/download-best', async (req, res) => {
         // Do not require it to remain the category winner after a fresh extraction:
         // the provider may expose a better format between analysis and download.
         if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
-            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no contiene audio integrado. Vuelve a analizar el enlace.');
+            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
@@ -4325,9 +4325,9 @@ app.post('/api/download-best', async (req, res) => {
                 ? directDecision.candidateReasons.slice(0, 12) : undefined
         }));
 
-        // Solo se aceptan archivos completos con audio y vídeo integrados. Si el
-        // navegador no puede recibirlos directamente, el servidor valida el archivo,
-        // pero nunca combina pistas separadas.
+        // Los archivos muxed pueden ir directamente al navegador. Las pistas
+        // separadas solo llegan aquí si no existe ninguna calidad muxed en ningún
+        // proveedor; entonces el servidor las combina y valida antes de entregarlas.
         let providerDownloadResult = null;
         if (String(selected.formatId || '').startsWith('cobalt-direct')) {
             throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
