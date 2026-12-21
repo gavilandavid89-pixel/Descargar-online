@@ -43,31 +43,31 @@ on:
         required: false
         type: string
       youtube_urls:
-        description: "Up to 5 public YouTube video URLs, separated by semicolons"
+        description: "All supplied public YouTube video URLs, separated by semicolons"
         required: false
         type: string
       tiktok_urls:
-        description: "Up to 5 public TikTok video URLs, separated by semicolons"
+        description: "All supplied public TikTok video URLs, separated by semicolons"
         required: false
         type: string
       instagram_urls:
-        description: "Up to 5 public Instagram video URLs, separated by semicolons"
+        description: "All supplied public Instagram video URLs, separated by semicolons"
         required: false
         type: string
       facebook_urls:
-        description: "Up to 5 public Facebook video URLs, separated by semicolons"
+        description: "All supplied public Facebook video URLs, separated by semicolons"
         required: false
         type: string
       x_urls:
-        description: "Up to 5 public X video URLs, separated by semicolons"
+        description: "All supplied public X video URLs, separated by semicolons"
         required: false
         type: string
       douyin_urls:
-        description: "Up to 5 public Douyin video URLs, separated by semicolons"
+        description: "All supplied public Douyin video URLs, separated by semicolons"
         required: false
         type: string
       reddit_urls:
-        description: "Up to 5 public Reddit video URLs, separated by semicolons"
+        description: "All supplied public Reddit video URLs, separated by semicolons"
         required: false
         type: string
       reddit_url:
