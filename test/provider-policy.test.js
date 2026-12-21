@@ -787,6 +787,10 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(server.includes('const probeExtraction = await getGenDownloadInfo'));
     assert.ok(server.includes('fresh.url === original.url'));
     assert.ok(server.includes('originalDownloadUrlsPreserved: true'));
+    assert.ok(server.includes('[download verified format metadata attached]'));
+    assert.ok(server.includes('analysisJob.cacheEntry.data.formats'));
+    assert.ok(server.includes('hasAudio: true, probeAudioAvailable: true'));
+    assert.ok(server.includes('downloadOptions: selectQualityCategories(publicFormats)'));
     assert.ok(server.includes('format.width = Number(metadata.width || 0)'));
     assert.ok(server.includes('format.height = Number(metadata.height || 0)'));
     assert.ok(server.includes('applyGenDownloadProbeSnapshot(analysisCacheEntry, probed)'));
