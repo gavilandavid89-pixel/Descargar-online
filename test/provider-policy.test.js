@@ -791,6 +791,8 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(server.includes('analysisJob.cacheEntry.data.formats'));
     assert.ok(server.includes('hasAudio: true, probeAudioAvailable: true'));
     assert.ok(server.includes('downloadOptions: selectQualityCategories(publicFormats, data.formats)'));
+    assert.ok(server.includes("metadataVerificationIncomplete: job.status === 'partial'"));
+    assert.ok(ui.includes('metadataVerificationIncomplete: status.metadataVerificationIncomplete'));
     assert.ok(server.includes('const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])'));
     assert.ok(server.includes('format.width = Number(metadata.width || 0)'));
     assert.ok(server.includes('format.height = Number(metadata.height || 0)'));
