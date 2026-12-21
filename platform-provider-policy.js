@@ -36,6 +36,7 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
         fallbacks: Object.freeze(['gendownload']),
+        fallbackOnEmptyResult: false,
         formatTieBreak: 'provider-order'
     }),
     douyin: Object.freeze({
@@ -48,6 +49,7 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
         metadataProvider: 'yt-dlp',
         primary: 'yt-dlp',
         fallbacks: Object.freeze(['gendownload']),
+        fallbackOnEmptyResult: false,
         formatTieBreak: 'bitrate'
     }),
     // yt-dlp conserva la prioridad; GenDownload solo se consulta en secuencia
@@ -82,9 +84,15 @@ function shouldFallbackWhenNoMuxedFormats(platform) {
         canUseFallback(platform, 'gendownload');
 }
 
+function shouldFallbackOnEmptyResult(platform) {
+    return getPlatformProviderPolicy(platform).fallbackOnEmptyResult !== false &&
+        canUseFallback(platform, 'gendownload');
+}
+
 module.exports = {
     PLATFORM_PROVIDER_POLICIES,
     getPlatformProviderPolicy,
     canUseFallback,
-    shouldFallbackWhenNoMuxedFormats
+    shouldFallbackWhenNoMuxedFormats,
+    shouldFallbackOnEmptyResult
 };
