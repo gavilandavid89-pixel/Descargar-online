@@ -1,6 +1,11 @@
 name: Isolated failing-platform end-to-end audits
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'test/platform-audit-exclusions.json'
   pull_request:
     branches:
       - main
