@@ -10,6 +10,7 @@ const muxed = (formatId, height, extra = {}) => ({
 test('only verified formats with video and embedded audio are advertisable', () => {
     assert.equal(isAdvertisableVideoFormat(muxed('muxed', 720)), true);
     assert.equal(isAdvertisableVideoFormat(muxed('silent', 720, { hasAudio: false, acodec: 'none' })), false);
+    assert.equal(isAdvertisableVideoFormat(muxed('contradictory-audio', 720, { hasAudio: true, acodec: 'none' })), false);
     assert.equal(isAdvertisableVideoFormat(muxed('unknown-audio', 720, { hasAudio: null, acodec: null })), false);
     assert.equal(isAdvertisableVideoFormat(muxed('separate-audio', 720, { hasAudio: false, canCombineAudio: true })), false);
     assert.equal(isAdvertisableVideoFormat(muxed('unverified', 720, { qualityUnverified: true })), false);
@@ -72,4 +73,13 @@ test('exact selection rejects separate tracks and never silently downgrades', ()
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
     assert.throws(() => selectExactVideoFormat(formats, 1080),
         error => error.code === 'EXACT_QUALITY_UNAVAILABLE');
+});
+
+test('does not stretch HD into the 1261–1439p gap, and includes 4K in the 2K+ category', () => {
+    const gap = selectQualityCategories([muxed('gap-1300', 1300)]);
+    assert.equal(gap.hd, undefined);
+    assert.equal(gap.twoK, undefined);
+    const ultra = selectQualityCategories([muxed('1440', 1440), muxed('2160', 2160), muxed('4320', 4320)]);
+    assert.equal(ultra.twoK.formatId, '4320');
+    assert.equal(ultra.twoK.qualityHeight, 4320);
 });
