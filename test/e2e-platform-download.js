@@ -320,15 +320,23 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   if(p.analysisWarmup?.status==='running')throw new Error('El análisis de formatos combinados sigue pendiente; no se puede clasificar como ausencia de formatos.');
-  if(!p.formats.items.length){
-   const advertisedCategories=Object.values(info.downloadOptions||{}).filter(Boolean);
-   if(advertisedCategories.length)throw new Error('/api/formats no devolvió formatos combinados, pero sí anunció categorías de descarga');
+  const advertisedCategories=Object.entries(info.downloadOptions||{}).filter(([key,format])=>
+   ['standard','hd','twoK'].includes(key)&&format&&String(format.formatId||'')&&
+   Number.isInteger(Number(format.height))&&Number(format.height)>=144&&Number(format.height)<=4320
+  );
+  if(!p.formats.items.length&&!advertisedCategories.length){
    p.formats.noMuxedFormats=true;
    p.audio.noMuxedVideo=true;
    await verifyAudioDownload(platform,rawUrl,audioFormats,p);
    p.status='NO_MUXED_FORMATS';
-   console.log('NO_MUXED_FORMATS '+platform+'; no se intentó descargar vídeo; audio probado por separado.');
+   console.log('NO_MUXED_FORMATS '+platform+'; no había archivo muxed ni categoría split-track seleccionable; audio probado por separado.');
    return;
+  }
+  if(!p.formats.items.length&&advertisedCategories.length){
+   p.formats.noMuxedFormats=true;
+   p.formats.splitTrackFallback=true;
+   p.audio.noMuxedVideo=true;
+   console.log('SPLIT_TRACK_LAST_RESORT '+platform+' '+JSON.stringify({categories:advertisedCategories.map(([key,format])=>({key,formatId:format.formatId,height:format.height}))}));
   }
   if(p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
@@ -342,7 +350,7 @@ async function testPlatform(platform,rawUrl,hosts){
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  const categoryKey=['twoK','hd','standard'].find(key=>info.downloadOptions?.[key]);
+  const categoryKey=['twoK','hd','standard'].find(key=>advertisedCategories.some(([candidate])=>candidate===key));
   const selected=categoryKey?info.downloadOptions[categoryKey]:null;
   if(!selected)throw new Error('No hay una categoría disponible con un archivo combinado.');
   p.formats.selected=fmt(selected);
