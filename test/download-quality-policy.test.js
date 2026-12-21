@@ -41,7 +41,7 @@ test('expands upward only when the main range is empty', () => {
     assert.equal(options.hd.expanded, true);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
-test('never descends, crosses categories, or fills gaps', () => {
+test('maps muxed gap resolutions into the nearest expanded quality tier', () => {
     const options = selectQualityCategories([
         muxed('below-standard', 120), muxed('gap-700', 700),
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
@@ -50,6 +50,12 @@ test('never descends, crosses categories, or fills gaps', () => {
     assert.equal(options.standard.expanded, true);
     assert.equal(options.hd, undefined);
     assert.equal(options.twoK.formatId, '2k');
+    const gap700 = selectQualityCategories([muxed('muxed-700', 700)]);
+    assert.equal(gap700.standard.formatId, 'muxed-700');
+    assert.equal(gap700.standard.expanded, true);
+    const gap1300 = selectQualityCategories([muxed('muxed-1300', 1300)]);
+    assert.equal(gap1300.hd.formatId, 'muxed-1300');
+    assert.equal(gap1300.hd.expanded, true);
 });
 test('chooses the highest combined format inside each category', () => {
     const options = selectQualityCategories([
@@ -73,10 +79,10 @@ test('a selected format remains valid in its category when a newer extraction ha
     assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
 });
 
-test('exact category membership preserves the intentional quality gaps', () => {
-    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), false);
+test('exact category membership includes expanded muxed ranges without overlap', () => {
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), true);
     assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), false);
-    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), true);
     assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'twoK'), false);
     assert.equal(isFormatInQualityCategory(muxed('2k-1440', 1440), 'twoK'), true);
 });
@@ -121,10 +127,11 @@ test('exact selection rejects separate tracks and never silently downgrades', ()
         error => error.code === 'EXACT_QUALITY_UNAVAILABLE');
 });
 
-test('does not stretch HD into the 1261–1439p gap, and includes 4K in the 2K+ category', () => {
-    const gap = selectQualityCategories([muxed('gap-1300', 1300)]);
-    assert.equal(gap.hd, undefined);
-    assert.equal(gap.twoK, undefined);
+test('expands HD through 1439p and includes 4K in the 2K+ category', () => {
+    const expanded = selectQualityCategories([muxed('gap-1300', 1300)]);
+    assert.equal(expanded.hd.formatId, 'gap-1300');
+    assert.equal(expanded.hd.expanded, true);
+    assert.equal(expanded.twoK, undefined);
     const ultra = selectQualityCategories([muxed('1440', 1440), muxed('2160', 2160), muxed('4320', 4320)]);
     assert.equal(ultra.twoK.formatId, '4320');
     assert.equal(ultra.twoK.qualityHeight, 4320);
@@ -188,13 +195,15 @@ test('uses separate audio/video tracks only as a global last resort', () => {
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
 });
 
-test('split tracks may be used when muxed formats cannot populate any quality label', () => {
+test('a muxed 700p file fills Standard instead of triggering a split-track merge', () => {
     const outsideAllLabels = muxed('muxed-700', 700);
     const splitStandard = muxed('split-standard-480', 480, {
         hasAudio: false, acodec: 'none', canCombineAudio: true
     });
-    assert.deepEqual(getSelectableVideoFormats([outsideAllLabels, splitStandard]).map(item => item.formatId), ['split-standard-480']);
-    assert.equal(selectQualityCategories([outsideAllLabels, splitStandard]).standard.formatId, 'split-standard-480');
+    assert.deepEqual(getSelectableVideoFormats([outsideAllLabels, splitStandard]).map(item => item.formatId), ['muxed-700']);
+    const options = selectQualityCategories([outsideAllLabels, splitStandard]);
+    assert.equal(options.standard.formatId, 'muxed-700');
+    assert.equal(options.standard.expanded, true);
 });
 
 test('last-resort merge requires an explicitly available separate audio track', () => {
