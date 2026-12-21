@@ -1013,7 +1013,7 @@ test('todos los catálogos públicos separan archivos muxed de opciones split-tr
 test('las opciones de audio de /api/formats reciben un token vinculado a la URL original', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const routeStart = source.indexOf("app.post('/api/formats'");
-    const routeEnd = source.indexOf("app.get('/api/download-status", routeStart);
+    const routeEnd = source.indexOf('function validHeight(', routeStart);
     assert.ok(routeStart >= 0 && routeEnd > routeStart);
     const route = source.slice(routeStart, routeEnd);
     assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*toPublicAudioFormat\(format,\s*url\)\)/);
