@@ -320,10 +320,15 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
   if(p.analysisWarmup?.status==='running')throw new Error('El análisis de formatos combinados sigue pendiente; no se puede clasificar como ausencia de formatos.');
-  const advertisedCategories=Object.entries(info.downloadOptions||{}).filter(([key,format])=>
-   ['standard','hd','twoK'].includes(key)&&format&&String(format.formatId||'')&&
-   Number.isInteger(Number(format.height))&&Number(format.height)>=144&&Number(format.height)<=4320
-  );
+  const advertisedCategories=Object.entries(info.downloadOptions||{}).filter(([key,format])=>{
+   const height=Number(format?.height),width=Number(format?.width);
+   const tierHeight=Number(format?.qualityHeight)||(width>0&&height>0?Math.min(width,height):height);
+   const inCategory=key==='standard'?tierHeight>=144&&tierHeight<=680:
+    key==='hd'?tierHeight>=720&&tierHeight<=1260:
+    key==='twoK'&&tierHeight>=1440&&tierHeight<=4320;
+   return Boolean(format&&['standard','hd','twoK'].includes(key)&&String(format.formatId||'')&&
+    Number.isInteger(height)&&height>=1&&height<=4320&&Number.isInteger(tierHeight)&&inCategory);
+  });
   if(!p.formats.items.length&&!advertisedCategories.length){
    p.formats.noMuxedFormats=true;
    p.audio.noMuxedVideo=true;
