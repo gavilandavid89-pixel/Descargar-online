@@ -1937,6 +1937,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         platform, audioFormats,
         formats: formats.map(f => ({
             quality: f.quality, height: f.height, width: f.width, fps: f.fps,
+            providerIndex: f.providerIndex,
+            videoEvidenceVerified: f.videoEvidenceVerified,
             ext: f.ext, filesize: f.filesize, hasAudio: f.hasAudio,
             canCombineAudio: f.canCombineAudio, bitrateKbps: f.bitrateKbps,
             ...(platform === 'instagram' ? {
