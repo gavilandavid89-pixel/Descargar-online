@@ -72,6 +72,7 @@ test('GenDownload solo acepta pistas separadas verificables cuando no hay calida
     assert.match(server, /const hasMergeableVideo = Array\.isArray\(data\?\.formats\)/);
     assert.match(server, /data\.formats\.some\(isMergeFallbackVideoFormat\)/);
     assert.match(server, /external\.providerAudioFormats/);
+    assert.match(server, /!formats\.some\(mayContainMuxedVideo\)/);
     assert.match(server, /fallbackCategories = fallback\?\.formats/);
     assert.match(server, /Object\.keys\(fallbackCategories\)\.length > 0/);
 });
