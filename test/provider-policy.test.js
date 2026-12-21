@@ -50,6 +50,12 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
 });
 
+test('ningún fallback de GenDownload se considera éxito de vídeo si solo devuelve audio o pistas separadas', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /platform !== 'youtube'[\s\S]*?data\.formats\.some\(isAdvertisableVideoFormat\)/);
+    assert.match(server, /GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable/);
+});
+
 test('el fallback de Facebook exige que GenDownload entregue un archivo combinado', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /shouldFallbackWhenNoMuxedFormats\(platform\)/);
