@@ -67,7 +67,9 @@ jobs:
           jq -e '._type == "playlist" and (.entries | length) > 0 and (.entries[0].id | length) > 0 and (.entries[0].url | startswith("https://www.xvideos.com/video"))' /tmp/xvideos-creator-profile.json
           jq -r '"XVideos creator listing: " + (.title // "untitled") + "; entries=" + (.entries | length | tostring)'
       - name: Verify audit syntax
-        run: node --check test/platform-download-audit.js
+        run: |
+          node --check test/platform-download-audit.js
+          node --check test/merge-platform-audit-exclusions.js
       - name: Run isolated end-to-end test
         env:
           PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
