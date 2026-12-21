@@ -120,3 +120,27 @@ test('does not refresh a permanent local validation failure', async () => {
     }), error => error === validationError);
     assert.equal(refreshCalls, 0);
 });
+
+test('uses the audio URL captured during analysis without a second provider lookup', async () => {
+    let refreshCalls = 0;
+    const attempts = [];
+    const initialFormat = { ...selected, url: 'https://cdn.example/audio-from-analysis' };
+    const outcome = await downloadGenDownloadAudioWithRefresh({
+        platform: 'youtube',
+        selected,
+        initialFormat,
+        isAllowed: value => String(value || '').startsWith('https://cdn.example/'),
+        download: async format => {
+            attempts.push(format.url);
+            return { bytes: 1234, sourceHost: 'cdn.example' };
+        },
+        refresh: async () => {
+            refreshCalls++;
+            return { providerAudioFormats: [] };
+        }
+    });
+    assert.deepEqual(attempts, ['https://cdn.example/audio-from-analysis']);
+    assert.equal(refreshCalls, 0);
+    assert.equal(outcome.refreshed, false);
+    assert.equal(outcome.result.bytes, 1234);
+});
