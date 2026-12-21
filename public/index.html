@@ -1024,7 +1024,7 @@
                 ];
                 categories.forEach(([key, title, actionText]) => {
                     const format = options[key];
-                    if (!format || !format.formatId || !Number(format.height)) return;
+                    if (!format || (!data.cacheMode && !format.formatId) || !Number(format.height)) return;
                     const row = document.createElement('div');
                     row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
                     const label = document.createElement('span');
