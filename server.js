@@ -3296,6 +3296,557 @@ async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
     }
 }
 
+function openGenDownloadAudioStream(url, signal, onRetry) {
+    const output = new PassThrough();
+    const maxBytes = 250 * 1024 * 1024;
+    let received = 0, retryCount = 0, expectedTotal = null, closed = false, activeSource = null;
+    output.once('close', () => {
+        closed = true;
+        activeSource?.destroy();
+    });
+
+    const retryOrFail = error => {
+        if (closed || output.destroyed) return;
+        const permanent = Boolean(error?.permanent) || (Number(error?.status) >= 400 && Number(error?.status) < 500) ||
+            /tamaño máximo|tamaño esperado|Content-Range inválido/i.test(String(error?.message || ''));
+        if (permanent || retryCount >= 3 || received >= maxBytes) {
+            output.destroy(error);
+            return;
+        }
+        retryCount++;
+        onRetry?.({ attempt: retryCount, bytesReceived: received, errorType: error?.name || 'Error' });
+        const delay = Math.min(1000 * retryCount, 5000);
+        const timer = setTimeout(() => pump(received).catch(retryOrFail), delay);
+        timer.unref?.();
+    };
+
+    async function requestRange(offset) {
+        let current = url;
+        for (let redirects = 0; redirects <= 4; redirects++) {
+            await assertPublicHttpsUrl(current);
+            const connectTimeout = createTimeoutSignal(signal, 120000);
+            let response;
+            try {
+                response = await fetch(current, {
+                    redirect: 'manual', signal: connectTimeout.signal,
+                    headers: {
+                        'User-Agent': 'MediaGrabPro/1.0',
+                        Accept: '*/*',
+                        'Accept-Encoding': 'identity',
+                        Range: 'bytes=' + offset + '-'
+                    }
+                });
+            } finally {
+                connectTimeout.cleanup();
+            }
+            if ([301, 302, 303, 307, 308].includes(response.status)) {
+                const location = response.headers.get('location');
+                await response.body?.cancel().catch(() => {});
+                if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
+                current = new URL(location, current).toString();
+                continue;
+            }
+            if (!response.ok || !response.body) {
+                await response.body?.cancel().catch(() => {});
+                const error = new Error('El proveedor no pudo entregar la pista de audio (HTTP ' + response.status + ').');
+                error.status = response.status;
+                throw error;
+            }
+
+            const contentRange = response.headers.get('content-range');
+            const rangeMatch = contentRange && /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange);
+            if (response.status === 206) {
+                if (!rangeMatch || Number(rangeMatch[1]) !== offset) {
+                    await response.body.cancel().catch(() => {});
+                    throw new Error('Content-Range inválido al reanudar el audio.');
+                }
+                if (rangeMatch[3] !== '*') {
+                    const total = Number(rangeMatch[3]);
+                    if (expectedTotal !== null && expectedTotal !== total) {
+                        await response.body.cancel().catch(() => {});
+                        throw new Error('Content-Range inválido: cambió el tamaño del audio.');
+                    }
+                    expectedTotal = total;
+                }
+            } else if (offset > 0) {
+                await response.body.cancel().catch(() => {});
+                throw new Error('El proveedor no admite reanudar la pista de audio por rangos.');
+            } else {
+                const contentLength = Number(response.headers.get('content-length') || 0);
+                if (contentLength > 0) expectedTotal = contentLength;
+            }
+
+            const contentLength = Number(response.headers.get('content-length') || 0);
+            if (contentLength > maxBytes || (expectedTotal !== null && expectedTotal > maxBytes)) {
+                await response.body.cancel().catch(() => {});
+                const error = new Error('El audio supera el límite de tamaño permitido.');
+                error.permanent = true;
+                throw error;
+            }
+            return { response, sourceHost: new URL(current).hostname };
+        }
+        throw new Error('No se pudo resolver el enlace de audio del proveedor.');
+    }
+
+    async function pump(offset) {
+        if (closed || output.destroyed) return;
+        const { response, sourceHost } = await requestRange(offset);
+        const source = Readable.fromWeb(response.body);
+        activeSource = source;
+        let ended = false, retrying = false, idleTimer = null;
+        const resetIdleTimer = () => {
+            clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => retry(new Error('El proveedor dejó de transmitir la pista de audio.')), 90000);
+            idleTimer.unref?.();
+        };
+        const retry = error => {
+            if (retrying || closed || output.destroyed) return;
+            retrying = true;
+            clearTimeout(idleTimer);
+            source.unpipe(output);
+            source.destroy();
+            retryOrFail(error);
+        };
+
+        source.once('error', retry);
+        source.once('end', () => {
+            ended = true;
+            clearTimeout(idleTimer);
+            if (expectedTotal !== null && received < expectedTotal) {
+                retry(new Error('La conexión terminó antes de completar el audio.'));
+                return;
+            }
+            output.end();
+        });
+        source.once('close', () => {
+            if (!ended && !retrying) retry(new Error('La conexión del proveedor se cerró antes de completar el audio.'));
+        });
+        source.on('data', chunk => {
+            received += chunk.length;
+            if (received > maxBytes || (expectedTotal !== null && received > expectedTotal)) {
+                retry(new Error('El audio supera el tamaño esperado o el límite permitido.'));
+                return;
+            }
+            resetIdleTimer();
+        });
+        resetIdleTimer();
+        source.pipe(output, { end: false });
+        output.sourceHost = sourceHost;
+    }
+
+    pump(0).catch(retryOrFail);
+    return { stream: output, sourceHost: new URL(url).hostname };
+}
+
+async function downloadGenDownloadAudio(url, destination, signal, options = {}) {
+    if (!isAllowedGenDownloadStreamUrl(url)) {
+        throw new Error('El enlace de audio del proveedor no superó la validación.');
+    }
+    const startedAt = Date.now();
+    const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
+    try {
+        await assertPublicHttpsUrl(url);
+        const opened = openGenDownloadAudioStream(url, timeout.signal, event => {
+            console.warn('[provider audio stream retry]', JSON.stringify({
+                provider: 'gendownload', platform: options.platform || null,
+                formatId: options.formatId || null, attempt: event.attempt,
+                bytesReceived: event.bytesReceived, errorType: event.errorType
+            }));
+        });
+        await pipelineAsync(opened.stream, fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }), {
+            signal: timeout.signal
+        });
+        const stat = await fs.promises.lstat(destination);
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= 0 || stat.size > 250 * 1024 * 1024) {
+            throw new Error('El archivo de audio recibido está vacío o supera el límite permitido.');
+        }
+        console.info('[provider audio received]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            formatId: options.formatId || null, sourceHost: opened.sourceHost,
+            bytes: stat.size, elapsedMs: Date.now() - startedAt
+        }));
+        return { bytes: stat.size, sourceHost: opened.sourceHost, elapsedMs: Date.now() - startedAt };
+    } catch (error) {
+        await fs.promises.rm(destination, { force: true }).catch(() => {});
+        console.warn('[provider audio transfer failed]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            formatId: options.formatId || null,
+            sourceHost: (() => { try { return new URL(url).hostname; } catch { return null; } })(),
+            status: Number.isInteger(error?.status) ? error.status : null,
+            code: error?.code || error?.name || 'GENDOWNLOAD_AUDIO_TRANSFER_FAILED',
+            elapsedMs: Date.now() - startedAt,
+            message: String(error?.message || error).slice(0, 240)
+        }));
+        throw error;
+    } finally {
+        timeout.cleanup();
+    }
+}
+
+async function downloadGenDownloadVideo(url, destination, signal, options = {}) {
+    if (!isAllowedGenDownloadStreamUrl(url)) throw new Error('El enlace de vídeo del proveedor no superó la validación.');
+    const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
+    const maxBytes = 512 * 1024 * 1024;
+    // Match the pinned-IPv4 transport used by remote FFprobe. Some CDN hosts
+    // advertise IPv6 routes that stall from our server network; Node fetch may
+    // wait on that route before returning headers. A browser UA is also used
+    // by the provider's own signed-stream probe.
+    const firstByteTimeoutMs = Math.max(45000, Math.min(60000, Number(options.firstByteTimeoutMs) || 45000));
+    const bodyIdleTimeoutMs = 45000;
+    const startedAt = Date.now();
+    let responseHeadersAt = 0, firstByteAt = 0, phase = 'dns', phaseTimer = null, abortReason = null;
+    const armTimer = (ms, nextPhase, code) => {
+        clearTimeout(phaseTimer); phase = nextPhase;
+        phaseTimer = setTimeout(() => { abortReason = { phase: nextPhase, code }; timeout.abort(new Error(code)); }, ms);
+        phaseTimer.unref?.();
+    };
+    const clearPhaseTimer = () => { clearTimeout(phaseTimer); phaseTimer = null; };
+    const requestHeaders = {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
+        'Accept-Encoding': 'identity'
+    };
+    async function openPinnedStream(currentUrl) {
+        let parsed;
+        try { parsed = new URL(currentUrl); } catch { throw new Error('La URL del proveedor no es válida.'); }
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+            !isAllowedGenDownloadStreamUrl(parsed.toString())) {
+            throw new Error('La URL o redirección del proveedor no superó la política HTTPS.');
+        }
+        phase = 'dns';
+        const records = await resolveAndAssertPublicHost(parsed.hostname);
+        const ipv4 = records.find(record => record.family === 4);
+        if (!ipv4) {
+            const error = new Error('El host de GenDownload no ofreció una ruta IPv4 pública.');
+            error.code = 'GENDOWNLOAD_NO_PUBLIC_IPV4';
+            error.phase = 'dns';
+            throw error;
+        }
+        console.info('[provider video dns]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            host: parsed.hostname, addressFamily: 4, elapsedMs: Date.now() - startedAt
+        }));
+        return await new Promise((resolve, reject) => {
+            let settled = false;
+            let headerTimer = null;
+            let request;
+            const finish = (fn, value) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(headerTimer);
+                fn(value);
+            };
+            try {
+                phase = 'connecting';
+                request = https.request(parsed, {
+                    method: 'GET',
+                    headers: requestHeaders,
+                    servername: parsed.hostname,
+                    lookup: (_hostname, lookupOptions, callback) => {
+                        if (lookupOptions?.all) callback(null, [{ address: ipv4.address, family: 4 }]);
+                        else callback(null, ipv4.address, 4);
+                    }
+                }, response => {
+                    clearTimeout(headerTimer);
+                    responseHeadersAt = Date.now();
+                    phase = 'response_headers';
+                    console.info('[provider video response]', JSON.stringify({
+                        provider: 'gendownload', platform: options.platform || null,
+                        host: parsed.hostname, status: response.statusCode || 0,
+                        contentType: response.headers['content-type'] || null,
+                        elapsedMs: responseHeadersAt - startedAt
+                    }));
+                    finish(resolve, { response, url: currentUrl });
+                });
+                request.once('socket', socket => {
+                    socket.once('connect', () => {
+                        console.info('[provider video tcp connected]', JSON.stringify({
+                            provider: 'gendownload', platform: options.platform || null,
+                            host: parsed.hostname, elapsedMs: Date.now() - startedAt
+                        }));
+                    });
+                    socket.once('secureConnect', () => {
+                        console.info('[provider video tls connected]', JSON.stringify({
+                            provider: 'gendownload', platform: options.platform || null,
+                            host: parsed.hostname, elapsedMs: Date.now() - startedAt
+                        }));
+                    });
+                });
+                request.setTimeout(firstByteTimeoutMs, () => {
+                    abortReason = { phase: responseHeadersAt ? 'streaming_body' : 'waiting_headers',
+                        code: responseHeadersAt ? 'GENDOWNLOAD_SOCKET_IDLE_TIMEOUT' : 'GENDOWNLOAD_HEADERS_TIMEOUT' };
+                    const error = new Error(abortReason.code);
+                    error.code = abortReason.code;
+                    error.phase = abortReason.phase;
+                    request.destroy(error);
+                });
+                const abortRequest = () => request.destroy(timeout.signal.reason instanceof Error
+                    ? timeout.signal.reason : new Error('La descarga del proveedor fue cancelada.'));
+                if (timeout.signal.aborted) abortRequest();
+                else timeout.signal.addEventListener('abort', abortRequest, { once: true });
+                request.once('close', () => timeout.signal.removeEventListener('abort', abortRequest));
+                request.once('error', error => {
+                    if (!error.phase) error.phase = phase;
+                    finish(reject, error);
+                });
+                headerTimer = setTimeout(() => {
+                    abortReason = { phase: 'waiting_headers', code: 'GENDOWNLOAD_HEADERS_TIMEOUT' };
+                    const error = new Error(abortReason.code);
+                    error.code = abortReason.code;
+                    error.phase = abortReason.phase;
+                    request.destroy(error);
+                }, firstByteTimeoutMs);
+                headerTimer.unref?.();
+                request.end();
+            } catch (error) {
+                finish(reject, error);
+            }
+        });
+    }
+    try {
+        console.info('[provider video request]', JSON.stringify({
+            provider: 'gendownload', platform: options.platform || null,
+            sourceHost: new URL(url).hostname, formatId: options.formatId || null,
+            transport: 'https_pinned_ipv4', firstByteTimeoutMs, bodyIdleTimeoutMs
+        }));
+        let currentUrl = url;
+        let opened = null;
+        for (let redirects = 0; redirects <= 4; redirects++) {
+            armTimer(firstByteTimeoutMs, 'waiting_headers', 'GENDOWNLOAD_HEADERS_TIMEOUT');
+            opened = await openPinnedStream(currentUrl);
+            clearPhaseTimer();
+            const response = opened.response;
+            const status = Number(response.statusCode || 0);
+            if ([301, 302, 303, 307, 308].includes(status)) {
+                const location = response.headers.location;
+                response.resume();
+                if (!location || redirects === 4) throw new Error('GenDownload devolvió demasiadas redirecciones.');
+                const nextUrl = new URL(location, currentUrl).toString();
+                if (!isAllowedGenDownloadStreamUrl(nextUrl)) {
+                    throw new Error('La redirección de GenDownload no pertenece a un host multimedia permitido.');
+                }
+                console.info('[provider video redirect]', JSON.stringify({
+                    provider: 'gendownload', platform: options.platform || null,
+                    fromHost: new URL(currentUrl).hostname, toHost: new URL(nextUrl).hostname,
+                    status, redirectCount: redirects + 1
+                }));
+                currentUrl = nextUrl;
+                continue;
+            }
+            break;
+        }
+        if (!opened) throw new Error('GenDownload no devolvió una respuesta HTTP.');
+        const response = opened.response;
+        const status = Number(response.statusCode || 0);
+        if (status < 200 || status >= 300) {
+            response.resume();
+            const error = new Error('GenDownload no pudo entregar el vídeo (HTTP ' + status + ').');
+            error.code = 'GENDOWNLOAD_HTTP_' + status;
+            error.phase = 'response_headers';
+            throw error;
+        }
+        const contentType = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (contentType && !['video/mp4','video/webm','application/octet-stream','binary/octet-stream'].includes(contentType)) {
+            response.resume();
+            const error = new Error('GenDownload devolvió un tipo de contenido inesperado.');
+            error.code = 'GENDOWNLOAD_UNEXPECTED_CONTENT_TYPE';
+            error.phase = 'response_headers';
+            throw error;
+        }
+        const declaredSize = Number(response.headers['content-length'] || 0);
+        if (declaredSize > maxBytes) {
+            response.destroy();
+            throw new Error('El vídeo supera el límite de tamaño permitido.');
+        }
+        let received = 0;
+        armTimer(firstByteTimeoutMs, 'waiting_first_byte', 'GENDOWNLOAD_FIRST_BYTE_TIMEOUT');
+        const limiter = new Transform({
+            transform(chunk, encoding, callback) {
+                if (!firstByteAt) firstByteAt = Date.now();
+                armTimer(bodyIdleTimeoutMs, 'streaming_body', 'GENDOWNLOAD_BODY_IDLE_TIMEOUT');
+                received += chunk.length;
+                callback(received > maxBytes ? new Error('El vídeo supera el límite de tamaño permitido.') : null,
+                    received > maxBytes ? undefined : chunk);
+            },
+            flush(callback) { clearPhaseTimer(); callback(); }
+        });
+        try {
+            await pipelineAsync(response, limiter, fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }));
+        } catch (error) {
+            await fs.promises.rm(destination, { force: true }).catch(() => {});
+            if (abortReason) {
+                const timed = new Error('GenDownload no entregó datos a tiempo (' + abortReason.phase + ').');
+                timed.code = abortReason.code; timed.phase = abortReason.phase; timed.providerError = 'stream_timeout';
+                throw timed;
+            }
+            throw error;
+        }
+        clearPhaseTimer();
+        if (!received || (declaredSize > 0 && received !== declaredSize)) {
+            await fs.promises.rm(destination, { force: true }).catch(() => {});
+            throw new Error('El tamaño del vídeo recibido no coincide con la respuesta del proveedor.');
+        }
+        const disposition = String(response.headers['content-disposition'] || '');
+        const filenameMatch = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
+        let decodedProviderFilename = null;
+        if (filenameMatch) { try { decodedProviderFilename = decodeURIComponent(filenameMatch[1].replace(/"$/, '')); } catch { decodedProviderFilename = filenameMatch[1].replace(/"$/, ''); } }
+        return {
+            bytes: received, sourceHost: new URL(currentUrl).hostname, responseUrl: currentUrl,
+            contentType, declaredSize: declaredSize || null,
+            contentRange: response.headers['content-range'] || null,
+            contentDisposition: disposition ? disposition.slice(0,300) : null,
+            providerFilename: decodedProviderFilename ? safeFilename(decodedProviderFilename) : null,
+            etag: response.headers.etag || null, lastModified: response.headers['last-modified'] || null,
+            transferTimings: { responseHeadersMs: responseHeadersAt-startedAt,
+                firstByteMs: firstByteAt ? firstByteAt-startedAt : null,
+                bodyTransferMs: firstByteAt ? Date.now()-firstByteAt : null, totalMs: Date.now()-startedAt }
+        };
+    } catch (error) {
+        const reportedError = abortReason ? Object.assign(
+            new Error('GenDownload no entregó datos a tiempo (' + abortReason.phase + ').'),
+            { code: abortReason.code, phase: abortReason.phase, providerError: 'stream_timeout' }
+        ) : error;
+        console.warn('[provider video transfer failed]', JSON.stringify({
+            provider:'gendownload', platform:options.platform || null,
+            sourceHost:(()=>{try{return new URL(url).hostname}catch{return null}})(),
+            phase:reportedError?.phase || phase, code:reportedError?.code || reportedError?.name || 'GENDOWNLOAD_TRANSFER_FAILED',
+            elapsedMs:Date.now()-startedAt, responseHeadersMs:responseHeadersAt ? responseHeadersAt-startedAt : null,
+            firstByteMs:firstByteAt ? firstByteAt-startedAt : null, abortReason:abortReason?.code || null
+        }));
+        throw reportedError;
+    } finally { clearPhaseTimer(); timeout.cleanup(); }
+}
+
+async function runFfmpeg(args, options = {}) {
+    const ffmpegStartedAt = Date.now();
+    return new Promise((resolve, reject) => {
+        const child = spawn('ffmpeg', ['-nostdin', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
+        let stderr = '', settled = false, timedOut = false, killHandle;
+        const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 12 * 60 * 1000;
+        const killGraceMs = Number.isFinite(Number(options.killGraceMs)) ? Math.max(250, Math.min(10000, Number(options.killGraceMs))) : 2500;
+        const cleanup = () => {
+            clearTimeout(timer);
+            clearTimeout(killHandle);
+            options.signal?.removeEventListener('abort', abort);
+        };
+        const finish = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            cleanup();
+            fn(value);
+        };
+        const terminate = () => {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            try { child.kill('SIGTERM'); } catch {}
+            clearTimeout(killHandle);
+            killHandle = setTimeout(() => {
+                if (child.exitCode === null && child.signalCode === null) {
+                    try { child.kill('SIGKILL'); } catch {}
+                }
+            }, killGraceMs);
+            killHandle.unref?.();
+        };
+        const abort = () => terminate();
+        const timer = setTimeout(() => {
+            timedOut = true;
+            terminate();
+        }, timeoutMs);
+        timer.unref?.();
+        if (options.signal?.aborted) abort();
+        else options.signal?.addEventListener('abort', abort, { once: true });
+        child.stderr.on('data', chunk => {
+            const textChunk = chunk.toString();
+            if (stderr.length < 128 * 1024) stderr += textChunk.slice(0, 128 * 1024 - stderr.length);
+            if (typeof options.onProgress === 'function') {
+                try { options.onProgress(textChunk); } catch {}
+            }
+        });
+        child.on('error', error => finish(reject, error));
+        child.on('close', code => {
+            if (timedOut) return finish(reject, new Error('FFmpeg superó el límite de procesamiento.'));
+            if (options.signal?.aborted) return finish(reject, new Error('El procesamiento FFmpeg fue cancelado.'));
+            if (code !== 0) {
+                if (options.operation) console.warn('[ffmpeg operation failed]', JSON.stringify({ operation: options.operation, elapsedMs: Date.now() - ffmpegStartedAt, exitCode: code }));
+                return finish(reject, new Error(stderr || 'FFmpeg no pudo procesar el archivo.'));
+            }
+            if (options.operation) console.info('[ffmpeg operation timing]', JSON.stringify({ operation: options.operation, elapsedMs: Date.now() - ffmpegStartedAt }));
+            finish(resolve, {});
+        });
+    });
+}
+
+async function resolveAudioSourceForTranscription(formatToken) {
+    const token = String(formatToken || '');
+    const independentSource = publicTranscriptionSourceTokens.get(token);
+    const audioSelection = readSelectionToken(token, getSelectionTokenSecret(), 'audio');
+    const tokenEntry = independentSource || audioSelection;
+    if (!tokenEntry || tokenEntry.expiresAt <= Date.now()) throw new Error('La selección de audio caducó.');
+    const url = tokenEntry.sourceUrl;
+    await assertPublicHttpUrl(url);
+    const platform = detectPlatform(url);
+    const timeout = createTimeoutSignal(undefined, 12 * 60 * 1000);
+    const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-transcription-source-'));
+    const startedAt = Date.now();
+    try {
+        // Transcription must obtain media independently of GenDownload/Cobalt direct
+        // URLs. Provider-generated IDs are translated to yt-dlp's best audio selector;
+        // native yt-dlp IDs keep the exact audio format chosen by the user.
+        const formatSelector = independentSource
+            ? 'bestaudio/best'
+            : getTranscriptionFormatSelector(tokenEntry.formatId);
+        const outputTemplate = path.join(tempDir, 'source.%(ext)s');
+        const base = buildBaseArgs(platform);
+        const args = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
+            ...(platform === 'youtube' ? ['--verbose'] : []),
+            '--retries', '2', '--fragment-retries', '2', '--socket-timeout', '15',
+            '--format', formatSelector, '--output', outputTemplate,
+            ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
+            ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
+            ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
+
+        const sourceSlot = await ytDlpExtractionSemaphore.acquire(timeout.signal, stats => {
+            console.info('[transcription source queued]', JSON.stringify({ provider: 'yt-dlp', platform, ...stats }));
+        });
+        try {
+            const extractorStats = ytDlpExtractionSemaphore.getStats();
+            console.info('[transcription source started]', JSON.stringify({
+                provider: 'yt-dlp', platform, formatSelector,
+                waitMs: sourceSlot.waitMs, active: extractorStats.active,
+                queued: extractorStats.queued, limit: extractorStats.limit
+            }));
+            await runBinary(args, {
+                timeoutMs: 12 * 60 * 1000, signal: timeout.signal, redactStderr: true
+            });
+        } finally {
+            sourceSlot.release();
+        }
+
+        const candidates = await Promise.all((await fs.promises.readdir(tempDir)).map(async name => {
+            if (name.endsWith('.part') || name.endsWith('.ytdl')) return null;
+            const filePath = path.join(tempDir, name);
+            const stat = await fs.promises.stat(filePath).catch(() => null);
+            return stat?.isFile() ? { path: filePath, stat } : null;
+        }));
+        const downloaded = candidates.find(Boolean);
+        if (!downloaded || !downloaded.stat.size || downloaded.stat.size > 250 * 1024 * 1024) {
+            throw new Error('La pista supera el tamaño máximo permitido o está vacía.');
+        }
+        const probe = await probeMedia(downloaded.path);
+        if (!probe.audio) throw new Error('La opción seleccionada no contiene una pista de audio.');
+        const ext = path.extname(downloaded.path).slice(1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
+        console.info('[transcription source ready]', JSON.stringify({
+            provider: 'yt-dlp', platform, ext, bytes: downloaded.stat.size,
+            elapsedMs: Date.now() - startedAt
+        }));
+        return { path: downloaded.path, filename: 'audio.' + ext, subtitleSourceUrl: url };
+    } catch (error) {
+        await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+        throw error;
+    } finally {
+        timeout.cleanup();
+    }
+}
+
 app.post('/api/download-audio', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const token = String(req.body?.formatId || '');
