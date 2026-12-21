@@ -100,9 +100,16 @@ function isMergeFallbackVideoFormat(format) {
 function getSelectableVideoFormats(formats) {
     const candidates = Array.isArray(formats) ? formats : [];
     const muxed = candidates.filter(isAdvertisableVideoFormat);
-    // Never create a merged alternative to fill a missing category. Separate
-    // tracks become selectable only when the entire provider result has no muxed file.
-    return muxed.length ? muxed : candidates.filter(isMergeFallbackVideoFormat);
+    const hasMuxedQualityInAnyCategory = muxed.some(format => {
+        const height = getQualityHeight(format);
+        return (height >= 144 && height <= 680) ||
+            (height >= 720 && height <= 1260) ||
+            (height >= 1440 && height <= 4320);
+    });
+    // Separate tracks are a global last resort: use them only if no muxed
+    // format can populate Standard, HD or 2K. Never mix tracks to fill one
+    // missing category while another category already has a muxed quality.
+    return hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
 }
 function isSelectableVideoFormat(format, allFormats = [format]) {
     return getSelectableVideoFormats(allFormats).some(candidate =>
