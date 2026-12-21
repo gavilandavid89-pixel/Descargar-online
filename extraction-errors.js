@@ -61,7 +61,7 @@ function classifyExtractionFailure(platform, detail) {
                     : 'La publicación o el contenido está marcado como privado.');
     }
     if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'unknown', 'El extractor solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.');
+        return result('LOGIN_REQUIRED', 'unknown', 'La plataforma solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.');
     }
 
     if (/suspended|account.*suspend|user has been suspended|account suspended|cuenta.*suspendid/.test(text)) {
