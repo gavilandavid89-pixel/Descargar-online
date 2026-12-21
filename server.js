@@ -15,7 +15,7 @@ const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('./download-quality-policy');
+const { isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -158,9 +158,6 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         !Array.isArray(cacheEntry.providerFormats) || !cacheEntry.providerFormats.length ||
         !Array.isArray(cacheEntry.data?.formats) || !cacheEntry.data.formats.length) return null;
 
-    // GenDownload /api/stream is sequential and does not support byte ranges.
-    // FFprobe consumes a prefix of that signed URL; probing it before the user
-    // downloads can invalidate the very stream we later need to deliver.
     const hasSequentialSignedStream = cacheEntry.providerFormats.some(format => {
         try {
             const stream = new URL(format.url);
@@ -168,23 +165,15 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
                 stream.pathname === '/api/stream';
         } catch { return false; }
     });
-    if (hasSequentialSignedStream) {
-        for (const format of cacheEntry.data.formats) format.metadataVerificationPending = false;
-        console.info('[gendownload remote probe skipped]', JSON.stringify({
-            diagnosticId, platform: 'youtube', reason: 'signed-stream-endpoint-does-not-support-range',
-            formats: cacheEntry.providerFormats.length,
-            verification: 'final-downloaded-file'
-        }));
-        return null;
-    }
-
     const existing = genDownloadAnalysisJobs.get(diagnosticId);
     if (existing && existing.url === url) return existing;
     if (existing && existing.status === 'running') cancelGenDownloadAnalysis(diagnosticId, 'superseded');
+
     const now = Date.now();
     const controller = new AbortController();
-    // Cada diagnóstico trabaja sobre su propia instantánea. Dos solicitudes del
-    // mismo enlace nunca comparten objetos mutables ni resultados FFprobe.
+    const analysisBudgetMs = hasSequentialSignedStream
+        ? Math.min(120000, Math.max(45000, GENDOWNLOAD_ANALYSIS_BUDGET_MS))
+        : GENDOWNLOAD_ANALYSIS_BUDGET_MS;
     const analysisCacheEntry = {
         ...cacheEntry,
         time: now,
@@ -197,86 +186,133 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             audioFormats: (cacheEntry.data.audioFormats || []).map(format => ({ ...format }))
         },
         providerFormats: cacheEntry.providerFormats.map(format => ({
-            formatId: format.formatId,
-            url: format.url,
+            formatId: format.formatId, url: format.url,
             width: 0, height: 0, detectedWidth: null, detectedHeight: null,
             providerReportedWidth: format.providerReportedWidth || null,
             providerReportedHeight: format.providerReportedHeight || null,
+            label: format.label || '', ext: format.ext || '',
             qualityUnverified: true, metadataVerified: false
         })),
-        providerAudioFormats: [],
+        providerAudioFormats: []
     };
     const job = {
         diagnosticId, url, cacheEntry: analysisCacheEntry, controller, status: 'running',
         createdAt: now, updatedAt: now, completed: 0, revision: 0,
-        total: new Set(analysisCacheEntry.providerFormats.map(format => format.url)).size,
+        total: analysisCacheEntry.providerFormats.length,
         publicTokens: new Map(), timer: null
     };
-    job.timer = setTimeout(() => cancelGenDownloadAnalysis(diagnosticId, 'budget_exceeded'), GENDOWNLOAD_ANALYSIS_BUDGET_MS);
+    job.timer = setTimeout(() => cancelGenDownloadAnalysis(diagnosticId, 'budget_exceeded'), analysisBudgetMs);
     job.timer.unref?.();
     genDownloadAnalysisJobs.set(diagnosticId, job);
     pruneGenDownloadAnalysisJobs();
-    probeGenDownloadFormats(analysisCacheEntry.providerFormats.map(format => ({ ...format })), {
-        concurrency: 2, budgetMs: GENDOWNLOAD_ANALYSIS_BUDGET_MS, signal: controller.signal,
-        onProgress: progress => {
-            if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
-            const partial = analysisCacheEntry.providerFormats.map(format => {
-                if (format.url !== progress.url) return format;
-                if (!progress.result?.ok) return { ...format, width: 0, height: 0, qualityUnverified: true, metadataVerified: false };
-                const video = progress.result.video;
-                return {
-                    ...format, width: Number(video.width), height: Number(video.height),
-                    detectedWidth: Number(video.width), detectedHeight: Number(video.height),
-                    qualityUnverified: false, metadataVerified: true,
-                    probeAudioAvailable: Boolean(progress.result.audio)
-                };
-            });
-            applyGenDownloadProbeSnapshot(analysisCacheEntry, partial);
-            const probeLog = {
-                diagnosticId, platform: 'youtube', formatId: cacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
-                elapsedMs: Number(progress.result?.elapsedMs || 0),
-                queueWaitMs: Number(progress.result?.queueWaitMs || 0)
-            };
-            if (progress.result?.ok) {
-                console.info('[gendownload remote probe success]', JSON.stringify({
-                    ...probeLog, actualWidth: progress.result.video.width,
-                    actualHeight: progress.result.video.height,
-                    probeBytes: progress.result.probeBytes || 0,
-                    stageTimings: progress.result.stageTimings || []
-                }));
-            } else {
-                console.warn('[gendownload remote probe failed]', JSON.stringify({
-                    ...probeLog, reason: progress.result?.reason || 'probe_failed',
-                    errorCode: progress.result?.errorCode || null,
-                    phase: progress.result?.phase || 'unknown',
-                    stages: progress.result?.stages || [],
-                    stageTimings: progress.result?.stageTimings || [],
-                    upstreamBytes: progress.result?.upstreamBytes || 0,
-                    upstreamStatus: progress.result?.upstreamStatus || null,
-                    finalHost: progress.result?.finalHost || null,
-                    requestCount: progress.result?.requestCount || 0,
-                    proxyErrorCode: progress.result?.proxyErrorCode || null,
-                    probeErrorCode: progress.result?.probeErrorCode || null,
-                    proxyError: progress.result?.proxyError || null,
-                    error: progress.result?.errorMessage || null
-                }));
-            }
-            job.completed = progress.completed;
-            job.revision++;
-            job.updatedAt = Date.now();
+
+    const prepareProbeFormats = async () => {
+        if (!hasSequentialSignedStream) return analysisCacheEntry.providerFormats.map(format => ({ ...format }));
+        // /api/stream ignores byte ranges. Never inspect the URL reserved for the
+        // user's download: obtain a fresh extraction and consume only those URLs.
+        const probeExtraction = await getGenDownloadInfo(url, 'youtube', controller.signal, {
+            timeoutMs: 60000, diagnosticId
+        });
+        if (!Array.isArray(probeExtraction?.providerFormats)) {
+            throw new Error('GenDownload no devolvió enlaces independientes para verificar las pistas.');
         }
-    }).then(probed => {
+        const freshById = new Map(probeExtraction.providerFormats.map(format => [String(format.formatId), format]));
+        const originalById = new Map(cacheEntry.providerFormats.map(format => [String(format.formatId), format]));
+        const probeFormats = analysisCacheEntry.providerFormats.map(original => {
+            const fresh = freshById.get(String(original.formatId));
+            const initial = originalById.get(String(original.formatId));
+            const sameLabel = String(fresh?.label || '').trim().toLowerCase() === String(initial?.label || '').trim().toLowerCase();
+            const sameExt = String(fresh?.ext || '').trim().toLowerCase() === String(initial?.ext || '').trim().toLowerCase();
+            if (!fresh?.url || fresh.url === original.url || !sameLabel || !sameExt) return null;
+            return { ...original, url: fresh.url };
+        }).filter(Boolean);
+        if (!probeFormats.length) {
+            throw new Error('No se pudieron obtener enlaces de inspección independientes de los enlaces de descarga.');
+        }
+        analysisCacheEntry.providerFormats = probeFormats;
+        console.info('[gendownload isolated probe extraction]', JSON.stringify({
+            diagnosticId, originalFormats: cacheEntry.providerFormats.length,
+            isolatedProbeFormats: probeFormats.length, originalDownloadUrlsPreserved: true
+        }));
+        return probeFormats;
+    };
+
+    const onProgress = progress => {
+        if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
+        const partial = analysisCacheEntry.providerFormats.map(format => {
+            if (format.url !== progress.url) return format;
+            if (!progress.result?.ok) return {
+                ...format, width: 0, height: 0, qualityUnverified: true, metadataVerified: false
+            };
+            const video = progress.result.video;
+            return {
+                ...format, width: Number(video.width), height: Number(video.height),
+                detectedWidth: Number(video.width), detectedHeight: Number(video.height),
+                qualityUnverified: false, metadataVerified: true,
+                probeAudioAvailable: Boolean(progress.result.audio)
+            };
+        });
+        applyGenDownloadProbeSnapshot(analysisCacheEntry, partial);
+        const probeLog = {
+            diagnosticId, platform: 'youtube',
+            formatId: analysisCacheEntry.providerFormats.find(format => format.url === progress.url)?.formatId || null,
+            elapsedMs: Number(progress.result?.elapsedMs || 0),
+            queueWaitMs: Number(progress.result?.queueWaitMs || 0)
+        };
+        if (progress.result?.ok) {
+            console.info('[gendownload remote probe success]', JSON.stringify({
+                ...probeLog, actualWidth: progress.result.video.width,
+                actualHeight: progress.result.video.height,
+                hasAudio: Boolean(progress.result.audio),
+                probeBytes: progress.result.probeBytes || 0,
+                stageTimings: progress.result.stageTimings || []
+            }));
+        } else {
+            console.warn('[gendownload remote probe failed]', JSON.stringify({
+                ...probeLog, reason: progress.result?.reason || 'probe_failed',
+                errorCode: progress.result?.errorCode || null,
+                phase: progress.result?.phase || 'unknown',
+                stages: progress.result?.stages || [],
+                stageTimings: progress.result?.stageTimings || [],
+                upstreamBytes: progress.result?.upstreamBytes || 0,
+                upstreamStatus: progress.result?.upstreamStatus || null,
+                finalHost: progress.result?.finalHost || null,
+                requestCount: progress.result?.requestCount || 0,
+                proxyErrorCode: progress.result?.proxyErrorCode || null,
+                probeErrorCode: progress.result?.probeErrorCode || null,
+                proxyError: progress.result?.proxyError || null,
+                error: progress.result?.errorMessage || null
+            }));
+        }
+        job.completed = progress.completed;
+        job.revision++;
+        job.updatedAt = Date.now();
+    };
+
+    Promise.resolve().then(prepareProbeFormats).then(probeFormats =>
+        probeGenDownloadFormats(probeFormats, {
+            concurrency: 2, budgetMs: analysisBudgetMs, signal: controller.signal, onProgress
+        })
+    ).then(probed => {
         if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         applyGenDownloadProbeSnapshot(analysisCacheEntry, probed);
-        job.completed = new Set(probed.filter(format => format.metadataVerified || format.probeFailure !== 'probe_not_run').map(format => format.url)).size;
-        job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
-            ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
+        job.completed = probed.length;
+        const unresolvedOriginalFormats = analysisCacheEntry.data.formats.filter(format =>
+            format.metadataVerified !== true || format.qualityUnverified === true
+        ).length;
+        job.status = probed.some(format => format.metadataVerified) &&
+            (probed.some(format => !format.metadataVerified) || unresolvedOriginalFormats > 0)
+            ? 'partial'
+            : (probed.every(format => format.metadataVerified) && unresolvedOriginalFormats === 0 ? 'completed' : 'failed');
         job.revision++;
         job.updatedAt = Date.now();
         console.info('[gendownload remote probe summary]', JSON.stringify({
-            diagnosticId, platform: 'youtube', probed: probed.filter(format => format.metadataVerified).length,
+            diagnosticId, platform: 'youtube',
+            probed: probed.filter(format => format.metadataVerified).length,
             failed: probed.filter(format => !format.metadataVerified).length,
-            elapsedMs: job.updatedAt - job.createdAt, formats: probed.length
+            elapsedMs: job.updatedAt - job.createdAt, formats: probed.length,
+            isolatedProbeExtraction: hasSequentialSignedStream,
+            unresolvedOriginalFormats
         }));
         releaseGenDownloadAnalysisProviderUrls(job);
     }).catch(error => {
@@ -292,7 +328,6 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
     }).finally(() => clearTimeout(job.timer));
     return job;
 }
-
 function releaseGenDownloadAnalysisProviderUrls(job) {
     const entry = job?.cacheEntry;
     if (!entry) return;
@@ -338,13 +373,15 @@ function pruneGenDownloadAnalysisJobs() {
 function getGenDownloadAnalysisPayload(job) {
     const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
-    const verified = formats.filter(format => format.metadataVerified === true).length;
+    const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
+    const downloadOptions = selectQualityCategories(formats, job.cacheEntry.data.formats);
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
         total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
-        cancelReason: job.cancelReason || null, formats,
+        cancelReason: job.cancelReason || null, formats, downloadOptions,
         metadataVerificationPending: job.status === 'running',
-        metadataVerificationFailed: ['partial', 'failed', 'cancelled'].includes(job.status),
+        metadataVerificationFailed: ['failed', 'cancelled'].includes(job.status),
+        metadataVerificationIncomplete: job.status === 'partial',
         elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
     };
 }
@@ -2002,10 +2039,15 @@ app.post('/api/info', async (req, res) => {
         if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
+        const publicFormats = Array.isArray(data.formats)
+            ? (data.mediaType === 'image' ? data.formats : data.formats.filter(isAdvertisableVideoFormat))
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
+            : [];
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
-                formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId)),
+                formats: publicFormats,
+                downloadOptions: selectQualityCategories(publicFormats, data.formats),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -2920,9 +2962,9 @@ app.post('/api/formats', async (req, res) => {
 
         // Los tokens solo autorizan una selección; nunca contienen metadatos,
         // enlaces firmados ni referencias a resultados de extracción.
-        // Solo se inspeccionan en segundo plano URLs que admiten rangos y no se consumen.
-        // Los streams firmados secuenciales de GenDownload se reservan para la descarga;
-        // su calidad se verifica sobre el archivo recibido antes de entregarlo.
+        // Los formatos GenDownload con URLs secuenciales se inspeccionan mediante
+        // una extracción independiente; las URLs originales se reservan intactas
+        // para la descarga seleccionada.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = platform === 'youtube'
@@ -2933,14 +2975,17 @@ app.post('/api/formats', async (req, res) => {
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
+        const publicFormats = (data.mediaType === 'image'
+            ? data.formats
+            : data.formats.filter(isAdvertisableVideoFormat))
+            .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            // La pista de vídeo se anuncia aunque no tenga audio; el estado de audio
-            // se expone como metadato para que la interfaz lo indique claramente.
-            formats: data.formats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId)),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+            // Solo se exponen archivos verificados que ya incluyen audio y vídeo.
+            formats: publicFormats,
+            downloadOptions: selectQualityCategories(publicFormats, data.formats),
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
@@ -3260,35 +3305,6 @@ async function remuxFragmentedMp4(inputPath, tempDir, id, sourceProbe, signal) {
         await fs.promises.rm(outputPath, { force: true }).catch(() => {});
         throw error;
     }
-}
-
-async function finalizeOriginalStreams(videoPath, audioPath, tempDir, id, jobId = '', signal = undefined) {
-    // Cuando el proveedor entrega vídeo y audio por separado, solo se remultiplexan.
-    // Matroska permite conservar códecs diversos sin forzar H.264/AAC ni reescalar.
-    const finalPath = path.join(tempDir, id + '-original.mkv');
-    const args = [
-        '-hide_banner', '-loglevel', 'error', '-y',
-        '-i', videoPath, '-i', audioPath,
-        '-map', '0', '-map', '1',
-        '-map_metadata', '0', '-map_chapters', '0',
-        '-c', 'copy', '-f', 'matroska',
-        '-progress', 'pipe:2', '-nostats', finalPath
-    ];
-    await runFfmpeg(args, {
-        timeoutMs: 4 * 60 * 1000,
-        killGraceMs: 2500,
-        signal,
-        operation: 'video-separate-streams-remux',
-        onProgress: chunk => {
-            if (jobId && /out_time_ms=/.test(chunk)) {
-                updateDownloadJob(jobId, {
-                    status: 'active', phase: 'uniendo pistas sin recodificar',
-                    message: 'Conservando los streams originales.'
-                });
-            }
-        }
-    });
-    return finalPath;
 }
 
 function openGenDownloadAudioStream(url, signal, onRetry) {
@@ -4034,6 +4050,7 @@ app.post('/api/download-best', async (req, res) => {
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
     const requestedPublicFormatId = String(req.body?.formatId || '');
+    const requestedCategory = String(req.body?.category || '');
     let requestedFormatId = '';
     let requestedTokenEntry = null;
     if (requestedPublicFormatId) {
@@ -4048,9 +4065,7 @@ app.post('/api/download-best', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
-    const unverifiedGenDownloadSelection = Number(height) === 0 &&
-        /^gendownload-\d+$/.test(requestedFormatId);
-    if (!validHeight(height) && !unverifiedGenDownloadSelection) {
+    if (!validHeight(height)) {
         return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     }
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
@@ -4099,6 +4114,42 @@ app.post('/api/download-best', async (req, res) => {
         // Solo usamos la información pública ya filtrada para obtener título.
         // Volver a consultar los formatos para no descargar con un formatId obsoleto.
         const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId);
+        // GenDownload YouTube requiere FFprobe sobre una extracción desechable porque
+        // sus enlaces /api/stream son secuenciales. Reaplicamos únicamente la evidencia
+        // ya verificada al nuevo extracto de descarga, sin reutilizar ni consumir URLs.
+        const analysisJob = requestedTokenEntry?.diagnosticId
+            ? genDownloadAnalysisJobs.get(String(requestedTokenEntry.diagnosticId))
+            : null;
+        const currentProvider = providerContextByData.get(info)?.providerName || info.extractionProvider || '';
+        if (platform === 'youtube' && currentProvider === 'gendownload' &&
+            analysisJob?.url === url && analysisJob.cacheEntry?.providerName === 'gendownload') {
+            const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])
+                .filter(format => format.metadataVerified === true && format.hasAudio === true)
+                .map(format => [String(format.formatId), format]));
+            let attached = 0;
+            info.formats = (info.formats || []).map(format => {
+                const verified = verifiedById.get(String(format.formatId));
+                if (!verified) return format;
+                const sameQuality = !verified.quality || !format.quality ||
+                    String(verified.quality).trim().toLowerCase() === String(format.quality).trim().toLowerCase();
+                const sameExt = !verified.ext || !format.ext ||
+                    String(verified.ext).trim().toLowerCase() === String(format.ext).trim().toLowerCase();
+                if (!sameQuality || !sameExt) return format;
+                attached++;
+                return {
+                    ...format,
+                    width: Number(verified.width), height: Number(verified.height),
+                    detectedWidth: Number(verified.detectedWidth || verified.width),
+                    detectedHeight: Number(verified.detectedHeight || verified.height),
+                    hasAudio: true, probeAudioAvailable: true,
+                    qualityUnverified: false, metadataVerified: true
+                };
+            });
+            console.info('[download verified format metadata attached]', JSON.stringify({
+                diagnosticId: requestedTokenEntry.diagnosticId, attached,
+                provider: 'gendownload', verifiedFormats: verifiedById.size
+            }));
+        }
         // La calidad elegida es una identidad de formato, no solo una etiqueta
         // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
@@ -4107,11 +4158,18 @@ app.post('/api/download-best', async (req, res) => {
         // Si el usuario eligió una pista mientras FFprobe aún no había terminado,
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
-        let selected = unverifiedGenDownloadSelection && /^gendownload-\d+$/.test(requestedFormatId)
-            ? info.formats.find(format => String(format.formatId) === requestedFormatId)
-            : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
+        const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
         if (!selected || !isAdvertisableVideoFormat(selected)) {
-            throw new Error('La pista seleccionada ya no está disponible. Vuelve a analizar el enlace.');
+            throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
+        }
+        const availableCategories = selectQualityCategories(info.formats);
+        const matchingCategory = Object.entries(availableCategories).find(([, format]) =>
+            String(format.formatId) === String(selected.formatId)
+        );
+        const categoryToValidate = requestedCategory || matchingCategory?.[0] || '';
+        if (!categoryToValidate || !availableCategories[categoryToValidate] ||
+            String(availableCategories[categoryToValidate].formatId) !== String(selected.formatId)) {
+            throw new Error('La opción de descarga ya no corresponde a una categoría disponible. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
@@ -4159,8 +4217,9 @@ app.post('/api/download-best', async (req, res) => {
                 ? directDecision.candidateReasons.slice(0, 12) : undefined
         }));
 
-        // Las pistas separadas, manifiestos y formatos que requieren cabeceras
-        // especiales conservan la ruta validada/procesada en el servidor.
+        // Solo se aceptan archivos completos con audio y vídeo integrados. Si el
+        // navegador no puede recibirlos directamente, el servidor valida el archivo,
+        // pero nunca combina pistas separadas.
         let providerDownloadResult = null;
         if (String(selected.formatId || '').startsWith('cobalt-direct')) {
             throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
@@ -4330,6 +4389,7 @@ app.post('/api/download-best', async (req, res) => {
         }
         const videoFile = inspected.find(f => f.video);
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
+        if (!videoFile.audio) throw new Error('El formato seleccionado no contiene audio integrado. No se unirán pistas separadas.');
 
         let finalPath;
         let finalProbe;
@@ -4363,22 +4423,7 @@ app.post('/api/download-best', async (req, res) => {
                 }
             }
         } else {
-            const audioFile = inspected.find(f => f.audio && !f.video);
-            if (!audioFile) {
-                // Una fuente sin audio es válida: conservar y entregar el vídeo original.
-                finalPath = videoFile.path;
-                finalProbe = videoFile;
-                agentDecision = 'video_sin_audio_passthrough_sin_conversion';
-            } else {
-                // Solo cambia el contenedor para alojar ambas pistas; -c copy evita
-                // cualquier recodificación de audio o vídeo.
-                finalPath = await finalizeOriginalStreams(videoFile.path, audioFile.path, tempDir, id, jobId, downloadAbortController.signal);
-                finalProbe = await probeMedia(finalPath, {
-                    signal: downloadAbortController.signal,
-                    operation: 'video-merged-output-validation'
-                });
-                agentDecision = 'remux_matroska_stream_copy_sin_recodificar';
-            }
+            throw new Error('El archivo descargado no contiene audio integrado. No se combinarán pistas separadas.');
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;

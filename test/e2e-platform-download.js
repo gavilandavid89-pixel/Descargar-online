@@ -304,48 +304,40 @@ async function testPlatform(platform,rawUrl,hosts){
   audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
   p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
   p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
+  if(info.analysisId){
+   const analysisStarted=Date.now();let analysisState=null;
+   while(Date.now()-analysisStarted<90000){
+    const stateResponse=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(info.analysisId),{cache:'no-store',signal:AbortSignal.timeout(10000)});
+    if(!stateResponse.ok)throw new Error('No se pudo consultar el análisis de archivos combinados: HTTP '+stateResponse.status);
+    analysisState=await stateResponse.json();
+    info.formats=analysisState.formats||[];info.downloadOptions=analysisState.downloadOptions||{};
+    if(analysisState.status!=='running')break;
+    await new Promise(resolve=>setTimeout(resolve,750));
+   }
+   p.analysisWarmup={status:analysisState?.status||'unknown',completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted};
+  }
   p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
-  if(!p.formats.items.length)throw new Error('/api/formats no devolvió formatos de vídeo; pistas de audio independientes: '+audioFormats.length);
+  if(!p.formats.items.length)throw new Error('/api/formats no devolvió archivos verificados con audio y vídeo integrados; pistas de audio independientes: '+audioFormats.length);
+  if(p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
-   const verified=p.formats.items.filter(format=>format.metadataVerified===true&&Number(format.width)>0&&Number(format.height)>0);
-   const unresolved=p.formats.items.filter(format=>format.metadataVerified!==true&&format.qualityUnverified===true&&Number(format.height)===0);
-   if(verified.length+unresolved.length!==p.formats.items.length)throw new Error('GenDownload devolvió formatos sin dimensiones FFprobe verificadas ni estado explícito de calidad desconocida');
-   console.log('FORMAT_ANALYSIS_PROVIDER_LABELS_OK '+JSON.stringify({verified:verified.length,unverified:unresolved.length,dimensions:verified.map(format=>({width:format.width,height:format.height,quality:format.quality}))}));
+   const unverified=p.formats.items.filter(format=>format.metadataVerified!==true||format.qualityUnverified===true||Number(format.width)<=0||Number(format.height)<=0);
+   if(unverified.length)throw new Error('GenDownload expuso opciones sin dimensiones y audio verificados');
+   console.log('MUXED_FORMATS_VERIFIED '+JSON.stringify({count:p.formats.items.length,dimensions:p.formats.items.map(format=>({width:format.width,height:format.height,quality:format.quality,hasAudio:format.hasAudio}))}));
   }
-  const silentVideoFormats=p.formats.items.filter(format=>format.hasAudio===false);if(silentVideoFormats.length)console.log('VIDEO_ONLY_FORMATS_SUPPORTED '+JSON.stringify({platform,count:silentVideoFormats.length}));
   const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];
   const leakedRateFields=info.formats.some(format=>internalRateFields.some(key=>Object.prototype.hasOwnProperty.call(format,key)));
   if(leakedRateFields)throw new Error('/api/formats expuso campos internos de tasa');
   if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  const selected=[...info.formats].filter(f=>f.formatId&&(Number(f.height)>0||f.qualityUnverified===true)).sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.rateBps||0)-Number(a.rateBps||0))[0];
-  if(!selected)throw new Error('No hay pista seleccionable');
+  const categoryKey=['twoK','hd','standard'].find(key=>info.downloadOptions?.[key]);
+  const selected=categoryKey?info.downloadOptions[categoryKey]:null;
+  if(!selected)throw new Error('No hay una categoría disponible con un archivo combinado.');
   p.formats.selected=fmt(selected);
-  if(info.analysisId){
-   const analysisStarted=Date.now();let analysisState=null;
-   while(Date.now()-analysisStarted<12000){
-    const stateResponse=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(info.analysisId),{
-     cache:'no-store',signal:AbortSignal.timeout(10000)
-    });
-    if(!stateResponse.ok)throw new Error('No se pudo consultar el análisis FFprobe antes de la descarga: HTTP '+stateResponse.status);
-    analysisState=await stateResponse.json();
-    if(analysisState.status!=='running'||Number(analysisState.completed||0)>0)break;
-    await new Promise(resolve=>setTimeout(resolve,500));
-   }
-   p.analysisWarmup={
-    status:analysisState?.status||'unknown',
-    completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),
-    revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted
-   };
-   const cancelResult=await post('/api/formats/analysis/'+encodeURIComponent(info.analysisId)+'/cancel',{url:rawUrl},10000);
-   p.analysisCancellation={httpStatus:cancelResult.response.status,cancelled:cancelResult.data.cancelled===true,status:cancelResult.data.status||null};
-   if(!cancelResult.response.ok)throw new Error('No se pudo cancelar el análisis FFprobe antes de la descarga');
-  }
   const ds=Date.now();
-  const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
+  const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),category:categoryKey,analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
   p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=response.headers.get('x-download-provider')||p.formats.selectedProvider||null;
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
   if(!response.ok){
@@ -368,6 +360,8 @@ async function testPlatform(platform,rawUrl,hosts){
   const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
+  const audioStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='audio');
+  if(!audioStream)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
   const selectedHeight=Number(selected.height);
   const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
   const expectedQualityHeight=selectedHeight||reportedTierHeight;

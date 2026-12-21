@@ -4,28 +4,29 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { isAdvertisableVideoFormat, selectExactVideoFormat } = require('../download-quality-policy');
 
-test('keeps a GenDownload video with no declared resolution selectable without inventing a tier', () => {
+test('a GenDownload format with unknown dimensions or audio stays hidden until verified', () => {
     const unknown = {
-        formatId: 'gendownload-4',
-        height: 0,
-        width: null,
-        quality: 'Video',
-        qualityUnverified: true,
-        hasAudio: null
+        formatId: 'gendownload-4', height: 0, width: null,
+        quality: 'Video', qualityUnverified: true, hasAudio: null
     };
-    assert.equal(isAdvertisableVideoFormat(unknown), true);
-    assert.equal(selectExactVideoFormat([unknown], 0, 'gendownload-4').quality, 'Video');
+    assert.equal(isAdvertisableVideoFormat(unknown), false);
+    assert.throws(
+        () => selectExactVideoFormat([unknown], 0, 'gendownload-4'),
+        error => error.code === 'INVALID_REQUESTED_QUALITY'
+    );
     assert.throws(
         () => selectExactVideoFormat([unknown], 1080, 'gendownload-4'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
     );
-    assert.throws(
-        () => selectExactVideoFormat([{ ...unknown, qualityUnverified: false }], 0, 'gendownload-4'),
-        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
-    );
+    const verified = {
+        ...unknown, height: 720, width: 1280,
+        qualityUnverified: false, metadataVerified: true, hasAudio: true
+    };
+    assert.equal(isAdvertisableVideoFormat(verified), true);
+    assert.equal(selectExactVideoFormat([verified], 720, 'gendownload-4'), verified);
 });
 
-test('does not permit unknown-resolution selection without an exact provider token', () => {
+test('unknown-resolution selection is never permitted without a verified exact format', () => {
     assert.throws(
         () => selectExactVideoFormat([{ formatId: 'gendownload-4', height: 0, qualityUnverified: true }], 0),
         error => error.code === 'INVALID_REQUESTED_QUALITY'

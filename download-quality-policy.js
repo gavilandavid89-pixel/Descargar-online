@@ -1,70 +1,156 @@
 'use strict';
 
-// Video availability is independent from audio availability. Explicitly silent
-// formats remain selectable; the final file is validated for video and exact height.
-// Audio presence is reported separately and is never fabricated or required.
+// Only advertise complete, already-muxed files. Unknown audio metadata is not
+// enough to claim that a video format contains an audio stream.
+function getQualityHeight(format) {
+    const width = Number(format?.width || 0);
+    const height = Number(format?.height || 0);
+    if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
+    if (Number.isInteger(width) && width > 0 && width <= 7680) return Math.min(width, height);
+    return height;
+}
+function hasEmbeddedAudio(format) {
+    const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
+    if (format?.hasAudio === false || codec === 'none') return false;
+    if (format?.hasAudio === true) return true;
+    return Boolean(codec && codec !== 'unknown');
+}
+function hasVideoTrack(format) {
+    const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
+    if (codec === 'none') return false;
+    if (Boolean(codec && codec !== 'unknown')) return true;
+    if (String(format?.type || format?.kind || '').toLowerCase() === 'video') return true;
+    if (/^(?:gendownload-(?!audio-)|cobalt-direct|tiktok-direct-)/.test(String(format?.formatId || ''))) return true;
+    return Number(format?.width || 0) > 0 && Number(format?.height || 0) > 0;
+}
 function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
-    const height = Number(format.height);
-    const formatId = String(format.formatId || '');
-    const verifiedTier = Number.isInteger(height) && height > 0 && height <= 4320;
-    const explicitlyUnverifiedProviderTier = height === 0 && format.qualityUnverified === true &&
-        formatId.startsWith('gendownload-');
-    return formatId.length > 0 && (verifiedTier || explicitlyUnverifiedProviderTier);
+    return Boolean(String(format.formatId || '')) &&
+        getQualityHeight(format) >= 144 &&
+        format.qualityUnverified !== true &&
+        format.metadataVerificationPending !== true &&
+        hasVideoTrack(format) &&
+        hasEmbeddedAudio(format);
+}
+function compareFormats(a, b) {
+    const heightDifference = getQualityHeight(b) - getQualityHeight(a);
+    if (heightDifference) return heightDifference;
+    const bitrateOf = format => {
+        const internal = Number(format.bitrateKbps || format.videoBitrateKbps || 0);
+        if (internal > 0) return internal;
+        const publicRate = Number(format.rateBps || 0);
+        return publicRate > 0 ? publicRate / 1000 : 0;
+    };
+    const bitrateDifference = bitrateOf(b) - bitrateOf(a);
+    if (bitrateDifference) return bitrateDifference;
+    return String(a.formatId || '').localeCompare(String(b.formatId || ''));
 }
 
+// Main ranges are preferred. Expansion is upward only and only when that
+// category has no muxed format in its main range. Ranges never overlap.
+function getCandidateQualityHeight(format) {
+    const actual = getQualityHeight(format);
+    if (actual) return actual;
+    const width = Number(format?.providerReportedWidth || format?.reportedWidth || 0);
+    let height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
+    if (!height) {
+        const label = String(format?.quality || format?.resolution || format?.formatNote || '');
+        const match = label.match(/(\d{3,4})p/i);
+        const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
+        if (match) height = Number(match[1]);
+        else if (dimensions) height = Math.min(Number(dimensions[1]), Number(dimensions[2]));
+    }
+    if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
+    return width > 0 ? Math.min(width, height) : height;
+}
+function isKnownVideoOnly(format) {
+    const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
+    return format?.hasAudio === false || codec === 'none';
+}
+function mayContainMuxedVideo(format) {
+    return hasVideoTrack(format) && !isKnownVideoOnly(format) && !isAdvertisableVideoFormat(format);
+}
+function selectQualityCategories(formats, unresolvedCandidates = formats) {
+    const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
+    const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
+    const unresolved = allCandidates.filter(mayContainMuxedVideo);
+    const definitions = [
+        { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 680 },
+        { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1260 },
+        { key: 'twoK', min: 1440, max: 4320 }
+    ];
+    const result = {};
+    for (const definition of definitions) {
+        const main = available.filter(format => {
+            const height = getQualityHeight(format);
+            return height >= definition.min && height <= definition.max;
+        }).sort(compareFormats);
+        let selected = main[0] || null;
+        let expanded = false;
+        let selectedRange = selected ? 'main' : '';
+        if (!selected && Number.isInteger(definition.fallbackMin)) {
+            const fallback = available.filter(format => {
+                const height = getQualityHeight(format);
+                return height >= definition.fallbackMin && height <= definition.fallbackMax;
+            }).sort(compareFormats);
+            selected = fallback[0] || null;
+            expanded = Boolean(selected);
+            selectedRange = selected ? 'fallback' : '';
+        }
+        if (!selected) continue;
+
+        const selectedHeight = getQualityHeight(selected);
+        const unresolvedCouldBeatSelection = unresolved.some(candidate => {
+            const height = getCandidateQualityHeight(candidate);
+            if (!height) return true;
+            if (definition.key === 'twoK') return height >= 1440 && height >= selectedHeight;
+            if (selectedRange === 'main') {
+                return height >= definition.min && height <= definition.max && height >= selectedHeight;
+            }
+            if (height >= definition.min && height <= definition.max) return true;
+            return height >= definition.fallbackMin && height <= definition.fallbackMax && height >= selectedHeight;
+        });
+        if (unresolvedCouldBeatSelection) continue;
+
+        result[definition.key] = {
+            ...selected, qualityHeight: selectedHeight,
+            category: definition.key, expanded
+        };
+    }
+    return result;
+}
 function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = '', platform = '') {
     const height = Number(requestedHeight);
     const token = String(requestedFormatId || '');
-    if (height === 0 && token) {
-        const unverified = (Array.isArray(formats) ? formats : []).find(format =>
-            isAdvertisableVideoFormat(format) &&
-            format.qualityUnverified === true &&
-            Number(format.height) === 0 &&
-            String(format.formatId) === token
-        );
-        if (!unverified) {
-            const error = new Error('La pista sin resolución declarada ya no está disponible. Vuelve a analizar el enlace.');
-            error.code = 'SELECTED_FORMAT_UNAVAILABLE';
-            throw error;
-        }
-        return unverified;
-    }
     if (!Number.isInteger(height) || height < 1 || height > 4320) {
         const error = new TypeError('La resolución solicitada no es válida.');
         error.code = 'INVALID_REQUESTED_QUALITY';
         throw error;
     }
-
     const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
-    let selected = null;
-
     if (token) {
-        selected = available.find(format =>
+        const selected = available.find(format =>
             String(format.formatId) === token && Number(format.height) === height
         ) || null;
         if (!selected) {
-            const error = new Error('La pista seleccionada ya no está disponible con esa calidad. No se sustituirá por otra.');
+            const error = new Error('La pista seleccionada ya no está disponible o no contiene audio integrado.');
             error.code = 'SELECTED_FORMAT_UNAVAILABLE';
             throw error;
         }
         return selected;
     }
-
-    const compareBitrate = (a, b) => platform === 'instagram'
-        ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
-        : Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0);
-
-    selected = available
-        .filter(format => Number(format.height) === height)
-        .sort(compareBitrate)[0] || null;
-
+    const selected = available.filter(format => Number(format.height) === height)
+        .sort((a, b) => platform === 'instagram'
+            ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
+            : compareFormats(a, b))[0] || null;
     if (!selected) {
-        const error = new Error('No hay una pista descargable en la calidad seleccionada. No se sustituirá automáticamente por una resolución inferior.');
+        const error = new Error('No hay un archivo combinado disponible en la calidad solicitada.');
         error.code = 'EXACT_QUALITY_UNAVAILABLE';
         throw error;
     }
     return selected;
 }
-
-module.exports = { isAdvertisableVideoFormat, selectExactVideoFormat };
+module.exports = {
+    getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
+    selectExactVideoFormat, selectQualityCategories
+};

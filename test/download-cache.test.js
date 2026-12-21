@@ -38,18 +38,24 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
   assert.match(cacheSource, /result\.permissionExpiresAt = null/);
   assert.match(cacheSource, /result\.providerUrlExpiresAt = null/);
   assert.match(cacheSource, /audioFormats: \[\]/);
+  assert.match(cacheSource, /downloadOptions: safeDownloadOptions\(data\.downloadOptions\)/);
+  assert.match(cacheSource, /downloadOptions: record\.downloadOptions \|\| \{\}/);
+  assert.match(cacheSource, /metadataVerificationIncomplete: Boolean\(data\.metadataVerificationIncomplete\)/);
+  assert.match(cacheSource, /metadataVerificationIncomplete: Boolean\(record\.metadataVerificationIncomplete\)/);
   assert.doesNotMatch(cacheSource, /\b(cookie|cookies|authorization|signedUrl|downloadUrl|providerUrl)\s*:/i);
 });
 
 test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
   assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
-  assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*actionBtn\.disabled = true/);
-  assert.match(htmlSource, /imageDownload\.disabled = Boolean\(data\.cacheMode\)/);
-  assert.match(htmlSource, /if \(!data\.cacheMode\) actionBtn\.onclick/);
-  assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(f\)/);
+  assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*action\.disabled = true/);
+  assert.match(htmlSource, /!data\.cacheMode && !format\.formatId/);
+  assert.match(htmlSource, /action\.disabled = Boolean\(data\.cacheMode\)/);
+  assert.match(htmlSource, /if \(!data\.cacheMode\) action\.onclick/);
+  assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(format\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
 });
+
 test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
   assert.match(workflowSource, /https:\/\/youtube\.com\/shorts\/XGDsI4Ky1Xg\?si=Doh5bREMlY2GjShb/);
   assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
