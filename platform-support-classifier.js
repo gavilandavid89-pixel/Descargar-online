@@ -1,5 +1,7 @@
 'use strict';
 
+const crypto = require('node:crypto');
+
 const DEFINITIVE_UNSUPPORTED = /(?:unsupported\s+(?:url|site|platform|website|extractor)|(?:site|platform|website)\s+(?:is\s+)?not\s+supported|no\s+(?:suitable\s+)?extractor\s+(?:for|found)|extractor\s+not\s+found)/i;
 
 function providerFailureClass(result) {
@@ -29,11 +31,27 @@ function providerFailureClass(result) {
 function normalizeDistinctUrl(value) {
     try {
         const url = new URL(String(value || ''));
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
         url.hash = '';
+        for (const key of [...url.searchParams.keys()]) {
+            const normalized = key.toLowerCase();
+            if (normalized.startsWith('utm_') || [
+                'fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'ref_src',
+                'source', 'feature', 'si', 'share_app_id', 'share_link_id',
+                'timestamp', 'sender_device', 'sender_web_id', 'web_id',
+                'is_from_webapp', 'is_copy_url', 'app_name', 'app_version'
+            ].includes(normalized)) url.searchParams.delete(key);
+        }
+        url.searchParams.sort();
         return url.toString();
     } catch {
         return '';
     }
+}
+
+function fingerprintDistinctUrl(value) {
+    const normalized = normalizeDistinctUrl(value);
+    return normalized ? crypto.createHash('sha256').update(normalized).digest('hex') : '';
 }
 
 function classifyPlatformSupport(samples) {
@@ -63,4 +81,4 @@ function classifyPlatformSupport(samples) {
     };
 }
 
-module.exports = { providerFailureClass, classifyPlatformSupport };
+module.exports = { providerFailureClass, normalizeDistinctUrl, fingerprintDistinctUrl, classifyPlatformSupport };
