@@ -21,8 +21,8 @@ function sanitize(value, key = '') {
   if (SENSITIVE.test(key)) return '[redacted]';
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (typeof value === 'string') return value
-    .replace(/https?:\\/\\/[^\\s'"<>]+/gi, safeUrl)
-    .replace(/(cookie|authorization|token|signature|password|api[_-]?key|iid|device_id|app_info)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]');
+    .replace(/https?:\/\/[^\s'"<>]+/gi, '[url-redacted]')
+    .replace(/(cookie|authorization|token|signature|password|api[_-]?key|iid|device_id|app_info)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
   if (Array.isArray(value)) return value.map(v => sanitize(v));
   if (value && typeof value === 'object') {
     const out = {};
