@@ -8,11 +8,14 @@ La extracción de metadatos y formatos utiliza **un único proveedor por intento
 
 | Plataforma | Proveedor principal | Respaldo | Política |
 |---|---|---|---|
-| YouTube | GenDownload | Ninguno | GenDownload es la única vía de extracción admitida en esta aplicación. yt-dlp no se consulta para YouTube porque, en las condiciones actuales del proyecto, no consigue extraer sus datos. |
-| Facebook | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
-| TikTok | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
-| Instagram | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
-| Resto de plataformas compatibles | yt-dlp | GenDownload | GenDownload se invoca directamente si yt-dlp falla. |
+| YouTube | GenDownload | Ninguno | Proveedor exclusivo. Conserva las etiquetas de GenDownload como no verificadas hasta la validación del archivo descargado; no consulta yt-dlp como respaldo. |
+| TikTok | yt-dlp | GenDownload | Conserva el orden de prioridad del extractor TikTok (índice original de formato); la resolución define la categoría y el orden del proveedor desempata variantes equivalentes. GenDownload solo se intenta ante fallo o ausencia total de resultado útil, no para reemplazar una respuesta válida que no tenga pistas combinadas. |
+| Instagram | yt-dlp | GenDownload | Dentro de la misma resolución prioriza el bitrate de vídeo y luego el orden del proveedor. Si el códec de vídeo no viene informado, exige dimensiones y URL/manifest válidos. No invoca GenDownload solo porque falten formatos combinados: las sondas históricas de sus streams no fueron concluyentes (0/4). El fallback normal sigue disponible si yt-dlp falla. |
+| Facebook | yt-dlp | GenDownload | Conserva el orden de prioridad de yt-dlp para variantes equivalentes. Si yt-dlp devuelve vídeo pero ninguna pista combinada con audio integrado, consulta GenDownload una vez; solo cambia al resultado secundario si este entrega un archivo combinado verificable. La auditoría previa verificó 4/4 streams GenDownload para muestras de Facebook. |
+| X/Twitter | yt-dlp | GenDownload | Las variantes sin códec solo se aceptan con dimensiones y URL/manifest; una publicación que sea solo imagen se devuelve como imagen y no dispara fallback de vídeo. |
+| Douyin | yt-dlp | GenDownload | Mantiene la extracción primaria y el fallback independiente ante fallos compatibles; un desafío del extractor no se etiqueta automáticamente como inicio de sesión. No se inventan formatos si ambos proveedores no responden. |
+| Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles; solo se anuncian archivos combinados que el proveedor identifique explícitamente. |
+| Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el extractor por defecto y desempata por bitrate cuando no hay una regla de plataforma documentada. El fallback solo se usa ante un fallo o resultado no utilizable según la política de cada sitio. |
 
 El grupo **Resto de plataformas compatibles** incluye X/Twitter, Douyin, Reddit, XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp.
 
@@ -40,6 +43,8 @@ La aplicación tiene cuatro secciones funcionales independientes. Compartir util
 
 
 La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
+
+Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma resolución no lo es: TikTok y Facebook respetan el orden de preferencia del proveedor; Instagram prioriza el bitrate de vídeo y después el orden original; YouTube conserva el orden GenDownload y la validación diferida. Solo Facebook tiene habilitado el fallback específico cuando yt-dlp devuelve únicamente pistas separadas; no se combinan esas pistas en el servidor.
 
 **Ficha inicial de YouTube:** cuando `YOUTUBE_API_KEY` está configurada, `POST /api/info` puede mostrar por separado metadatos oficiales básicos antes de solicitar formatos. Esa ficha no es un proveedor de formatos ni de descarga: no se fusiona con la respuesta de GenDownload y no habilita yt-dlp como respaldo.
 
