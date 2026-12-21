@@ -270,8 +270,12 @@ async function tryGenDownload(url, dir) {
         const genDownloadDir = path.join(dir, 'gendownload');
         await fs.promises.mkdir(ytDlpDir, { recursive: true });
         await fs.promises.mkdir(genDownloadDir, { recursive: true });
-        const ytDlp = await tryYtDlp(url, ytDlpDir);
-        const genDownload = await tryGenDownload(url, genDownloadDir);
+        const ytDlp = await tryYtDlp(url, ytDlpDir).catch(error => ({
+          status: 'unknown', error: redact(error.message)
+        }));
+        const genDownload = await tryGenDownload(url, genDownloadDir).catch(error => ({
+          extractionStatus: 'unknown', downloadStatus: 'unknown', error: redact(error.message)
+        }));
         samples.push({
           sample: index + 1,
           inputUrl: safeUrl(url),
