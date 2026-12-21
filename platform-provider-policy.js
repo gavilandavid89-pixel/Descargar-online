@@ -57,7 +57,7 @@ const PLATFORM_PROVIDER_POLICIES = Object.freeze({
     xvideos: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
     redgifs: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
     adult_extra: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) }),
-    generic: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']) })
+    generic: Object.freeze({ metadataProvider: 'yt-dlp', primary: 'yt-dlp', fallbacks: Object.freeze(['gendownload']), formatTieBreak: 'bitrate' })
 });
 
 const DEFAULT_POLICY = Object.freeze({
