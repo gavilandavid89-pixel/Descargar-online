@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   platform-e2e:
@@ -88,3 +88,32 @@ jobs:
             test/platform-audit-exclusions.json
           if-no-files-found: warn
           retention-days: 30
+
+  persist-confirmed-exclusions:
+    name: Persist confirmed unsupported platform exclusions
+    needs: platform-e2e
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download platform audit reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: platform-e2e-*
+          path: platform-e2e-artifacts
+      - name: Merge confirmed exclusions
+        run: node test/merge-platform-audit-exclusions.js
+      - name: Commit confirmed exclusions
+        run: |
+          if ! git diff --quiet -- test/platform-audit-exclusions.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add test/platform-audit-exclusions.json
+            git commit -m "chore: exclude confirmed unsupported platforms"
+            git push
+          else
+            echo "No new confirmed unsupported platforms."
+          fi
