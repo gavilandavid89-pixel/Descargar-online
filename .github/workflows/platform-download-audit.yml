@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'test/platform-download-audit.js'
+      - 'platform-support-classifier.js'
+      - 'test/platform-audit-exclusions.json'
       - '.github/workflows/platform-download-audit.yml'
   workflow_dispatch:
 
@@ -69,12 +71,15 @@ jobs:
           YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
           GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
           PLATFORM_TEST_CLIP_SECONDS: 5
+          PLATFORM_AUDIT_EXTRA_URLS_JSON: ${{ vars.PLATFORM_AUDIT_EXTRA_URLS_JSON }}
         run: node test/platform-download-audit.js
       - name: Preserve complete redacted platform record
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: platform-e2e-${{ matrix.platform }}
-          path: /tmp/platform-download-audit-${{ matrix.platform }}.json
+          path: |
+            /tmp/platform-download-audit-${{ matrix.platform }}.json
+            test/platform-audit-exclusions.json
           if-no-files-found: warn
           retention-days: 30
