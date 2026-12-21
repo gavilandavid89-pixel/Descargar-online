@@ -1,6 +1,9 @@
 name: TikTok web vs mobile extractor audit
 
 on:
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       urls:
@@ -12,7 +15,19 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate audit harness syntax
+        run: node --check test/tiktok-mobile-metadata-audit.js
+
   compare:
+    if: github.event_name == 'workflow_dispatch'
     name: Compare web, mobile and GenDownload metadata
     runs-on: ubuntu-latest
     timeout-minutes: 30
