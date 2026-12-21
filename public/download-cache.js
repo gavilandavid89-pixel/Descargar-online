@@ -140,6 +140,11 @@
               record.formats.length === 0 && Array.isArray(oldRecord.formats) && oldRecord.formats.length) {
             record.formats = oldRecord.formats;
           }
+          if (record.mediaType === oldRecord?.mediaType &&
+              !Object.keys(record.downloadOptions || {}).length &&
+              Object.keys(oldRecord.downloadOptions || {}).length) {
+            record.downloadOptions = oldRecord.downloadOptions;
+          }
           store.put(record);
         };
         tx.oncomplete = resolve;
