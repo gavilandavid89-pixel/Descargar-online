@@ -454,11 +454,14 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 });
 
 
-test('las pistas separadas nunca se combinan para crear una opción de vídeo', () => {
+test('las pistas separadas solo pueden generar una opción cuando no existe ningún archivo muxed', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(server, /finalizeOriginalStreams/);
-    assert.match(server, /No se unirán pistas separadas/);
+    assert.match(server, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
+    assert.match(server, /formatId \+ '\+bestaudio'/);
+    assert.match(server, /downloadOptions: buildPublicDownloadOptions\(/);
+    assert.match(server, /const internalFormats = data\.mediaType === 'image'\s*\? \[\]\s*: getSelectableVideoFormats\(data\.formats\)/);
     assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)|Sin audio/);
 });
 
@@ -487,10 +490,11 @@ test('las descargas con audio integrado conservan el archivo original sin transc
     assert.doesNotMatch(source, /scale=-2:/);
 });
 
-test('el servidor no contiene una ruta para unir pistas separadas', () => {
+test('el servidor solo une pistas separadas como último recurso', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.doesNotMatch(source, /finalizeOriginalStreams/);
-    assert.match(source, /No se unirán pistas separadas/);
+    assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
+    assert.match(source, /formatId \+ '\+bestaudio'/);
     assert.match(source, /if \(!videoFile\.audio\)/);
 });
 test('la respuesta conserva el MIME y la extensión del archivo final', () => {
@@ -977,4 +981,16 @@ test('el informe E2E atribuye el proveedor por cabecera y redacta permisos tempo
     assert.match(e2e, /function redactSelectionTokens/);
     assert.match(e2e, /selection-token-redacted/);
     assert.match(e2e, /Los identificadores de selección se redactan/);
+});
+
+
+test('la API no anuncia opciones de calidad sin archivo seleccionable y la UI omite categorías vacías', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(source, /downloadOptions: buildPublicDownloadOptions\(/);
+    assert.match(source, /\.filter\(\(\[, format\]\) => Boolean\(format\)\)/);
+    assert.match(ui, /const availableCategories = categories\.filter/);
+    assert.match(ui, /Number\.isInteger\(height\) && height >= 1 && height <= 4320/);
+    assert.match(ui, /availableCategories\.forEach/);
+    assert.match(ui, /hasDownloadOptions = availableCategories\.length > 0/);
 });
