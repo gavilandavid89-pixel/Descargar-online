@@ -4,11 +4,13 @@ const DEFINITIVE_UNSUPPORTED = /(?:unsupported\s+(?:url|site|platform|website|ex
 
 function providerFailureClass(result) {
     if (!result || typeof result !== 'object') return 'unknown';
-    if (result.status === 'ok') return 'supported';
     const metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
+    if (result.status === 'ok') {
+        return Array.isArray(metadata.formats) && metadata.formats.length > 0 ? 'supported' : 'unknown';
+    }
     const detail = [
         result.error, result.message, result.code, metadata.error,
-        metadata.message, metadata.detail, metadata.code, metadata.status
+        metadata.message, metadata.detail, metadata.code, metadata.status, metadata.nonJsonBody
     ].filter(Boolean).join(' ').slice(0, 12000);
     if (DEFINITIVE_UNSUPPORTED.test(detail)) return 'unsupported';
     const status = Number(result.httpStatus || result.statusCode || 0);
