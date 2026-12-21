@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 
 const OUT = process.env.TIKTOK_MOBILE_AUDIT_OUT || '/tmp/tiktok-mobile-audit.json';
-const urls = String(process.env.TIKTOK_AUDIT_URLS || '').split(/[\\n;,]+/).map(s => s.trim()).filter(Boolean);
+const urls = String(process.env.TIKTOK_AUDIT_URLS || '').split(/[\n;,]+/).map(s => s.trim()).filter(Boolean);
 const appInfo = String(process.env.TIKTOK_YTDLP_APP_INFO || '').trim();
 const MAX_BYTES = 16 * 1024 * 1024;
 const SENSITIVE = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authorization|signature|secret|password|license|key|iid|device_id|app_info)(_|$)/i;
@@ -12,7 +12,7 @@ const SENSITIVE = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authoriz
 function safeUrl(value) {
   try {
     const u = new URL(value);
-    return { redacted: true, protocol: u.protocol, host: u.hostname.toLowerCase().replace(/\\.$/, '') };
+    return { redacted: true, protocol: u.protocol, host: u.hostname.toLowerCase().replace(/\.$/, '') };
   } catch { return '[redacted]'; }
 }
 
@@ -111,7 +111,7 @@ async function runGenDownload(url) {
   };
   for (const url of urls) {
     const parsed = new URL(url);
-    if (!/(^|\\.)tiktok\\.com$/i.test(parsed.hostname)) throw new Error('Only TikTok URLs are accepted.');
+    if (!/(^|\.)tiktok\.com$/i.test(parsed.hostname)) throw new Error('Only TikTok URLs are accepted.');
     console.log('Comparing one public TikTok post (URL redacted)');
     const web = await runYtDlp(url, 'web');
     const mobile = appInfo ? await runYtDlp(url, 'mobile') : { status: 'skipped', reason: 'TIKTOK_YTDLP_APP_INFO secret not configured; no synthetic app/device identifier used.' };
