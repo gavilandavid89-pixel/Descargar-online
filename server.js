@@ -377,7 +377,15 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
         [String(format.formatId), publicFormats[index]]
     ));
     return Object.fromEntries(Object.entries(selected)
-        .map(([category, format]) => [category, publicByInternalId.get(String(format.formatId))])
+        .map(([category, format]) => {
+            const publicFormat = publicByInternalId.get(String(format.formatId));
+            return [category, publicFormat ? {
+                ...publicFormat,
+                qualityHeight: format.qualityHeight,
+                category: format.category,
+                expanded: format.expanded
+            } : null];
+        })
         .filter(([, format]) => Boolean(format)));
 }
 
