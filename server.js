@@ -2033,10 +2033,15 @@ app.post('/api/info', async (req, res) => {
         if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
+        const publicFormats = Array.isArray(data.formats)
+            ? (data.mediaType === 'image' ? data.formats : data.formats.filter(isAdvertisableVideoFormat))
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
+            : [];
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
-                formats: data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId)),
+                formats: publicFormats,
+                downloadOptions: selectQualityCategories(publicFormats),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -4103,6 +4108,42 @@ app.post('/api/download-best', async (req, res) => {
         // Solo usamos la información pública ya filtrada para obtener título.
         // Volver a consultar los formatos para no descargar con un formatId obsoleto.
         const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId);
+        // GenDownload YouTube requiere FFprobe sobre una extracción desechable porque
+        // sus enlaces /api/stream son secuenciales. Reaplicamos únicamente la evidencia
+        // ya verificada al nuevo extracto de descarga, sin reutilizar ni consumir URLs.
+        const analysisJob = requestedTokenEntry?.diagnosticId
+            ? genDownloadAnalysisJobs.get(String(requestedTokenEntry.diagnosticId))
+            : null;
+        const currentProvider = providerContextByData.get(info)?.providerName || info.extractionProvider || '';
+        if (platform === 'youtube' && currentProvider === 'gendownload' &&
+            analysisJob?.url === url && analysisJob.cacheEntry?.providerName === 'gendownload') {
+            const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])
+                .filter(format => format.metadataVerified === true && format.hasAudio === true)
+                .map(format => [String(format.formatId), format]));
+            let attached = 0;
+            info.formats = (info.formats || []).map(format => {
+                const verified = verifiedById.get(String(format.formatId));
+                if (!verified) return format;
+                const sameQuality = !verified.quality || !format.quality ||
+                    String(verified.quality).trim().toLowerCase() === String(format.quality).trim().toLowerCase();
+                const sameExt = !verified.ext || !format.ext ||
+                    String(verified.ext).trim().toLowerCase() === String(format.ext).trim().toLowerCase();
+                if (!sameQuality || !sameExt) return format;
+                attached++;
+                return {
+                    ...format,
+                    width: Number(verified.width), height: Number(verified.height),
+                    detectedWidth: Number(verified.detectedWidth || verified.width),
+                    detectedHeight: Number(verified.detectedHeight || verified.height),
+                    hasAudio: true, probeAudioAvailable: true,
+                    qualityUnverified: false, metadataVerified: true
+                };
+            });
+            console.info('[download verified format metadata attached]', JSON.stringify({
+                diagnosticId: requestedTokenEntry.diagnosticId, attached,
+                provider: 'gendownload', verifiedFormats: verifiedById.size
+            }));
+        }
         // La calidad elegida es una identidad de formato, no solo una etiqueta
         // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
         // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
