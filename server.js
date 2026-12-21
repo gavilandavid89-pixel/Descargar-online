@@ -1769,6 +1769,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
             const data = external.data;
+            // En plataformas distintas de YouTube, un fallback de vídeo solo
+            // cuenta como éxito si ya trae una pista combinada utilizable.
+            // No se activa una ruta de audio alternativa ni se mezclan pistas.
+            if (platform !== 'youtube' &&
+                !(Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat))) {
+                throw new Error('GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable.');
+            }
             const cacheEntry = {
                 time: Date.now(), data,
                 providerFormats: external.providerFormats,
