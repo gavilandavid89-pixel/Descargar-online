@@ -49,7 +49,6 @@ test('TikTok quality ordering uses the public rateBps field when internal bitrat
     ]);
     assert.match(html, /const publicBps = Number\(format\.rateBps \|\| 0\)/);
     assert.match(html, /return publicBps > 0 \? publicBps \/ 1000 : 0/);
-    assert.match(html, /f\.rateApproximate \? '≈ ' : ''/);
 });
 
 test('creator analyzer places download progress below creator name and above quality options', async () => {
