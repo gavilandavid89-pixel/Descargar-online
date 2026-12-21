@@ -204,6 +204,6 @@ function isFormatInQualityCategory(format, category, allFormats = [format]) {
 
 module.exports = {
     getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
-    isMergeFallbackVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat,
+    isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat,
     selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
 };
