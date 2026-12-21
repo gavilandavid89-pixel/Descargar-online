@@ -100,7 +100,8 @@
       platform: String(data.platform || '').slice(0, 40),
       mediaType: data.mediaType === 'image' ? 'image' : 'video',
       formats: Array.isArray(data.formats) ? data.formats.slice(0, 80).map(safeFormat) : [],
-      downloadOptions: safeDownloadOptions(data.downloadOptions)
+      downloadOptions: safeDownloadOptions(data.downloadOptions),
+      metadataVerificationIncomplete: Boolean(data.metadataVerificationIncomplete)
     };
   }
 
@@ -190,6 +191,7 @@
         mediaType: record.mediaType,
         formats: record.formats,
         downloadOptions: record.downloadOptions || {},
+        metadataVerificationIncomplete: Boolean(record.metadataVerificationIncomplete),
         audioFormats: [],
         cacheMode: true,
         cacheSavedAt: record.savedAt,
