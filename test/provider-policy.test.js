@@ -57,7 +57,8 @@ test('el índice original del proveedor se conserva internamente y no se publica
     assert.match(server, /providerIndex: Number\(f\._providerIndex\)/);
     assert.match(server, /providerIndex: index/);
     assert.match(server, /'providerIndex', 'videoEvidenceVerified'/);
-    assert.match(server, /buildPublicDownloadOptions\(internalFormats, publicFormats, data\.formats, platform\)/);
+    assert.match(server, /buildPublicDownloadOptions\(internalFormats, selectablePublicFormats, data\.formats, platform\)/);
+    assert.match(server, /buildPublicDownloadOptions\(\s*internalFormats, selectablePublicFormats, job\.cacheEntry\.data\.formats/);
 });
 
 test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', () => {
