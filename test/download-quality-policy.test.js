@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
+const { getQualityHeight, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -186,6 +186,15 @@ test('uses separate audio/video tracks only as a global last resort', () => {
     assert.equal(noMergeWhenAnyMuxedExists.standard.formatId, 'muxed-standard-480');
     assert.throws(() => selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+});
+
+test('split tracks may be used when muxed formats cannot populate any quality label', () => {
+    const outsideAllLabels = muxed('muxed-100', 100);
+    const splitStandard = muxed('split-standard-480', 480, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    assert.deepEqual(getSelectableVideoFormats([outsideAllLabels, splitStandard]).map(item => item.formatId), ['split-standard-480']);
+    assert.equal(selectQualityCategories([outsideAllLabels, splitStandard]).standard.formatId, 'split-standard-480');
 });
 
 test('last-resort merge requires an explicitly available separate audio track', () => {
