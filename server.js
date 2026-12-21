@@ -4168,14 +4168,15 @@ app.post('/api/download-best', async (req, res) => {
         if (!selected || !isAdvertisableVideoFormat(selected)) {
             throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
-        const availableCategories = selectQualityCategories(info.formats);
-        const matchingCategory = Object.entries(availableCategories).find(([, format]) =>
-            String(format.formatId) === String(selected.formatId)
+        const matchingCategory = ['twoK', 'hd', 'standard'].find(category =>
+            isFormatInQualityCategory(selected, category)
         );
-        const categoryToValidate = requestedCategory || matchingCategory?.[0] || '';
-        if (!categoryToValidate || !availableCategories[categoryToValidate] ||
-            String(availableCategories[categoryToValidate].formatId) !== String(selected.formatId)) {
-            throw new Error('La opción de descarga ya no corresponde a una categoría disponible. Vuelve a analizar el enlace.');
+        const categoryToValidate = requestedCategory || matchingCategory || '';
+        // Validate the exact selected muxed file against its category range.
+        // Do not require it to remain the category winner after a fresh extraction:
+        // the provider may expose a better format between analysis and download.
+        if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate)) {
+            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
