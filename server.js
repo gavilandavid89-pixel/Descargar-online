@@ -15,7 +15,7 @@ const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { isAdvertisableVideoFormat, isMergeFallbackVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -1369,6 +1369,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         const providerFormats = [];
         const providerAudioFormats = [];
         const audioFormats = [];
+        const hasSeparateAudioTrack = payload.formats.some(format =>
+            String(format?.type || '').toLowerCase() === 'audio' &&
+            isAllowedGenDownloadStreamUrl(String(format?.url || ''))
+        );
         const formats = payload.formats.map((format, index) => {
             const type = String(format?.type || '').toLowerCase();
             const streamUrl = String(format?.url || '');
@@ -1416,6 +1420,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
+                acodec: String(format?.acodec || format?.audioCodec || (format?.hasAudio === false ? 'none' : '')).toLowerCase() || null,
+                canCombineAudio: hasSeparateAudioTrack,
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
@@ -1774,9 +1780,12 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             // En plataformas distintas de YouTube, un fallback de vídeo solo
             // cuenta como éxito si ya trae una pista combinada utilizable.
             // No se activa una ruta de audio alternativa ni se mezclan pistas.
-            if (platform !== 'youtube' &&
-                !(Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat))) {
-                throw new Error('GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable.');
+            const hasMuxedVideo = Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat);
+            const hasMergeableVideo = Array.isArray(data?.formats) &&
+                data.formats.some(isMergeFallbackVideoFormat) &&
+                Array.isArray(external.providerAudioFormats) && external.providerAudioFormats.length > 0;
+            if (platform !== 'youtube' && !hasMuxedVideo && !hasMergeableVideo) {
+                throw new Error('GenDownload no devolvió vídeo combinado ni pistas separadas verificables para combinar.');
             }
             const cacheEntry = {
                 time: Date.now(), data,
@@ -1922,7 +1931,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
         }));
         const fallback = await tryGenDownloadProvider('yt-dlp returned no verified muxed video format');
-        if (fallback?.formats?.some(isAdvertisableVideoFormat)) return fallback;
+        if (fallback?.formats?.some(isAdvertisableVideoFormat) ||
+            (fallback?.formats?.some(isMergeFallbackVideoFormat) && (fallback?.audioFormats || []).length > 0)) return fallback;
         console.info('[provider fallback produced no muxed formats]', JSON.stringify({
             diagnosticId, platform, fallback: 'gendownload',
             muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length
@@ -4420,8 +4430,43 @@ app.post('/api/download-best', async (req, res) => {
             }
 
             if (received) {
+                let splitAudioPath = null;
+                if (selected.hasAudio === false && selected.canCombineAudio === true) {
+                    const audioCandidates = (providerContext?.providerAudioFormats || [])
+                        .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
+                        .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
+                    const initialAudioFormat = audioCandidates[0];
+                    if (!initialAudioFormat) {
+                        throw new Error('El proveedor indicó que había audio separado, pero no entregó una pista de audio verificable.');
+                    }
+                    const audioExt = String(initialAudioFormat.ext || 'm4a').toLowerCase().match(/^[a-z0-9]{1,8}$/)?.[0] || 'm4a';
+                    splitAudioPath = path.join(providerDir, id + '-audio.' + audioExt);
+                    updateDownloadJob(jobId, {
+                        status: 'active', phase: 'descargando pista de audio', percent: 75,
+                        message: 'Preparando el audio para combinarlo con el vídeo.'
+                    });
+                    const audioDownload = await downloadGenDownloadAudioWithRefresh({
+                        platform, selected: initialAudioFormat, initialFormat: initialAudioFormat,
+                        download: current => downloadGenDownloadAudio(current.url, splitAudioPath, downloadAbortController.signal, {
+                            platform, formatId: current.formatId
+                        }),
+                        refresh: () => getGenDownloadInfo(url, platform, downloadAbortController.signal, {
+                            timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
+                        }),
+                        isAllowed: isAllowedGenDownloadStreamUrl,
+                        canRetry: () => !downloadAbortController.signal.aborted && !clientDisconnected,
+                        onRefreshStart: error => console.warn('[video split audio URL refresh]', JSON.stringify({
+                            platform, formatId: initialAudioFormat.formatId,
+                            code: error?.code || error?.status || error?.name || 'refreshable_error'
+                        }))
+                    });
+                    console.info('[video split audio received]', JSON.stringify({
+                        platform, formatId: audioDownload.format.formatId,
+                        bytes: audioDownload.result.bytes, refreshed: audioDownload.refreshed
+                    }));
+                }
                 providerDownloadResult = { outputDir:providerDir, route:'gendownload-secure-server-download',
-                    selector:String(selected.formatId), elapsedMs:Date.now()-requestStartedAt };
+                    selector:String(selected.formatId), splitAudioPath, elapsedMs:Date.now()-requestStartedAt };
                 console.info('[provider video received]', JSON.stringify({
                     provider:'gendownload', platform, ext:extension, bytes:received.bytes, sourceHost:received.sourceHost,
                     contentType:received.contentType, declaredSize:received.declaredSize, contentRange:received.contentRange,
@@ -4485,7 +4530,6 @@ app.post('/api/download-best', async (req, res) => {
         }
         const videoFile = inspected.find(f => f.video);
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
-        if (!videoFile.audio) throw new Error('El formato seleccionado no contiene audio integrado. No se unirán pistas separadas.');
 
         let finalPath;
         let finalProbe;
@@ -4519,7 +4563,53 @@ app.post('/api/download-best', async (req, res) => {
                 }
             }
         } else {
-            throw new Error('El archivo descargado no contiene audio integrado. No se combinarán pistas separadas.');
+            const audioFile = inspected.find(file => file.audio && !file.video);
+            if (selected.hasAudio !== false || selected.canCombineAudio !== true || !audioFile) {
+                throw new Error('No existe una pista de audio separada verificable para la calidad seleccionada.');
+            }
+            updateDownloadJob(jobId, {
+                status: 'active', phase: 'combinando audio y vídeo', percent: 90,
+                message: 'Uniendo las pistas sin reducir la calidad.'
+            });
+            const videoCodec = String(videoFile.videoCodec || '').toLowerCase();
+            const audioCodec = String(audioFile.audioCodec || '').toLowerCase();
+            const mp4Compatible = ['h264', 'hevc', 'av1', 'mpeg4'].includes(videoCodec) &&
+                ['aac', 'mp3', 'alac'].includes(audioCodec);
+            const outputExtension = mp4Compatible ? 'mp4' : 'mkv';
+            const mergedPath = path.join(tempDir, id + '-merged.' + outputExtension);
+            const muxArgs = [
+                '-hide_banner', '-loglevel', 'error', '-y',
+                '-i', videoFile.path, '-i', audioFile.path,
+                '-map', '0:v:0', '-map', '1:a:0',
+                '-map_metadata', '0', '-sn', '-dn',
+                '-c', 'copy', '-shortest'
+            ];
+            if (outputExtension === 'mp4') muxArgs.push('-movflags', '+faststart');
+            muxArgs.push(mergedPath);
+            await runFfmpeg(muxArgs, {
+                timeoutMs: 4 * 60 * 1000,
+                signal: downloadAbortController.signal,
+                operation: 'video-audio-last-resort-mux'
+            });
+            finalProbe = await probeMedia(mergedPath, {
+                timeoutMs: 20000, signal: downloadAbortController.signal,
+                operation: 'video-audio-last-resort-mux-validation'
+            });
+            if (!finalProbe.video || !finalProbe.audio ||
+                finalProbe.width !== videoFile.width || finalProbe.height !== videoFile.height) {
+                await fs.promises.rm(mergedPath, { force: true }).catch(() => {});
+                throw new Error('La combinación no conservó las pistas ni la resolución original del vídeo.');
+            }
+            finalPath = mergedPath;
+            agentDecision = 'combinacion_ultima_instancia_stream_copy_sin_recodificar';
+            console.info('[video audio mux completed]', JSON.stringify({
+                platform, width: finalProbe.width, height: finalProbe.height,
+                videoCodec: finalProbe.videoCodec, audioCodec: finalProbe.audioCodec,
+                videoBytes: Number((await fs.promises.stat(videoFile.path)).size),
+                audioBytes: Number((await fs.promises.stat(audioFile.path)).size),
+                outputBytes: Number((await fs.promises.stat(mergedPath)).size),
+                container: outputExtension
+            }));
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
