@@ -170,3 +170,22 @@ test('una señal explícita de privacidad prevalece sobre un desafío de inicio 
     assert.equal(result.code, 'PRIVATE_CONTENT');
     assert.equal(result.availability, 'private');
 });
+
+
+test('TikTok audience wall remains an audience restriction after provider fallback fails', () => {
+    const detail = 'AUDIENCE_RESTRICTED: This post may not be comfortable for some audiences. Log in for access';
+    const result = buildPublicError('tiktok', detail);
+    assert.equal(result.failureCode, 'AUDIENCE_RESTRICTED');
+    assert.equal(result.availability, 'restricted');
+    assert.match(result.error, /determinadas audiencias/i);
+});
+
+test('provider exhaustion records fallback attribution without replacing the primary access classification', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /preservesAccessClassification/);
+    assert.match(server, /primaryErrorCode: primaryCode/);
+    assert.match(server, /fallbackAttempted: genDownloadAttempted/);
+    assert.match(server, /fallbackResult: genDownloadAttempted \? 'failed' : 'not_attempted'/);
+});

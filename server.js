@@ -1752,10 +1752,30 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     let genDownloadFailure = null;
     const createProviderUnavailableError = primaryError => {
         if (!genDownloadFailure) return primaryError;
-        const unavailable = new Error('PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
-        unavailable.code = 'PROVIDER_UNAVAILABLE';
-        unavailable.providerError = String(genDownloadFailure?.message || genDownloadFailure).slice(0, 1000);
+        const primaryDetail = String(primaryError?.stderr || primaryError?.message || primaryError || '').slice(0, 1200);
+        const primaryCode = buildPublicError(platform, primaryDetail + ' ' + String(primaryError?.code || '')).failureCode;
+        const preservesAccessClassification = [
+            'AUDIENCE_RESTRICTED', 'AGE_RESTRICTED', 'REGION_RESTRICTED',
+            'LOGIN_REQUIRED', 'PRIVATE_CONTENT', 'ACCESS_RESTRICTED'
+        ].includes(primaryCode);
+        const fallbackDetail = String(genDownloadFailure?.message || genDownloadFailure).slice(0, 1000);
+        const unavailable = new Error(preservesAccessClassification
+            ? primaryCode + ': ' + primaryDetail
+            : 'PROVIDER_UNAVAILABLE: los proveedores disponibles no pudieron extraer esta publicación.');
+        unavailable.code = preservesAccessClassification ? primaryCode : 'PROVIDER_UNAVAILABLE';
+        unavailable.providerError = fallbackDetail;
         unavailable.cause = primaryError;
+        unavailable.providerDiagnostics = {
+            primaryProvider: providerPolicy.primary,
+            primaryErrorCode: primaryCode,
+            fallbackAttempted: genDownloadAttempted,
+            fallbackProvider: genDownloadAttempted ? 'gendownload' : null,
+            fallbackResult: genDownloadAttempted ? 'failed' : 'not_attempted',
+            fallbackErrorCode: buildPublicError(platform, fallbackDetail).failureCode
+        };
+        console.warn('[provider extraction exhausted]', JSON.stringify({
+            diagnosticId, platform, ...unavailable.providerDiagnostics
+        }));
         return unavailable;
     };
 
