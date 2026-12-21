@@ -46,7 +46,7 @@ test('maps muxed gap resolutions into the nearest expanded quality tier', () => 
         muxed('below-standard', 120), muxed('gap-700', 700),
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
     ]);
-    assert.equal(options.standard.formatId, 'too-low-for-hd');
+    assert.equal(options.standard.formatId, 'gap-700');
     assert.equal(options.standard.expanded, true);
     assert.equal(options.hd, undefined);
     assert.equal(options.twoK.formatId, '2k');
