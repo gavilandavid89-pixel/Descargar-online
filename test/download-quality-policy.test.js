@@ -162,3 +162,38 @@ test('a known video-only higher format does not block a lower combined format', 
     const options = selectQualityCategories([combined], [combined, silent]);
     assert.equal(options.standard.formatId, 'standard-360');
 });
+
+
+test('uses separate audio/video tracks only as a global last resort', () => {
+    const splitStandard = muxed('split-standard-480', 480, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    const splitHd = muxed('split-hd-1080', 1080, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    const onlyStandard = selectQualityCategories([splitStandard]);
+    assert.deepEqual(Object.keys(onlyStandard), ['standard']);
+    assert.equal(onlyStandard.standard.formatId, 'split-standard-480');
+
+    const onlyHd = selectQualityCategories([splitHd]);
+    assert.deepEqual(Object.keys(onlyHd), ['hd']);
+    assert.equal(onlyHd.hd.formatId, 'split-hd-1080');
+
+    const muxedStandard = muxed('muxed-standard-480', 480);
+    const noMergeWhenAnyMuxedExists = selectQualityCategories([muxedStandard, splitHd]);
+    assert.deepEqual(Object.keys(noMergeWhenAnyMuxedExists), ['standard']);
+    assert.equal(noMergeWhenAnyMuxedExists.standard.formatId, 'muxed-standard-480');
+    assert.equal(selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'), null);
+});
+
+test('last-resort merge requires an explicitly available separate audio track', () => {
+    const silent = muxed('silent-720', 720, {
+        hasAudio: false, acodec: 'none', canCombineAudio: false
+    });
+    const unknown = muxed('unknown-audio-720', 720, {
+        hasAudio: null, acodec: null, canCombineAudio: true
+    });
+    assert.deepEqual(selectQualityCategories([silent, unknown]), {});
+    assert.throws(() => selectExactVideoFormat([silent, unknown], 720, 'silent-720'),
+        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+});
