@@ -2764,15 +2764,21 @@ function getAudioFormatMetadata(format) {
 }
 
 function audioFormatFingerprint(value) {
-    if (Array.isArray(value)) return '[' + value.map(audioFormatFingerprint).join(',') + ']';
-    if (value && typeof value === 'object') {
-        return '{' + Object.keys(value)
-            .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
-            .sort()
-            .map(key => JSON.stringify(key) + ':' + audioFormatFingerprint(value[key]))
-            .join(',') + '}';
-    }
-    return JSON.stringify(value);
+    const canonicalize = item => {
+        if (Array.isArray(item)) return '[' + item.map(canonicalize).join(',') + ']';
+        if (item && typeof item === 'object') {
+            return '{' + Object.keys(item)
+                .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
+                .sort()
+                .map(key => JSON.stringify(key) + ':' + canonicalize(item[key]))
+                .join(',') + '}';
+        }
+        const serialized = JSON.stringify(item);
+        return serialized === undefined ? 'null' : serialized;
+    };
+    // Keep the capability payload bounded even when an extractor returns large
+    // metadata objects or signed URLs. The digest remains stable across key order.
+    return crypto.createHash('sha256').update(canonicalize(value), 'utf8').digest('hex');
 }
 
 function deduplicateAudioFormats(formats) {
