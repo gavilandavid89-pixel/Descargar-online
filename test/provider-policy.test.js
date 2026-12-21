@@ -8,7 +8,8 @@ const vm = require('node:vm');
 const {
     PLATFORM_PROVIDER_POLICIES,
     getPlatformProviderPolicy,
-    canUseFallback
+    canUseFallback,
+    shouldFallbackWhenNoMuxedFormats
 } = require('../platform-provider-policy');
 const { getProviderUrlExpiresAt } = require('../download-expiration');
 
@@ -17,6 +18,43 @@ test('cada plataforma pública tiene un extractor principal explícito', () => {
         assert.ok(['yt-dlp', 'gendownload'].includes(policy.primary), platform);
         assert.ok(Array.isArray(policy.fallbacks), platform);
     }
+});
+
+test('solo Facebook prueba GenDownload cuando yt-dlp no entrega un archivo combinado', () => {
+    assert.equal(shouldFallbackWhenNoMuxedFormats('facebook'), true);
+    for (const platform of ['tiktok', 'instagram', 'x', 'douyin', 'reddit', 'youtube', 'generic']) {
+        assert.equal(shouldFallbackWhenNoMuxedFormats(platform), false, platform);
+    }
+});
+
+test('cada plataforma conserva su propio criterio para desempatar calidades', () => {
+    assert.equal(getPlatformProviderPolicy('tiktok').formatTieBreak, 'provider-order');
+    assert.equal(getPlatformProviderPolicy('facebook').formatTieBreak, 'provider-order');
+    assert.equal(getPlatformProviderPolicy('instagram').formatTieBreak, 'video-bitrate');
+    assert.equal(getPlatformProviderPolicy('youtube').formatTieBreak, 'provider-order');
+    assert.equal(getPlatformProviderPolicy('generic').formatTieBreak, 'bitrate');
+});
+
+test('el índice original del proveedor se conserva internamente y no se publica', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /all\.map\(\(f, providerIndex\) =>/);
+    assert.match(server, /providerIndex: Number\(f\._providerIndex\)/);
+    assert.match(server, /providerIndex: index/);
+    assert.match(server, /'providerIndex', 'videoEvidenceVerified'/);
+    assert.match(server, /buildPublicDownloadOptions\(internalFormats, publicFormats, data\.formats, platform\)/);
+});
+
+test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /const mayInferVideoWithoutCodec = !\['instagram', 'x'\]\.includes\(platform\)/);
+    assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
+});
+
+test('el fallback de Facebook exige que GenDownload entregue un archivo combinado', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /shouldFallbackWhenNoMuxedFormats\(platform\)/);
+    assert.match(server, /fallback\?\.formats\?\.some\(isAdvertisableVideoFormat\)/);
+    assert.match(server, /Preserve the primary provider's metadata\/audio result/);
 });
 
 test('TikTok usa yt-dlp y activa GenDownload directamente si falla', () => {
