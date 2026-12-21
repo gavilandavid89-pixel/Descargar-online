@@ -83,3 +83,36 @@ test('does not stretch HD into the 1261–1439p gap, and includes 4K in the 2K+ 
     assert.equal(ultra.twoK.formatId, '4320');
     assert.equal(ultra.twoK.qualityHeight, 4320);
 });
+
+test('does not expose a lower option while a higher candidate in that category is unresolved', () => {
+    const lower = muxed('standard-360', 360);
+    const unresolvedHigher = {
+        formatId: 'gendownload-7', height: 0, providerReportedHeight: 480,
+        qualityUnverified: true, hasAudio: null
+    };
+    const blocked = selectQualityCategories([lower], [lower, unresolvedHigher]);
+    assert.equal(blocked.standard, undefined);
+
+    const unresolvedLower = {
+        ...unresolvedHigher, formatId: 'gendownload-8', providerReportedHeight: 240
+    };
+    const allowed = selectQualityCategories([lower], [lower, unresolvedLower]);
+    assert.equal(allowed.standard.formatId, 'standard-360');
+});
+
+test('does not use an upward fallback while an unresolved format may exist in the main range', () => {
+    const fallback = muxed('standard-600', 600);
+    const unresolvedMain = {
+        formatId: 'gendownload-9', height: 0, providerReportedHeight: 480,
+        qualityUnverified: true, hasAudio: null
+    };
+    const options = selectQualityCategories([fallback], [fallback, unresolvedMain]);
+    assert.equal(options.standard, undefined);
+});
+
+test('a known video-only higher format does not block a lower combined format', () => {
+    const combined = muxed('standard-360', 360);
+    const silent = muxed('silent-480', 480, { hasAudio: false, acodec: 'none' });
+    const options = selectQualityCategories([combined], [combined, silent]);
+    assert.equal(options.standard.formatId, 'standard-360');
+});
