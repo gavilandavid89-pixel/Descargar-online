@@ -1923,21 +1923,24 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if ((formats.length || audioFormats.length) &&
-        !formats.some(isAdvertisableVideoFormat) &&
+        !formats.some(format => isAdvertisableVideoFormat(format) &&
+            ['standard', 'hd', 'twoK'].some(category => isFormatInQualityCategory(format, category, formats))) &&
         shouldFallbackWhenNoMuxedFormats(platform) && !genDownloadAttempted) {
-        console.info('[provider fallback on no muxed formats]', JSON.stringify({
+        console.info('[provider fallback on no available quality category]', JSON.stringify({
             diagnosticId, platform, primary: 'yt-dlp', fallback: 'gendownload',
             rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
         }));
-        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified muxed video format');
-        if (fallback?.formats?.some(isAdvertisableVideoFormat) ||
-            (fallback?.formats?.some(isMergeFallbackVideoFormat) && (fallback?.audioFormats || []).length > 0)) return fallback;
-        console.info('[provider fallback produced no muxed formats]', JSON.stringify({
+        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified quality in any label');
+        const fallbackCategories = fallback?.formats
+            ? selectQualityCategories(fallback.formats, fallback.formats, platform) : {};
+        if (Object.keys(fallbackCategories).length > 0) return fallback;
+        console.info('[provider fallback produced no usable quality category]', JSON.stringify({
             diagnosticId, platform, fallback: 'gendownload',
-            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length
+            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length,
+            splitFormats: (fallback?.formats || []).filter(isMergeFallbackVideoFormat).length
         }));
         // Preserve the primary provider's metadata/audio result if the fallback
-        // cannot supply a complete, already-muxed video file.
+        // cannot supply any Standard, HD or 2K quality option.
     }
 
     if (!formats.length && !audioFormats.length) {
