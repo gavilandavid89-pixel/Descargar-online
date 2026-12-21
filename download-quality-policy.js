@@ -55,7 +55,7 @@ function getCandidateQualityHeight(format) {
     let height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
     if (!height) {
         const label = String(format?.quality || format?.resolution || format?.formatNote || '');
-        const match = label.match(/\\b(\\d{3,4})p\\b/i);
+        const match = label.match(/\b(\d{3,4})p\b/i);
         if (match) height = Number(match[1]);
     }
     if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
