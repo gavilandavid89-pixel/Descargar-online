@@ -172,6 +172,7 @@ test('uses separate audio/video tracks only as a global last resort', () => {
         hasAudio: false, acodec: 'none', canCombineAudio: true
     });
     const onlyStandard = selectQualityCategories([splitStandard]);
+    assert.equal(selectExactVideoFormat([splitStandard], 480, 'split-standard-480').formatId, 'split-standard-480');
     assert.deepEqual(Object.keys(onlyStandard), ['standard']);
     assert.equal(onlyStandard.standard.formatId, 'split-standard-480');
 
@@ -183,7 +184,8 @@ test('uses separate audio/video tracks only as a global last resort', () => {
     const noMergeWhenAnyMuxedExists = selectQualityCategories([muxedStandard, splitHd]);
     assert.deepEqual(Object.keys(noMergeWhenAnyMuxedExists), ['standard']);
     assert.equal(noMergeWhenAnyMuxedExists.standard.formatId, 'muxed-standard-480');
-    assert.equal(selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'), null);
+    assert.throws(() => selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'),
+        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
 });
 
 test('last-resort merge requires an explicitly available separate audio track', () => {
