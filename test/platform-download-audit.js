@@ -3,8 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const crypto = require('node:crypto');
-const { classifyPlatformSupport } = require('../platform-support-classifier');
+const { classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
@@ -276,7 +275,7 @@ async function tryGenDownload(url, dir) {
         samples.push({
           sample: index + 1,
           inputUrl: safeUrl(url),
-          urlFingerprint: crypto.createHash('sha256').update(new URL(url).toString()).digest('hex'),
+          urlFingerprint: fingerprintDistinctUrl(url),
           ytDlp: { ...ytDlp, elapsedMs: Number(ytDlp.elapsedMs || 0) },
           genDownload: { ...genDownload, elapsedMs: Number(genDownload.elapsedMs || 0) },
           totalElapsedMs: Date.now() - started
