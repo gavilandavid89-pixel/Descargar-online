@@ -81,7 +81,9 @@ test('el fallback solo se conserva si puede ofrecer una categoría de calidad', 
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /shouldFallbackWhenNoMuxedFormats\(platform\)/);
     assert.match(server, /fallbackCategories = fallback\?\.formats/);
-    assert.match(server, /Preserve the primary provider's metadata\/audio result/);
+    assert.match(server, /const primaryCategories = selectQualityCategories\(formats, formats, platform\)/);
+    assert.match(server, /const fallbackHasMuxedQuality = Object\.values\(fallbackCategories\)[\s\S]*?if \(fallbackHasMuxedQuality \|\|[\s\S]*?return fallback;/);
+    assert.match(server, /Keep the primary provider when it already offers a split-track option/);
 });
 
 test('TikTok usa yt-dlp y activa GenDownload directamente si falla', () => {
