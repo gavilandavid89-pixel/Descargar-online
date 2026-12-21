@@ -15,7 +15,7 @@ const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, isMergeFallbackVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -1925,6 +1925,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     if ((formats.length || audioFormats.length) &&
         !formats.some(format => isAdvertisableVideoFormat(format) &&
             ['standard', 'hd', 'twoK'].some(category => isFormatInQualityCategory(format, category, formats))) &&
+        !formats.some(mayContainMuxedVideo) &&
         shouldFallbackWhenNoMuxedFormats(platform) && !genDownloadAttempted) {
         console.info('[provider fallback on no available quality category]', JSON.stringify({
             diagnosticId, platform, primary: 'yt-dlp', fallback: 'gendownload',
