@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { providerFailureClass, classifyPlatformSupport } = require('../platform-support-classifier');
+const { providerFailureClass, classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
 
 const unsupported = { status: 'error', error: 'Unsupported URL: no suitable extractor found' };
 const supported = { status: 'ok', metadata: { title: 'Public sample', formats: [{ format_id: 'video-1' }] } };
@@ -24,6 +24,18 @@ test('does not count repeated copies of the same link twice', () => {
     ]);
     assert.equal(result.status, 'inconclusive');
     assert.equal(result.qualifyingDistinctLinks, 1);
+});
+
+test('tracking parameters and fragments do not make one content URL count twice', () => {
+    assert.equal(
+        fingerprintDistinctUrl('https://example.test/watch?v=abc&utm_source=one#share'),
+        fingerprintDistinctUrl('https://example.test/watch?utm_campaign=two&v=abc')
+    );
+    const result = classifyPlatformSupport([
+        { urlFingerprint: fingerprintDistinctUrl('https://example.test/watch?v=abc&utm_source=one'), ytDlp: unsupported, genDownload: unsupported },
+        { urlFingerprint: fingerprintDistinctUrl('https://example.test/watch?utm_campaign=two&v=abc'), ytDlp: unsupported, genDownload: unsupported }
+    ]);
+    assert.equal(result.status, 'inconclusive');
 });
 
 test('403, 429, 502, timeouts and restricted content are not unsupported evidence', () => {
