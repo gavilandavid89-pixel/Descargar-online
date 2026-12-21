@@ -1008,3 +1008,13 @@ test('todos los catálogos públicos separan archivos muxed de opciones split-tr
     assert.match(source, /const publicFormats = Array\.isArray\(data\.formats\)[\s\S]*?internalFormats\.filter\(isAdvertisableVideoFormat\)/);
     assert.match(source, /downloadOptions: buildPublicDownloadOptions\(\s*internalFormats, selectablePublicFormats/);
 });
+
+
+test('las opciones de audio de /api/formats reciben un token vinculado a la URL original', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const routeStart = source.indexOf("app.post('/api/formats'");
+    const routeEnd = source.indexOf("app.get('/api/download-status", routeStart);
+    assert.ok(routeStart >= 0 && routeEnd > routeStart);
+    const route = source.slice(routeStart, routeEnd);
+    assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*toPublicAudioFormat\(format,\s*url\)\)/);
+});
