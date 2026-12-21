@@ -18,6 +18,7 @@ function hasEmbeddedAudio(format) {
     return Boolean(codec && codec !== 'unknown');
 }
 function hasVideoTrack(format) {
+    if (format?.videoEvidenceVerified === false) return false;
     const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
     if (codec === 'none') return false;
     if (Boolean(codec && codec !== 'unknown')) return true;
@@ -106,7 +107,7 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
             const fallback = available.filter(format => {
                 const height = getQualityHeight(format);
                 return height >= definition.fallbackMin && height <= definition.fallbackMax;
-            }).sort(compareFormats);
+            }).sort((a, b) => compareFormats(a, b, platform));
             selected = fallback[0] || null;
             expanded = Boolean(selected);
             selectedRange = selected ? 'fallback' : '';
@@ -154,9 +155,7 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
         return selected;
     }
     const selected = available.filter(format => Number(format.height) === height)
-        .sort((a, b) => platform === 'instagram'
-            ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
-            : compareFormats(a, b))[0] || null;
+        .sort((a, b) => compareFormats(a, b, platform))[0] || null;
     if (!selected) {
         const error = new Error('No hay un archivo combinado disponible en la calidad solicitada.');
         error.code = 'EXACT_QUALITY_UNAVAILABLE';
