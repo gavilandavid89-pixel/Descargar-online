@@ -86,9 +86,12 @@ function collectProviderDiagnostics(p, diagnosticId, platform) {
  p.primary.elapsedMs=evidence.elapsedMs;
  p.primary.evidence=ev.length?'server_logs':(REMOTE_SERVICE?'remote_api_no_server_logs':'unavailable');
  p.primary.worked=evidence.primaryWorked;
- p.fallback.attempts=evidence.fallbackAttempts;
- p.fallback.used=evidence.fallbackUsed;
- p.fallback.provider=evidence.fallbackProvider;
+ // En una ejecución remota, la API pública no expone los logs privados del
+ // servidor. Un fallo sin cabecera de proveedor no demuestra que el fallback
+ // no se haya intentado: conservarlo como desconocido en vez de marcarlo falso.
+ p.fallback.attempts=REMOTE_SERVICE?[]:evidence.fallbackAttempts;
+ p.fallback.used=REMOTE_SERVICE?null:evidence.fallbackUsed;
+ p.fallback.provider=REMOTE_SERVICE?null:evidence.fallbackProvider;
  p.formats.selectedProvider=evidence.selectedProvider;
  if(p.extractionProvider){
   const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
@@ -130,7 +133,7 @@ function writeReport(){
    '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
    '- Proveedor principal ('+(p.primary?.provider||'no identificado')+'): '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; '+providerMetrics,
    '- Evidencia del proveedor: '+providerEvidence,
-   '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
+   '- Respaldo: '+(p.fallback?.used===true?'SÍ — '+p.fallback.provider:p.fallback?.used===false?'NO — no se intentó': 'NO VERIFICABLE — la API remota no expone los logs internos')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
    '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
    '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
    '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteAnalysis?.failures||p.remoteProbeFailures||[]),
