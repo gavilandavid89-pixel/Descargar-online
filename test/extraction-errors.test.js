@@ -163,3 +163,10 @@ test('Instagram empty media response gets a dedicated message and unknown availa
     assert.equal(result.availability, 'unknown');
     assert.match(result.message, /Instagram devolvió una respuesta multimedia vacía/);
 });
+
+
+test('una señal explícita de privacidad prevalece sobre un desafío de inicio de sesión', () => {
+    const result = classifyExtractionFailure('tiktok', 'Login required; this video is private');
+    assert.equal(result.code, 'PRIVATE_CONTENT');
+    assert.equal(result.availability, 'private');
+});
