@@ -283,7 +283,7 @@ async function tryGenDownload(url, dir) {
       } catch (error) {
         samples.push({
           sample: index + 1, inputUrl: safeUrl(url),
-          urlFingerprint: crypto.createHash('sha256').update(new URL(url).toString()).digest('hex'),
+          urlFingerprint: fingerprintDistinctUrl(url),
           ytDlp: { status: 'unknown', error: redact(error.message) },
           genDownload: { status: 'unknown', error: redact(error.message) },
           totalElapsedMs: Date.now() - started
