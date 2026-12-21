@@ -50,7 +50,7 @@ test('la interfaz muestra primero datos locales y bloquea descargas con permisos
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
   assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*action\.disabled = true/);
   assert.match(htmlSource, /!data\.cacheMode && !format\.formatId/);
-  assert.match(htmlSource, /imageDownload\.disabled = Boolean\(data\.cacheMode\)/);
+  assert.match(htmlSource, /action\.disabled = Boolean\(data\.cacheMode\)/);
   assert.match(htmlSource, /if \(!data\.cacheMode\) action\.onclick/);
   assert.match(htmlSource, /data\.cacheMode \? '' : expirationNotice\(format\)/);
   assert.match(htmlSource, /window\.MediaGrabLocalCache\.save\(currentUrl, data\)/);
