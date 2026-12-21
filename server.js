@@ -10,12 +10,12 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
-const { getPlatformProviderPolicy, canUseFallback } = require('./platform-provider-policy');
+const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats, shouldFallbackOnEmptyResult } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories } = require('./download-quality-policy');
+const { isAdvertisableVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -29,6 +29,7 @@ const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl,
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
 const { getBestProgressiveDirectFormat } = require('./browser-direct-delivery');
 const { createSelectionToken, readSelectionToken } = require('./selection-token');
+const { audioFormatFingerprint } = require('./audio-format-fingerprint');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -370,11 +371,34 @@ function pruneGenDownloadAnalysisJobs() {
     }
 }
 
+function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCandidates, platform) {
+    const selected = selectQualityCategories(internalFormats, unresolvedCandidates, platform);
+    const publicByInternalId = new Map(internalFormats.map((format, index) =>
+        [String(format.formatId), publicFormats[index]]
+    ));
+    return Object.fromEntries(Object.entries(selected)
+        .map(([category, format]) => {
+            const publicFormat = publicByInternalId.get(String(format.formatId));
+            return [category, publicFormat ? {
+                ...publicFormat,
+                qualityHeight: format.qualityHeight,
+                category: format.category,
+                expanded: format.expanded
+            } : null];
+        })
+        .filter(([, format]) => Boolean(format)));
+}
+
 function getGenDownloadAnalysisPayload(job) {
-    const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
+    const internalFormats = getSelectableVideoFormats(job.cacheEntry.data.formats || []);
+    const selectablePublicFormats = internalFormats
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
+    const formats = internalFormats.filter(isAdvertisableVideoFormat)
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
-    const downloadOptions = selectQualityCategories(formats, job.cacheEntry.data.formats);
+    const downloadOptions = buildPublicDownloadOptions(
+        internalFormats, selectablePublicFormats, job.cacheEntry.data.formats, job.cacheEntry.data.platform
+    );
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
         total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
@@ -992,7 +1016,7 @@ function normalizeFormats(output, platform = '') {
         String(f?.vcodec || '') === 'none' &&
         Boolean(f.acodec) && String(f.acodec) !== 'none'
     );
-    const candidates = all.map(f => {
+    const candidates = all.map((f, providerIndex) => {
         const formatLabel = [f.format_note, f.resolution, f.format, f.format_id].filter(Boolean).join(' ');
         const explicitHeight = Number(f.height || f.resolutionHeight || f.videoHeight || 0);
         const explicitWidth = Number(f.width || f.resolutionWidth || f.videoWidth || 0);
@@ -1010,15 +1034,30 @@ function normalizeFormats(output, platform = '') {
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
+        const hasExplicitVideoCodec = Boolean(vcodec && !['none', 'unknown'].includes(vcodec.toLowerCase()));
+        const hasDimensions = width > 0 && height > 0;
+        const hasPublicStreamReference = [f.url, f.manifest_url].some(value =>
+            typeof value === 'string' && /^https?:\/\//i.test(value)
+        );
+        // Instagram y X pueden omitir vcodec. En esas plataformas las
+        // dimensiones por sí solas no bastan: también exigimos una URL/manifest.
+        const mayInferVideoWithoutCodec = !['instagram', 'x'].includes(platform);
         const hasVideoEvidence = vcodec === 'none'
             ? false
-            : (Boolean(vcodec) || width > 0 || height > 0);
-        return { ...f, _normalizedHeight: height, _normalizedWidth: width, _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence };
+            : (hasExplicitVideoCodec ||
+                (hasDimensions && (mayInferVideoWithoutCodec || hasPublicStreamReference)));
+        return {
+            ...f, _providerIndex: providerIndex,
+            _normalizedHeight: height, _normalizedWidth: width,
+            _normalizedVcodec: vcodec, _hasVideoEvidence: hasVideoEvidence
+        };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
         f._hasVideoEvidence && (f._normalizedWidth > 0 || f._normalizedHeight > 0)
     ).map(f => ({
         formatId: String(f.format_id),
+        providerIndex: Number(f._providerIndex),
+        videoEvidenceVerified: Boolean(f._hasVideoEvidence),
         height: Number(f._normalizedHeight),
         width: Number(f._normalizedWidth || 0),
         fps: Number(f.fps || 0),
@@ -1357,7 +1396,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             providerFormats.push({
-                formatId, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 qualityUnverified: !height,
                 filesize, reportedFilesize: filesize, probedFilesize: null,
@@ -1380,6 +1419,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
+                providerIndex: index,
                 formatId
             };
         // Mantener el orden original de GenDownload: no inferimos una jerarquía
@@ -1731,6 +1771,13 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
             const data = external.data;
+            // En plataformas distintas de YouTube, un fallback de vídeo solo
+            // cuenta como éxito si ya trae una pista combinada utilizable.
+            // No se activa una ruta de audio alternativa ni se mezclan pistas.
+            if (platform !== 'youtube' &&
+                !(Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat))) {
+                throw new Error('GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable.');
+            }
             const cacheEntry = {
                 time: Date.now(), data,
                 providerFormats: external.providerFormats,
@@ -1863,17 +1910,57 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const formats = normalizeFormats(output, platform);
     const audioFormats = normalizeAudioFormats(output);
     console.info('[provider normalized]', JSON.stringify({
-        diagnosticId, provider: 'yt-dlp', platform, formats: formats.length
+        diagnosticId, provider: 'yt-dlp', platform, formats: formats.length,
+        muxedFormats: formats.filter(isAdvertisableVideoFormat).length
     }));
 
+    if ((formats.length || audioFormats.length) &&
+        !formats.some(isAdvertisableVideoFormat) &&
+        shouldFallbackWhenNoMuxedFormats(platform) && !genDownloadAttempted) {
+        console.info('[provider fallback on no muxed formats]', JSON.stringify({
+            diagnosticId, platform, primary: 'yt-dlp', fallback: 'gendownload',
+            rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
+        }));
+        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified muxed video format');
+        if (fallback?.formats?.some(isAdvertisableVideoFormat)) return fallback;
+        console.info('[provider fallback produced no muxed formats]', JSON.stringify({
+            diagnosticId, platform, fallback: 'gendownload',
+            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length
+        }));
+        // Preserve the primary provider's metadata/audio result if the fallback
+        // cannot supply a complete, already-muxed video file.
+    }
+
     if (!formats.length && !audioFormats.length) {
-        const fallback = await tryIndependentProviderFallback({
-            platform,
-            primaryError: new Error('yt-dlp returned no usable formats'),
-            signal,
-            fallback: reason => tryGenDownloadProvider(reason)
-        });
-        if (fallback) return fallback;
+        // X puede devolver una publicación de imagen sin vídeo. Si la
+        // extracción terminó correctamente pero no hay medios, comprobamos
+        // la imagen pública y no enviamos ese enlace a un proveedor de vídeo.
+        if (platform === 'x') {
+            try {
+                const imageInfo = await getXPostImageInfo(url, signal);
+                if (imageInfo) {
+                    providerContextByData.set(imageInfo, { providerName: 'x-image' });
+                    return imageInfo;
+                }
+            } catch (imageError) {
+                console.info('[x image fallback unavailable]', JSON.stringify({
+                    diagnosticId, message: String(imageError?.message || imageError).slice(0, 250)
+                }));
+            }
+        }
+        if (shouldFallbackOnEmptyResult(platform)) {
+            const fallback = await tryIndependentProviderFallback({
+                platform,
+                primaryError: new Error('yt-dlp returned no usable formats'),
+                signal,
+                fallback: reason => tryGenDownloadProvider(reason)
+            });
+            if (fallback) return fallback;
+        } else {
+            console.info('[provider fallback skipped for non-video post]', JSON.stringify({
+                diagnosticId, platform, reason: 'primary_extraction_returned_no_video_or_audio'
+            }));
+        }
         throw createProviderUnavailableError(new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.'));
     }
 
@@ -1889,6 +1976,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         platform, audioFormats,
         formats: formats.map(f => ({
             quality: f.quality, height: f.height, width: f.width, fps: f.fps,
+            providerIndex: f.providerIndex,
+            videoEvidenceVerified: f.videoEvidenceVerified,
             ext: f.ext, filesize: f.filesize, hasAudio: f.hasAudio,
             canCombineAudio: f.canCombineAudio, bitrateKbps: f.bitrateKbps,
             ...(platform === 'instagram' ? {
@@ -2039,15 +2128,19 @@ app.post('/api/info', async (req, res) => {
         if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
+        const internalFormats = Array.isArray(data.formats) && data.mediaType !== 'image'
+            ? getSelectableVideoFormats(data.formats) : [];
+        const selectablePublicFormats = internalFormats
+            .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicFormats = Array.isArray(data.formats)
-            ? (data.mediaType === 'image' ? data.formats : data.formats.filter(isAdvertisableVideoFormat))
+            ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
             : [];
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
-                downloadOptions: selectQualityCategories(publicFormats, data.formats),
+                downloadOptions: buildPublicDownloadOptions(internalFormats, selectablePublicFormats, data.formats, platform),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -2763,17 +2856,7 @@ function getAudioFormatMetadata(format) {
     };
 }
 
-function audioFormatFingerprint(value) {
-    if (Array.isArray(value)) return '[' + value.map(audioFormatFingerprint).join(',') + ']';
-    if (value && typeof value === 'object') {
-        return '{' + Object.keys(value)
-            .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
-            .sort()
-            .map(key => JSON.stringify(key) + ':' + audioFormatFingerprint(value[key]))
-            .join(',') + '}';
-    }
-    return JSON.stringify(value);
-}
+
 
 function deduplicateAudioFormats(formats) {
     const seen = new Set(), unique = [];
@@ -2844,7 +2927,7 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosti
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
         'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
-        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'extractionProvider'
+        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'videoEvidenceVerified', 'extractionProvider'
     ]) delete publicFormat[key];
     const now = Date.now();
     const internalId = String(internalFormatId || '');
@@ -2975,16 +3058,26 @@ app.post('/api/formats', async (req, res) => {
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
-        const publicFormats = (data.mediaType === 'image'
-            ? data.formats
-            : data.formats.filter(isAdvertisableVideoFormat))
+        const internalFormats = data.mediaType === 'image'
+            ? []
+            : getSelectableVideoFormats(data.formats);
+        // El catálogo general solo enumera archivos muxed verificados. Si no
+        // existe ninguno, las opciones de categoría pueden apuntar al último
+        // recurso split-track, pero nunca se presenta como archivo muxed.
+        const selectablePublicFormats = internalFormats
             .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
+        const publicFormats = data.mediaType === 'image'
+            ? data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
+            : internalFormats.filter(isAdvertisableVideoFormat)
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            // Solo se exponen archivos verificados que ya incluyen audio y vídeo.
+            // El catálogo general nunca presenta pistas separadas como muxed.
             formats: publicFormats,
-            downloadOptions: selectQualityCategories(publicFormats, data.formats),
+            downloadOptions: buildPublicDownloadOptions(
+                internalFormats, selectablePublicFormats, data.formats, platform
+            ),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -3034,7 +3127,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
         selectors.push(formatId);
     } else if (formatId && selected.hasAudio === false && selected.canCombineAudio === true) {
         // Solo combinar cuando el extractor confirma que existe una pista de audio.
-        selectors.push(formatId + '+bestaudio/best[height=' + height + ']');
+        selectors.push(formatId + '+bestaudio');
     } else if (formatId && selected.hasAudio === false) {
         // Vídeo genuinamente silencioso: descargar la pista exacta sin añadir audio.
         selectors.push(formatId);
@@ -4159,17 +4252,18 @@ app.post('/api/download-best', async (req, res) => {
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-        if (!selected || !isAdvertisableVideoFormat(selected)) {
+        if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
             throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
-        const availableCategories = selectQualityCategories(info.formats);
-        const matchingCategory = Object.entries(availableCategories).find(([, format]) =>
-            String(format.formatId) === String(selected.formatId)
+        const matchingCategory = ['twoK', 'hd', 'standard'].find(category =>
+            isFormatInQualityCategory(selected, category, info.formats)
         );
-        const categoryToValidate = requestedCategory || matchingCategory?.[0] || '';
-        if (!categoryToValidate || !availableCategories[categoryToValidate] ||
-            String(availableCategories[categoryToValidate].formatId) !== String(selected.formatId)) {
-            throw new Error('La opción de descarga ya no corresponde a una categoría disponible. Vuelve a analizar el enlace.');
+        const categoryToValidate = requestedCategory || matchingCategory || '';
+        // Validate the exact selected file (muxed, or last-resort merge) against its category range.
+        // Do not require it to remain the category winner after a fresh extraction:
+        // the provider may expose a better format between analysis and download.
+        if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
+            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
@@ -4191,7 +4285,9 @@ app.post('/api/download-best', async (req, res) => {
         // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
         // el navegador lo recibe directamente. Render solo resuelve metadatos y
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
-        const directDecision = getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
+        const directDecision = selected.hasAudio === false && selected.canCombineAudio === true
+            ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
+            : getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
         const browserDirectUrl = directDecision.url;
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;

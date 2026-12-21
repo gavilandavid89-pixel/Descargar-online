@@ -1,5 +1,7 @@
 'use strict';
 
+const { getPlatformProviderPolicy } = require('./platform-provider-policy');
+
 // Only advertise complete, already-muxed files. Unknown audio metadata is not
 // enough to claim that a video format contains an audio stream.
 function getQualityHeight(format) {
@@ -16,6 +18,7 @@ function hasEmbeddedAudio(format) {
     return Boolean(codec && codec !== 'unknown');
 }
 function hasVideoTrack(format) {
+    if (format?.videoEvidenceVerified === false) return false;
     const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
     if (codec === 'none') return false;
     if (Boolean(codec && codec !== 'unknown')) return true;
@@ -32,15 +35,28 @@ function isAdvertisableVideoFormat(format) {
         hasVideoTrack(format) &&
         hasEmbeddedAudio(format);
 }
-function compareFormats(a, b) {
+function compareFormats(a, b, platform = '') {
+    // La resolución siempre define la categoría; la plataforma solo decide
+    // cómo desempatar variantes de la misma resolución.
     const heightDifference = getQualityHeight(b) - getQualityHeight(a);
     if (heightDifference) return heightDifference;
+    const policy = getPlatformProviderPolicy(platform);
     const bitrateOf = format => {
         const internal = Number(format.bitrateKbps || format.videoBitrateKbps || 0);
         if (internal > 0) return internal;
         const publicRate = Number(format.rateBps || 0);
         return publicRate > 0 ? publicRate / 1000 : 0;
     };
+    const providerIndexOf = format => format.providerIndex != null && Number.isFinite(Number(format.providerIndex)) ? Number(format.providerIndex) : Number.MAX_SAFE_INTEGER;
+    const providerOrderDifference = providerIndexOf(a) - providerIndexOf(b);
+    if (policy.formatTieBreak === 'provider-order' && providerOrderDifference) return providerOrderDifference;
+    if (policy.formatTieBreak === 'video-bitrate') {
+        const videoDifference = Number(b.videoBitrateKbps || 0) - Number(a.videoBitrateKbps || 0);
+        if (videoDifference) return videoDifference;
+        const totalDifference = Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0);
+        if (totalDifference) return totalDifference;
+        if (providerOrderDifference) return providerOrderDifference;
+    }
     const bitrateDifference = bitrateOf(b) - bitrateOf(a);
     if (bitrateDifference) return bitrateDifference;
     return String(a.formatId || '').localeCompare(String(b.formatId || ''));
@@ -70,9 +86,31 @@ function isKnownVideoOnly(format) {
 function mayContainMuxedVideo(format) {
     return hasVideoTrack(format) && !isKnownVideoOnly(format) && !isAdvertisableVideoFormat(format);
 }
-function selectQualityCategories(formats, unresolvedCandidates = formats) {
+function isMergeFallbackVideoFormat(format) {
+    return Boolean(format && typeof format === 'object' &&
+        String(format.formatId || '') &&
+        getQualityHeight(format) >= 144 &&
+        format.qualityUnverified !== true &&
+        format.metadataVerificationPending !== true &&
+        hasVideoTrack(format) &&
+        format.hasAudio === false &&
+        String(format.acodec || '').trim().toLowerCase() === 'none' &&
+        format.canCombineAudio === true);
+}
+function getSelectableVideoFormats(formats) {
+    const candidates = Array.isArray(formats) ? formats : [];
+    const muxed = candidates.filter(isAdvertisableVideoFormat);
+    // Never create a merged alternative to fill a missing category. Separate
+    // tracks become selectable only when the entire provider result has no muxed file.
+    return muxed.length ? muxed : candidates.filter(isMergeFallbackVideoFormat);
+}
+function isSelectableVideoFormat(format, allFormats = [format]) {
+    return getSelectableVideoFormats(allFormats).some(candidate =>
+        String(candidate.formatId) === String(format?.formatId));
+}
+function selectQualityCategories(formats, unresolvedCandidates = formats, platform = '') {
     const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
-    const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
+    const available = getSelectableVideoFormats(formats);
     const unresolved = allCandidates.filter(mayContainMuxedVideo);
     const definitions = [
         { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 680 },
@@ -84,7 +122,7 @@ function selectQualityCategories(formats, unresolvedCandidates = formats) {
         const main = available.filter(format => {
             const height = getQualityHeight(format);
             return height >= definition.min && height <= definition.max;
-        }).sort(compareFormats);
+        }).sort((a, b) => compareFormats(a, b, platform));
         let selected = main[0] || null;
         let expanded = false;
         let selectedRange = selected ? 'main' : '';
@@ -92,7 +130,7 @@ function selectQualityCategories(formats, unresolvedCandidates = formats) {
             const fallback = available.filter(format => {
                 const height = getQualityHeight(format);
                 return height >= definition.fallbackMin && height <= definition.fallbackMax;
-            }).sort(compareFormats);
+            }).sort((a, b) => compareFormats(a, b, platform));
             selected = fallback[0] || null;
             expanded = Boolean(selected);
             selectedRange = selected ? 'fallback' : '';
@@ -127,7 +165,7 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
         error.code = 'INVALID_REQUESTED_QUALITY';
         throw error;
     }
-    const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
+    const available = getSelectableVideoFormats(formats);
     if (token) {
         const selected = available.find(format =>
             String(format.formatId) === token && Number(format.height) === height
@@ -140,9 +178,7 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
         return selected;
     }
     const selected = available.filter(format => Number(format.height) === height)
-        .sort((a, b) => platform === 'instagram'
-            ? Number(b.videoBitrateKbps || b.bitrateKbps || 0) - Number(a.videoBitrateKbps || a.bitrateKbps || 0)
-            : compareFormats(a, b))[0] || null;
+        .sort((a, b) => compareFormats(a, b, platform))[0] || null;
     if (!selected) {
         const error = new Error('No hay un archivo combinado disponible en la calidad solicitada.');
         error.code = 'EXACT_QUALITY_UNAVAILABLE';
@@ -150,7 +186,17 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
     }
     return selected;
 }
+function isFormatInQualityCategory(format, category, allFormats = [format]) {
+    if (!isSelectableVideoFormat(format, allFormats)) return false;
+    const height = getQualityHeight(format);
+    if (category === 'standard') return height >= 144 && height <= 680;
+    if (category === 'hd') return height >= 720 && height <= 1260;
+    if (category === 'twoK') return height >= 1440 && height <= 4320;
+    return false;
+}
+
 module.exports = {
     getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
-    selectExactVideoFormat, selectQualityCategories
+    isMergeFallbackVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat,
+    selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
 };

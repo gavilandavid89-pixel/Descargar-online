@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories } = require('../download-quality-policy');
+const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -63,6 +63,52 @@ test('one format is never assigned to two options', () => {
     const options = selectQualityCategories([muxed('only-600', 600)]);
     assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
 });
+test('a selected format remains valid in its category when a newer extraction has a better winner', () => {
+    const selectedFallback = muxed('hd-fallback-1260', 1260);
+    const newlyAvailableWinner = muxed('hd-main-1080', 1080);
+    const categories = selectQualityCategories([newlyAvailableWinner, selectedFallback]);
+    assert.equal(categories.hd.formatId, 'hd-main-1080');
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'hd'), true);
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'standard'), false);
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
+});
+
+test('exact category membership preserves the intentional quality gaps', () => {
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'twoK'), false);
+    assert.equal(isFormatInQualityCategory(muxed('2k-1440', 1440), 'twoK'), true);
+});
+
+test('platform tie-breaks respect provider behavior without changing the resolution tier', () => {
+    const tiktok = selectQualityCategories([
+        muxed('tt-provider-first', 720, { providerIndex: 2, bitrateKbps: 9000 }),
+        muxed('tt-provider-later', 720, { providerIndex: 7, bitrateKbps: 1000 })
+    ], undefined, 'tiktok');
+    assert.equal(tiktok.hd.formatId, 'tt-provider-first');
+
+    const facebook = selectQualityCategories([
+        muxed('fb-first', 1080, { providerIndex: 1, bitrateKbps: 9000 }),
+        muxed('fb-provider-later', 1080, { providerIndex: 6, bitrateKbps: 1000 })
+    ], undefined, 'facebook');
+    assert.equal(facebook.hd.formatId, 'fb-first');
+
+    const instagram = selectQualityCategories([
+        muxed('ig-lower-video-rate', 1080, { providerIndex: 8, videoBitrateKbps: 1200 }),
+        muxed('ig-higher-video-rate', 1080, { providerIndex: 2, videoBitrateKbps: 3200 })
+    ], undefined, 'instagram');
+    assert.equal(instagram.hd.formatId, 'ig-higher-video-rate');
+});
+
+test('provider-order tie-break also applies to exact format selection', () => {
+    const formats = [
+        muxed('provider-first', 1080, { providerIndex: 1, bitrateKbps: 8000 }),
+        muxed('provider-last', 1080, { providerIndex: 5, bitrateKbps: 1000 })
+    ];
+    assert.equal(selectExactVideoFormat(formats, 1080, '', 'tiktok').formatId, 'provider-first');
+});
+
 test('exact selection rejects separate tracks and never silently downgrades', () => {
     const formats = [
         muxed('muxed-720', 720),
@@ -115,4 +161,41 @@ test('a known video-only higher format does not block a lower combined format', 
     const silent = muxed('silent-480', 480, { hasAudio: false, acodec: 'none' });
     const options = selectQualityCategories([combined], [combined, silent]);
     assert.equal(options.standard.formatId, 'standard-360');
+});
+
+
+test('uses separate audio/video tracks only as a global last resort', () => {
+    const splitStandard = muxed('split-standard-480', 480, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    const splitHd = muxed('split-hd-1080', 1080, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    const onlyStandard = selectQualityCategories([splitStandard]);
+    assert.equal(selectExactVideoFormat([splitStandard], 480, 'split-standard-480').formatId, 'split-standard-480');
+    assert.deepEqual(Object.keys(onlyStandard), ['standard']);
+    assert.equal(onlyStandard.standard.formatId, 'split-standard-480');
+
+    const onlyHd = selectQualityCategories([splitHd]);
+    assert.deepEqual(Object.keys(onlyHd), ['hd']);
+    assert.equal(onlyHd.hd.formatId, 'split-hd-1080');
+
+    const muxedStandard = muxed('muxed-standard-480', 480);
+    const noMergeWhenAnyMuxedExists = selectQualityCategories([muxedStandard, splitHd]);
+    assert.deepEqual(Object.keys(noMergeWhenAnyMuxedExists), ['standard']);
+    assert.equal(noMergeWhenAnyMuxedExists.standard.formatId, 'muxed-standard-480');
+    assert.throws(() => selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'),
+        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+});
+
+test('last-resort merge requires an explicitly available separate audio track', () => {
+    const silent = muxed('silent-720', 720, {
+        hasAudio: false, acodec: 'none', canCombineAudio: false
+    });
+    const unknown = muxed('unknown-audio-720', 720, {
+        hasAudio: null, acodec: null, canCombineAudio: true
+    });
+    assert.deepEqual(selectQualityCategories([silent, unknown]), {});
+    assert.throws(() => selectExactVideoFormat([silent, unknown], 720, 'silent-720'),
+        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
 });

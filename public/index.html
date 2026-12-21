@@ -999,7 +999,9 @@
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
             const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
+            let hasDownloadOptions = false;
             if (isImage) {
+                hasDownloadOptions = receivedFormats.length > 0;
                 receivedFormats.forEach(format => {
                     const row = document.createElement('div');
                     row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm';
@@ -1023,9 +1025,24 @@
                     ['hd', 'HD', 'Descargar HD'],
                     ['twoK', '2K', 'Descargar 2K']
                 ];
-                categories.forEach(([key, title, actionText]) => {
+                const availableCategories = categories.filter(([key]) => {
                     const format = options[key];
-                    if (!format || (!data.cacheMode && !format.formatId) || !Number(format.height)) return;
+                    const height = Number(format?.height);
+                    const width = Number(format?.width);
+                    const tierHeight = Number(format?.qualityHeight) ||
+                        (width > 0 && height > 0 ? Math.min(width, height) : height);
+                    const inCategory = key === 'standard'
+                        ? tierHeight >= 144 && tierHeight <= 680
+                        : key === 'hd'
+                            ? tierHeight >= 720 && tierHeight <= 1260
+                            : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320;
+                    return Boolean(format && (data.cacheMode || format.formatId) &&
+                        Number.isInteger(height) && height >= 1 && height <= 4320 &&
+                        Number.isInteger(tierHeight) && inCategory);
+                });
+                hasDownloadOptions = availableCategories.length > 0;
+                availableCategories.forEach(([key, title, actionText]) => {
+                    const format = options[key];
                     const row = document.createElement('div');
                     row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
                     const label = document.createElement('span');
@@ -1057,9 +1074,7 @@
             }
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
-            const hasDownloadOptions = isImage
-                ? receivedFormats.length > 0
-                : Object.values(data.downloadOptions || {}).some(Boolean);
+
             if (!isImage && data.metadataVerificationPending) {
                 const pending = document.createElement('p');
                 pending.className = 'text-sm text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 flex items-center justify-center gap-3';
