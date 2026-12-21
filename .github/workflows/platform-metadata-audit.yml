@@ -34,6 +34,7 @@ jobs:
         env:
           GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 300000
           YTDLP_METADATA_TIMEOUT_MS: 180000
+          PLATFORM_AUDIT_EXTRA_URLS_JSON: ${{ vars.PLATFORM_AUDIT_EXTRA_URLS_JSON }}
         run: node test/platform-metadata-audit.js
       - name: Verify GenDownload browser delivery probe syntax
         run: node --check test/gendownload-direct-browser-audit.js
@@ -49,5 +50,6 @@ jobs:
           path: |
             /tmp/platform-metadata-audit.json
             /tmp/gendownload-direct-audit.json
+            test/platform-audit-exclusions.json
           if-no-files-found: ignore
           retention-days: 7
