@@ -2978,7 +2978,7 @@ app.post('/api/formats', async (req, res) => {
             extractionProvider: undefined,
             // Solo se exponen archivos verificados que ya incluyen audio y vídeo.
             formats: publicFormats,
-            downloadOptions: selectQualityCategories(publicFormats),
+            downloadOptions: selectQualityCategories(publicFormats, data.formats),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
