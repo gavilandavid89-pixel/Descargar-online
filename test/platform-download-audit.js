@@ -104,8 +104,10 @@ async function tryYtDlp(url, dir) {
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
     '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
     '--extractor-retries', '0', '--socket-timeout', '30',
-    '--download-sections', '*0-' + CLIP_SECONDS, '--force-keyframes-at-cuts',
-    '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part', '--write-info-json',
+    '--download-sections', '*0-' + CLIP_SECONDS,
+    // Prefer a single muxed file; only combine separate tracks when no muxed
+    // format is available. Cutting uses stream copy without forced keyframes.
+    '-f', 'best/bestvideo+bestaudio', '--no-part', '--write-info-json',
     '-o', output, '--', url
   ], YTDLP_TIMEOUT);
   const files = (await fs.promises.readdir(dir)).filter(name => /\.(mp4|mkv|webm|mov)$/i.test(name));
