@@ -196,15 +196,15 @@ test('uses separate audio/video tracks only as a global last resort', () => {
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
 });
 
-test('a muxed 700p file fills Standard instead of triggering a split-track merge', () => {
+test('a muxed 700p file fills HD instead of triggering a split-track merge', () => {
     const outsideAllLabels = muxed('muxed-700', 700);
     const splitStandard = muxed('split-standard-480', 480, {
         hasAudio: false, acodec: 'none', canCombineAudio: true
     });
     assert.deepEqual(getSelectableVideoFormats([outsideAllLabels, splitStandard]).map(item => item.formatId), ['muxed-700']);
     const options = selectQualityCategories([outsideAllLabels, splitStandard]);
-    assert.equal(options.standard.formatId, 'muxed-700');
-    assert.equal(options.standard.expanded, true);
+    assert.equal(options.hd.formatId, 'muxed-700');
+    assert.equal(options.hd.expanded, false);
 });
 
 test('last-resort merge requires an explicitly available separate audio track', () => {
