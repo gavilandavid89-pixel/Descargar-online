@@ -150,7 +150,16 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
     }
     return selected;
 }
+function isFormatInQualityCategory(format, category) {
+    if (!isAdvertisableVideoFormat(format)) return false;
+    const height = getQualityHeight(format);
+    if (category === 'standard') return height >= 144 && height <= 680;
+    if (category === 'hd') return height >= 720 && height <= 1260;
+    if (category === 'twoK') return height >= 1440 && height <= 4320;
+    return false;
+}
+
 module.exports = {
     getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
-    selectExactVideoFormat, selectQualityCategories
+    selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
 };
