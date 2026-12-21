@@ -380,7 +380,8 @@ function getGenDownloadAnalysisPayload(job) {
         total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
         cancelReason: job.cancelReason || null, formats, downloadOptions,
         metadataVerificationPending: job.status === 'running',
-        metadataVerificationFailed: ['partial', 'failed', 'cancelled'].includes(job.status),
+        metadataVerificationFailed: ['failed', 'cancelled'].includes(job.status),
+        metadataVerificationIncomplete: job.status === 'partial',
         elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
     };
 }
