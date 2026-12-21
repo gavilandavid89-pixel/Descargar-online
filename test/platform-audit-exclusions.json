@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "unsupportedPlatforms": [],
+  "note": "Only add a platform after two distinct public links have been explicitly rejected as unsupported by both yt-dlp and GenDownload. HTTP 403/429/5xx, timeouts, login, privacy, age, region and deleted-content errors do not qualify."
+}
