@@ -1028,8 +1028,17 @@
                 const availableCategories = categories.filter(([key]) => {
                     const format = options[key];
                     const height = Number(format?.height);
+                    const width = Number(format?.width);
+                    const tierHeight = Number(format?.qualityHeight) ||
+                        (width > 0 && height > 0 ? Math.min(width, height) : height);
+                    const inCategory = key === 'standard'
+                        ? tierHeight >= 144 && tierHeight <= 680
+                        : key === 'hd'
+                            ? tierHeight >= 720 && tierHeight <= 1260
+                            : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320;
                     return Boolean(format && (data.cacheMode || format.formatId) &&
-                        Number.isInteger(height) && height >= 1 && height <= 4320);
+                        Number.isInteger(height) && height >= 1 && height <= 4320 &&
+                        Number.isInteger(tierHeight) && inCategory);
                 });
                 hasDownloadOptions = availableCategories.length > 0;
                 availableCategories.forEach(([key, title, actionText]) => {
