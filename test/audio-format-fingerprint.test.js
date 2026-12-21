@@ -28,3 +28,22 @@ test('large provider metadata produces a compact fingerprint', () => {
     const value = { ext: 'm4a', url: 'https://cdn.example.test/' + 'x'.repeat(12000) };
     assert.equal(audioFormatFingerprint(value).length, 64);
 });
+
+test('large audio metadata still produces a readable encrypted selection token', () => {
+    const { createSelectionToken, readSelectionToken } = require('../selection-token');
+    const secret = 'selection-test-secret-with-more-than-32-bytes';
+    const fingerprint = audioFormatFingerprint({
+        ext: 'm4a',
+        url: 'https://cdn.example.test/' + 'x'.repeat(12000)
+    });
+    const payload = {
+        type: 'audio',
+        sourceUrl: 'https://www.example.test/video',
+        formatId: 'audio-1',
+        fingerprint,
+        expiresAt: Date.now() + 60_000
+    };
+    const token = createSelectionToken(payload, secret);
+    assert.ok(token.length < 4096);
+    assert.deepEqual(readSelectionToken(token, secret, 'audio'), payload);
+});
