@@ -1,57 +1,74 @@
 'use strict';
-
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {
-    isAdvertisableVideoFormat,
-    selectExactVideoFormat
-} = require('../download-quality-policy');
-
-const formats = [
-    { formatId: 'v1600', height: 1600, hasAudio: true, bitrateKbps: 9000 },
-    { formatId: 'v1080', height: 1080, hasAudio: true, bitrateKbps: 5000 },
-    { formatId: 'v800', height: 800, hasAudio: true, bitrateKbps: 2500 },
-    { formatId: 'silent1600', height: 1600, hasAudio: false, canCombineAudio: false },
-    { formatId: 'video1600+audio', height: 1600, hasAudio: false, canCombineAudio: true },
-    { formatId: 'unknown1600', height: 1600, hasAudio: null, canCombineAudio: false }
-];
-
-test('provider labels retain a verifiable quality tier when dimensions are initially unknown', () => {
-    const { getReportedQualityHeight } = require('../media-quality');
-    assert.equal(getReportedQualityHeight('720p'), 720);
-    assert.equal(getReportedQualityHeight('608p'), 608);
-    assert.equal(getReportedQualityHeight('4K'), 2160);
-    assert.equal(getReportedQualityHeight('2K'), 1440);
-    assert.equal(getReportedQualityHeight('Video'), 0);
+const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories } = require('../download-quality-policy');
+const muxed = (formatId, height, extra = {}) => ({
+    formatId, height, width: Math.round(height * 16 / 9),
+    hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
 });
 
-test('advertises video formats with audio, without audio, or unknown audio metadata', () => {
-    assert.equal(isAdvertisableVideoFormat(formats[0]), true);
-    assert.equal(isAdvertisableVideoFormat(formats[3]), true);
-    assert.equal(isAdvertisableVideoFormat(formats[4]), true);
-    assert.equal(isAdvertisableVideoFormat(formats[5]), true);
-    assert.equal(selectExactVideoFormat(formats, 1600, 'unknown1600').formatId, 'unknown1600');
+test('only verified formats with video and embedded audio are advertisable', () => {
+    assert.equal(isAdvertisableVideoFormat(muxed('muxed', 720)), true);
+    assert.equal(isAdvertisableVideoFormat(muxed('silent', 720, { hasAudio: false, acodec: 'none' })), false);
+    assert.equal(isAdvertisableVideoFormat(muxed('unknown-audio', 720, { hasAudio: null, acodec: null })), false);
+    assert.equal(isAdvertisableVideoFormat(muxed('separate-audio', 720, { hasAudio: false, canCombineAudio: true })), false);
+    assert.equal(isAdvertisableVideoFormat(muxed('unverified', 720, { qualityUnverified: true })), false);
+    assert.equal(isAdvertisableVideoFormat(muxed('no-video', 720, { vcodec: 'none' })), false);
 });
-
-test('selects the requested exact height and never silently downgrades', () => {
-    assert.equal(selectExactVideoFormat(formats, 1600).formatId, 'v1600');
-    assert.equal(selectExactVideoFormat(formats, 1080).formatId, 'v1080');
-    assert.throws(
-        () => selectExactVideoFormat(formats, 1440),
-        error => error.code === 'EXACT_QUALITY_UNAVAILABLE'
-    );
+test('uses the short edge for portrait and landscape quality tiers', () => {
+    assert.equal(getQualityHeight({ width: 720, height: 1280 }), 720);
+    assert.equal(getQualityHeight({ width: 1920, height: 1080 }), 1080);
 });
-
-test('an opaque selected format token must still match the exact height', () => {
-    assert.equal(selectExactVideoFormat(formats, 1600, 'v1600').formatId, 'v1600');
-    assert.throws(
-        () => selectExactVideoFormat(formats, 1600, 'v800'),
-        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
-    );
-    assert.equal(selectExactVideoFormat(formats, 1600, 'silent1600').formatId, 'silent1600');
+test('main ranges win even when upward fallbacks have a higher resolution', () => {
+    const options = selectQualityCategories([
+        muxed('standard-480', 480), muxed('standard-600', 600),
+        muxed('hd-1080', 1080), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
+    ]);
+    assert.equal(options.standard.formatId, 'standard-480');
+    assert.equal(options.standard.expanded, false);
+    assert.equal(options.hd.formatId, 'hd-1080');
+    assert.equal(options.hd.expanded, false);
+    assert.equal(options.twoK.formatId, '2k-1440');
 });
-
-test('combining separate audio is allowed only when the extractor confirms it', () => {
-    assert.equal(selectExactVideoFormat(formats, 1600, 'video1600+audio').formatId, 'video1600+audio');
-    assert.equal(selectExactVideoFormat(formats, 1600, 'silent1600').formatId, 'silent1600');
+test('expands upward only when the main range is empty', () => {
+    const options = selectQualityCategories([
+        muxed('standard-600', 600), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
+    ]);
+    assert.equal(options.standard.formatId, 'standard-600');
+    assert.equal(options.standard.expanded, true);
+    assert.equal(options.hd.formatId, 'hd-1260');
+    assert.equal(options.hd.expanded, true);
+    assert.equal(options.twoK.formatId, '2k-1440');
+});
+test('never descends, crosses categories, or fills gaps', () => {
+    const options = selectQualityCategories([
+        muxed('below-standard', 120), muxed('gap-700', 700),
+        muxed('too-low-for-hd', 600), muxed('2k', 1440)
+    ]);
+    assert.equal(options.standard, undefined);
+    assert.equal(options.hd, undefined);
+    assert.equal(options.twoK.formatId, '2k');
+});
+test('chooses the highest combined format inside each category', () => {
+    const options = selectQualityCategories([
+        muxed('standard-360', 360), muxed('standard-480', 480),
+        muxed('hd-720', 720), muxed('hd-1080', 1080)
+    ]);
+    assert.equal(options.standard.formatId, 'standard-480');
+    assert.equal(options.hd.formatId, 'hd-1080');
+});
+test('one format is never assigned to two options', () => {
+    const options = selectQualityCategories([muxed('only-600', 600)]);
+    assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
+});
+test('exact selection rejects separate tracks and never silently downgrades', () => {
+    const formats = [
+        muxed('muxed-720', 720),
+        muxed('silent-1080', 1080, { hasAudio: false, acodec: 'none' })
+    ];
+    assert.equal(selectExactVideoFormat(formats, 720, 'muxed-720').formatId, 'muxed-720');
+    assert.throws(() => selectExactVideoFormat(formats, 1080, 'silent-1080'),
+        error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+    assert.throws(() => selectExactVideoFormat(formats, 1080),
+        error => error.code === 'EXACT_QUALITY_UNAVAILABLE');
 });
