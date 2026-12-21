@@ -2951,9 +2951,9 @@ app.post('/api/formats', async (req, res) => {
 
         // Los tokens solo autorizan una selección; nunca contienen metadatos,
         // enlaces firmados ni referencias a resultados de extracción.
-        // Solo se inspeccionan en segundo plano URLs que admiten rangos y no se consumen.
-        // Los streams firmados secuenciales de GenDownload se reservan para la descarga;
-        // su calidad se verifica sobre el archivo recibido antes de entregarlo.
+        // Los formatos GenDownload con URLs secuenciales se inspeccionan mediante
+        // una extracción independiente; las URLs originales se reservan intactas
+        // para la descarga seleccionada.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = platform === 'youtube'
@@ -2964,7 +2964,9 @@ app.post('/api/formats', async (req, res) => {
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
-        const publicFormats = data.formats.filter(isAdvertisableVideoFormat)
+        const publicFormats = (data.mediaType === 'image'
+            ? data.formats
+            : data.formats.filter(isAdvertisableVideoFormat))
             .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicData = {
             ...data,
