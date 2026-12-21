@@ -62,6 +62,16 @@
     return result;
   }
 
+  function safeDownloadOptions(options) {
+    const result = {};
+    for (const key of ['standard', 'hd', 'twoK']) {
+      const format = options?.[key];
+      if (!format || !Number.isFinite(Number(format.height)) || Number(format.height) <= 0) continue;
+      result[key] = safeFormat(format);
+    }
+    return result;
+  }
+
   function safeThumbnail(value) {
     try {
       const url = new URL(String(value || ''));
@@ -89,7 +99,8 @@
       thumbnail: safeThumbnail(data.thumbnail),
       platform: String(data.platform || '').slice(0, 40),
       mediaType: data.mediaType === 'image' ? 'image' : 'video',
-      formats: Array.isArray(data.formats) ? data.formats.slice(0, 80).map(safeFormat) : []
+      formats: Array.isArray(data.formats) ? data.formats.slice(0, 80).map(safeFormat) : [],
+      downloadOptions: safeDownloadOptions(data.downloadOptions)
     };
   }
 
@@ -173,6 +184,7 @@
         platform: record.platform,
         mediaType: record.mediaType,
         formats: record.formats,
+        downloadOptions: record.downloadOptions || {},
         audioFormats: [],
         cacheMode: true,
         cacheSavedAt: record.savedAt,
