@@ -3078,7 +3078,7 @@ app.post('/api/formats', async (req, res) => {
             downloadOptions: buildPublicDownloadOptions(
                 internalFormats, selectablePublicFormats, data.formats, platform
             ),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format)),
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 

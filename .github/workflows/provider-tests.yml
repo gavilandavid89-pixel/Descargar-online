@@ -42,6 +42,34 @@ on:
         description: "Public Douyin video URL"
         required: false
         type: string
+      youtube_urls:
+        description: "Up to 5 public YouTube video URLs, separated by semicolons"
+        required: false
+        type: string
+      tiktok_urls:
+        description: "Up to 5 public TikTok video URLs, separated by semicolons"
+        required: false
+        type: string
+      instagram_urls:
+        description: "Up to 5 public Instagram video URLs, separated by semicolons"
+        required: false
+        type: string
+      facebook_urls:
+        description: "Up to 5 public Facebook video URLs, separated by semicolons"
+        required: false
+        type: string
+      x_urls:
+        description: "Up to 5 public X video URLs, separated by semicolons"
+        required: false
+        type: string
+      douyin_urls:
+        description: "Up to 5 public Douyin video URLs, separated by semicolons"
+        required: false
+        type: string
+      reddit_urls:
+        description: "Up to 5 public Reddit video URLs, separated by semicolons"
+        required: false
+        type: string
       reddit_url:
         description: "Public Reddit video post URL"
         required: false
@@ -76,12 +104,13 @@ jobs:
     name: Real download flow (public test URLs)
     if: >-
       (github.event_name == 'workflow_dispatch' &&
-       (inputs.youtube_url != '' || inputs.tiktok_url != '' ||
-        inputs.instagram_url != '' || inputs.facebook_url != '' ||
-        inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
+       (inputs.youtube_urls != '' || inputs.tiktok_urls != '' || inputs.instagram_urls != '' ||
+        inputs.facebook_urls != '' || inputs.x_urls != '' || inputs.douyin_urls != '' || inputs.reddit_urls != '' ||
+        inputs.youtube_url != '' || inputs.tiktok_url != '' || inputs.instagram_url != '' ||
+        inputs.facebook_url != '' || inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -148,12 +177,19 @@ jobs:
           DOWNLOADER_REMOTE_SERVICE: '1'
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url || (github.ref == 'refs/heads/main' && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || (github.ref == 'refs/heads/main' && 'https://vt.tiktok.com/ZSsobmdrG/') }}
-          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/BAdOVqgjWF') }}
+          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/EMDkDyBbd') }}
           TEST_FACEBOOK_URL: ${{ inputs.facebook_url || (github.ref == 'refs/heads/main' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
+          TEST_X_URL: ${{ inputs.x_url || (github.ref == 'refs/heads/main' && '') }}
+          TEST_DOUYIN_URL: ${{ inputs.douyin_url || (github.ref == 'refs/heads/main' && '') }}
+          TEST_REDDIT_URL: ${{ inputs.reddit_url || (github.ref == 'refs/heads/main' && '') }}
+          TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || (github.ref == 'refs/heads/main' && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
+          TEST_TIKTOK_URLS: ${{ inputs.tiktok_urls || inputs.tiktok_url || (github.ref == 'refs/heads/main' && 'https://vt.tiktok.com/ZSGtMhYFu/;https://vt.tiktok.com/ZSGt6pWt2/;https://vt.tiktok.com/ZSGt2LnB5/;https://vt.tiktok.com/ZSGtNYdyP/;https://vt.tiktok.com/ZSGt8U3kJ/;https://vt.tiktok.com/ZSGtBj8hB/;https://vt.tiktok.com/ZSGtBeGMU/') }}
+          TEST_INSTAGRAM_URLS: ${{ inputs.instagram_urls || inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/EMDkDyBbd;https://www.instagram.com/share/ELNS00Hft;https://www.instagram.com/share/BnhJaoK7ZU;https://www.instagram.com/share/EHbU1e48S;https://www.instagram.com/share/Fdpjs5Nst') }}
+          TEST_FACEBOOK_URLS: ${{ inputs.facebook_urls || inputs.facebook_url || (github.ref == 'refs/heads/main' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
           # X stays opt-in until a public test post with a verified audio/video stream is available.
-          TEST_X_URL: ${{ inputs.x_url }}
-          TEST_DOUYIN_URL: ${{ inputs.douyin_url }}
-          TEST_REDDIT_URL: ${{ inputs.reddit_url }}
+          TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url }}
+          TEST_DOUYIN_URLS: ${{ inputs.douyin_urls || inputs.douyin_url }}
+          TEST_REDDIT_URLS: ${{ inputs.reddit_urls || inputs.reddit_url }}
         run: node test/e2e-platform-download.js
       - name: Upload deployed-service provider test report and downloaded media
         if: always()

@@ -34,10 +34,6 @@ function classifyExtractionFailure(platform, detail) {
     if (/too many requests|rate.?limit|http error 429|status code 429|server returned 429|temporarily rate limited/.test(text)) {
         return result('RATE_LIMITED', 'unknown', 'Demasiadas solicitudes; bloqueo temporal.');
     }
-    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
-        return result('LOGIN_REQUIRED', 'restricted', 'La plataforma exige iniciar sesión.');
-    }
-
     // YouTube depende exclusivamente de GenDownload. Si el proveedor no responde
     // o no entrega enlaces/formatos, clasificarlo como indisponibilidad upstream;
     // nunca convertirlo en error interno ni habilitar yt-dlp como respaldo.
@@ -64,6 +60,10 @@ function classifyExtractionFailure(platform, detail) {
                     ? 'YouTube indica que este vídeo es privado.'
                     : 'La publicación o el contenido está marcado como privado.');
     }
+    if (/login required|sign in to confirm|please log in|must be logged in|authentication required|requires? (?:you to )?log ?in|inicia sesi[oó]n para continuar/.test(text)) {
+        return result('LOGIN_REQUIRED', 'unknown', 'La plataforma solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.');
+    }
+
     if (/suspended|account.*suspend|user has been suspended|account suspended|cuenta.*suspendid/.test(text)) {
         return result('ACCOUNT_SUSPENDED', 'unavailable', platform === 'x' ? 'La cuenta de X fue suspendida.' : 'La plataforma indica que la cuenta de origen fue suspendida.');
     }

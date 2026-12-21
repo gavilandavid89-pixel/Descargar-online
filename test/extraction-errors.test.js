@@ -77,7 +77,7 @@ test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => 
         QUALITY_NOT_AVAILABLE: 'La calidad seleccionada ya no está disponible. Analiza el enlace otra vez o elige otra resolución.',
         PROVIDER_QUALITY_MISMATCH: 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.',
         UNSUPPORTED_PLATFORM: 'Plataforma no compatible.',
-        LOGIN_REQUIRED: 'La plataforma exige iniciar sesión.',
+        LOGIN_REQUIRED: 'La plataforma solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.',
         RATE_LIMITED: 'Demasiadas solicitudes; bloqueo temporal.',
         PROVIDER_UNAVAILABLE: 'El proveedor de descarga no responde.',
         PROVIDER_ERROR: 'El proveedor devuelve un error interno.',
@@ -162,4 +162,11 @@ test('Instagram empty media response gets a dedicated message and unknown availa
     assert.equal(result.code, 'MEDIA_RESPONSE_EMPTY');
     assert.equal(result.availability, 'unknown');
     assert.match(result.message, /Instagram devolvió una respuesta multimedia vacía/);
+});
+
+
+test('una señal explícita de privacidad prevalece sobre un desafío de inicio de sesión', () => {
+    const result = classifyExtractionFailure('tiktok', 'Login required; this video is private');
+    assert.equal(result.code, 'PRIVATE_CONTENT');
+    assert.equal(result.availability, 'private');
 });

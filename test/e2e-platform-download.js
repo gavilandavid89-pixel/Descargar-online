@@ -4,15 +4,22 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { summarizeProviderEvidence } = require('./provider-attribution');
 const { getReportedQualityHeight } = require('../media-quality');
-const PLATFORM_TESTS = [
- ['youtube',process.env.TEST_YOUTUBE_URL,['youtube.com','youtu.be']],
- ['tiktok',process.env.TEST_TIKTOK_URL,['tiktok.com']],
- ['instagram',process.env.TEST_INSTAGRAM_URL,['instagram.com']],
- ['facebook',process.env.TEST_FACEBOOK_URL,['facebook.com','fb.watch']],
- ['x',process.env.TEST_X_URL,['x.com','twitter.com']],
- ['douyin',process.env.TEST_DOUYIN_URL,['douyin.com']],
- ['reddit',process.env.TEST_REDDIT_URL,['reddit.com','redd.it']]
-].filter(([,url])=>String(url||'').trim());
+const PLATFORM_CONFIGS = [
+ ['youtube','YOUTUBE',['youtube.com','youtu.be']],
+ ['tiktok','TIKTOK',['tiktok.com']],
+ ['instagram','INSTAGRAM',['instagram.com']],
+ ['facebook','FACEBOOK',['facebook.com','fb.watch']],
+ ['x','X',['x.com','twitter.com']],
+ ['douyin','DOUYIN',['douyin.com']],
+ ['reddit','REDDIT',['reddit.com','redd.it']]
+];
+function parsePlatformUrls(key) {
+ const plural=String(process.env['TEST_'+key+'_URLS']||'').trim();
+ const singular=String(process.env['TEST_'+key+'_URL']||'').trim();
+ return (plural||singular).split(/[;\r\n]+/).map(value=>value.trim()).filter(Boolean).slice(0,5);
+}
+const PLATFORM_TESTS = PLATFORM_CONFIGS.flatMap(([platform,key,hosts]) =>
+ parsePlatformUrls(key).map((url,index)=>[platform,url,hosts,index+1]));
 const BASE_URL=process.env.DOWNLOADER_BASE_URL||'http://127.0.0.1:3000';
 const REMOTE_SERVICE=process.env.DOWNLOADER_REMOTE_SERVICE==='1';
 const LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH||'/tmp/downloader-server.log';
@@ -251,7 +258,7 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
   let bytes=0;const chunks=[];
   try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
   if(bytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+bytes+' bytes');
-  const audioPath=path.join(DOWNLOAD_DIR,platform+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(chunks));
+  const audioPath=path.join(DOWNLOAD_DIR,platform+'-'+p.sampleNumber+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(chunks));
   const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
   const audioStream=audioProbe.streams?.find(stream=>stream.codec_type==='audio');
   if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
@@ -264,9 +271,9 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
   console.error('AUDIO_FAILED '+platform+': '+p.audio.error);
  }
 }
-async function testPlatform(platform,rawUrl,hosts){
+async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
  const started=Date.now();
- const logStartIndex=logs().length;let audioFormats=[];const p={platform,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
+ const logStartIndex=logs().length;let audioFormats=[];const p={platform,sampleNumber,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
  report.platforms.push(p);
  try{
   const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
@@ -378,7 +385,7 @@ async function testPlatform(platform,rawUrl,hosts){
   p.download.bytes=bytes;p.download.elapsedMs=Date.now()-ds;p.download.transferMs=Math.max(0,p.download.elapsedMs-p.download.responseHeadersMs);if(bytes<1024)throw new Error('Muy pocos bytes descargados: '+bytes);
   if(!(p.download.contentType.startsWith('video/')||p.download.contentType.startsWith('application/octet-stream')||p.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+p.download.contentType);
   const ext=p.download.contentType.includes('webm')?'webm':p.download.contentType.includes('quicktime')?'mov':p.download.contentType.includes('mp4')?'mp4':p.download.contentType.includes('mpeg')?'mpg':'bin';
-  const filename=platform+'.'+ext;const filePath=path.join(DOWNLOAD_DIR,filename);fs.writeFileSync(filePath,Buffer.concat(chunks));p.download.file=filename;
+  const filename=platform+'-'+sampleNumber+'.'+ext;const filePath=path.join(DOWNLOAD_DIR,filename);fs.writeFileSync(filePath,Buffer.concat(chunks));p.download.file=filename;
   try{const probe=execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate,sample_rate,channels','-of','json',filePath],{encoding:'utf8',timeout:15000});p.download.mediaInfo=JSON.parse(probe)}catch(e){p.download.mediaInfoError=String(e?.message||e)}
   const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
@@ -470,9 +477,9 @@ async function testPlatform(platform,rawUrl,hosts){
 }
 async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
- for(const t of PLATFORM_TESTS)await testPlatform(t[0],t[1].trim(),t[2]);
+ for(const t of PLATFORM_TESTS)await testPlatform(t[0],t[1],t[2],t[3]);
  console.log('\n=== RESUMEN ===');
- for(const p of report.platforms)console.log(p.status+' '+p.platform+' primary='+p.primary.worked+' fallback='+(p.fallback.provider||'none')+' totalMs='+p.totalElapsedMs);
+ for(const p of report.platforms)console.log(p.status+' '+p.platform+' #'+p.sampleNumber+' primary='+p.primary.worked+' fallback='+(p.fallback.provider||'none')+' totalMs='+p.totalElapsedMs);
  console.log('Informe JSON: '+JSON_PATH+'\nInforme Markdown: '+MD_PATH);
  if(report.summary.failed||report.summary.audioFailed)process.exitCode=1;
 }

@@ -1008,3 +1008,22 @@ test('todos los catálogos públicos separan archivos muxed de opciones split-tr
     assert.match(source, /const publicFormats = Array\.isArray\(data\.formats\)[\s\S]*?internalFormats\.filter\(isAdvertisableVideoFormat\)/);
     assert.match(source, /downloadOptions: buildPublicDownloadOptions\(\s*internalFormats, selectablePublicFormats/);
 });
+
+
+test('las opciones de audio de /api/formats reciben un token vinculado a la URL original', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const routeStart = source.indexOf("app.post('/api/formats'");
+    const routeEnd = source.indexOf('function validHeight(', routeStart);
+    assert.ok(routeStart >= 0 && routeEnd > routeStart);
+    const route = source.slice(routeStart, routeEnd);
+    assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*toPublicAudioFormat\(format,\s*url\)\)/);
+});
+
+
+test('un desafío de inicio de sesión no se clasifica como contenido privado o restringido', () => {
+    const { classifyExtractionFailure } = require('../extraction-errors');
+    const classified = classifyExtractionFailure('tiktok', 'Login required; please sign in to continue');
+    assert.equal(classified.code, 'LOGIN_REQUIRED');
+    assert.equal(classified.availability, 'unknown');
+    assert.match(classified.message, /no confirma que la publicación sea privada o esté restringida/);
+});
