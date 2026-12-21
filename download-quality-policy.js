@@ -10,10 +10,10 @@ function getQualityHeight(format) {
     return height;
 }
 function hasEmbeddedAudio(format) {
-    if (format?.hasAudio === false) return false;
-    if (format?.hasAudio === true) return true;
     const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
-    return Boolean(codec && codec !== 'none' && codec !== 'unknown');
+    if (format?.hasAudio === false || codec === 'none') return false;
+    if (format?.hasAudio === true) return true;
+    return Boolean(codec && codec !== 'unknown');
 }
 function hasVideoTrack(format) {
     const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
@@ -45,7 +45,7 @@ function selectQualityCategories(formats) {
     const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
     const definitions = [
         { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 680 },
-        { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1439 },
+        { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1260 },
         { key: 'twoK', min: 1440, max: 4320 }
     ];
     const result = {};
