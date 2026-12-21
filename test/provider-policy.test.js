@@ -21,11 +21,11 @@ test('cada plataforma pública tiene un extractor principal explícito', () => {
     }
 });
 
-test('solo Facebook prueba GenDownload cuando yt-dlp no entrega un archivo combinado', () => {
-    assert.equal(shouldFallbackWhenNoMuxedFormats('facebook'), true);
-    for (const platform of ['tiktok', 'instagram', 'x', 'douyin', 'reddit', 'youtube', 'generic']) {
-        assert.equal(shouldFallbackWhenNoMuxedFormats(platform), false, platform);
+test('cada plataforma configurada prueba GenDownload si yt-dlp no ofrece calidad en ninguna etiqueta', () => {
+    for (const platform of ['facebook', 'tiktok', 'instagram', 'x', 'douyin', 'reddit', 'generic']) {
+        assert.equal(shouldFallbackWhenNoMuxedFormats(platform), true, platform);
     }
+    assert.equal(shouldFallbackWhenNoMuxedFormats('youtube'), false);
 });
 
 test('X y Reddit no consultan GenDownload cuando yt-dlp termina correctamente sin vídeo ni audio', () => {
@@ -67,16 +67,19 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
 });
 
-test('ningún fallback de GenDownload se considera éxito de vídeo si solo devuelve audio o pistas separadas', () => {
+test('GenDownload solo acepta pistas separadas verificables cuando no hay calidad muxed en ninguna etiqueta', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /platform !== 'youtube'[\s\S]*?data\.formats\.some\(isAdvertisableVideoFormat\)/);
-    assert.match(server, /GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable/);
+    assert.match(server, /const hasMergeableVideo = Array\.isArray\(data\?\.formats\)/);
+    assert.match(server, /data\.formats\.some\(isMergeFallbackVideoFormat\)/);
+    assert.match(server, /external\.providerAudioFormats/);
+    assert.match(server, /fallbackCategories = fallback\?\.formats/);
+    assert.match(server, /Object\.keys\(fallbackCategories\)\.length > 0/);
 });
 
-test('el fallback de Facebook exige que GenDownload entregue un archivo combinado', () => {
+test('el fallback solo se conserva si puede ofrecer una categoría de calidad', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /shouldFallbackWhenNoMuxedFormats\(platform\)/);
-    assert.match(server, /fallback\?\.formats\?\.some\(isAdvertisableVideoFormat\)/);
+    assert.match(server, /fallbackCategories = fallback\?\.formats/);
     assert.match(server, /Preserve the primary provider's metadata\/audio result/);
 });
 
@@ -411,12 +414,13 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
     assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
-test('la interfaz solo ofrece categorías con audio y vídeo integrados', () => {
+test('la interfaz solo ofrece categorías muxed o pistas separadas verificadas como último recurso', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(ui, /downloadOptions/);
     assert.doesNotMatch(ui, /Sin audio/);
-    assert.match(server, /if \(!videoFile\.audio\)/);
+    assert.match(server, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
+    assert.match(server, /video-audio-last-resort-mux/);
     const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(formatPolicy, /hasEmbeddedAudio/);
     const youtubeInfoStart = server.indexOf('async function getInfo(');
@@ -496,7 +500,9 @@ test('el servidor solo une pistas separadas como último recurso', () => {
     assert.doesNotMatch(source, /finalizeOriginalStreams/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /formatId \+ '\+bestaudio'/);
-    assert.match(source, /if \(!videoFile\.audio\)/);
+    assert.match(source, /video-audio-last-resort-mux/);
+    assert.match(source, /-c', 'copy'/);
+    assert.match(source, /No existe una pista de audio separada verificable/);
 });
 test('la respuesta conserva el MIME y la extensión del archivo final', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
@@ -858,7 +864,9 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(server.includes('originalDownloadUrlsPreserved: true'));
     assert.ok(server.includes('[download verified format metadata attached]'));
     assert.ok(server.includes('analysisJob.cacheEntry.data.formats'));
-    assert.ok(server.includes('hasAudio: true, probeAudioAvailable: true'));
+    assert.ok(server.includes('hasAudio: verified.hasAudio === true'));
+    assert.ok(server.includes('probeAudioAvailable: verified.hasAudio === true'));
+    assert.ok(server.includes('hasAudio: false') || server.includes("acodec: verified.hasAudio === true ? format.acodec : 'none'"));
     assert.ok(server.includes('downloadOptions: buildPublicDownloadOptions('));
     assert.ok(server.includes("metadataVerificationIncomplete: job.status === 'partial'"));
     assert.ok(ui.includes('metadataVerificationIncomplete: status.metadataVerificationIncomplete'));
