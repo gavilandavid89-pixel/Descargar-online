@@ -1,0 +1,46 @@
+name: TikTok web vs mobile extractor audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'Public TikTok URLs, separated by newlines or commas'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare web, mobile and GenDownload metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install current yt-dlp
+        run: python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Check audit harness
+        run: node --check test/tiktok-mobile-metadata-audit.js
+      - name: Compare extraction modes
+        env:
+          TIKTOK_AUDIT_URLS: ${{ inputs.urls }}
+          TIKTOK_YTDLP_APP_INFO: ${{ secrets.TIKTOK_YTDLP_APP_INFO }}
+          YTDLP_METADATA_TIMEOUT_MS: 180000
+          GEN_DOWNLOAD_AUDIT_TIMEOUT_MS: 180000
+          TIKTOK_MOBILE_AUDIT_OUT: /tmp/tiktok-mobile-audit.json
+        run: node test/tiktok-mobile-metadata-audit.js
+      - name: Upload redacted comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiktok-web-mobile-metadata-audit
+          path: /tmp/tiktok-mobile-audit.json
+          if-no-files-found: ignore
+          retention-days: 7
