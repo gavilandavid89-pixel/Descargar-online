@@ -9,7 +9,8 @@ const {
     PLATFORM_PROVIDER_POLICIES,
     getPlatformProviderPolicy,
     canUseFallback,
-    shouldFallbackWhenNoMuxedFormats
+    shouldFallbackWhenNoMuxedFormats,
+    shouldFallbackOnEmptyResult
 } = require('../platform-provider-policy');
 const { getProviderUrlExpiresAt } = require('../download-expiration');
 
@@ -25,6 +26,21 @@ test('solo Facebook prueba GenDownload cuando yt-dlp no entrega un archivo combi
     for (const platform of ['tiktok', 'instagram', 'x', 'douyin', 'reddit', 'youtube', 'generic']) {
         assert.equal(shouldFallbackWhenNoMuxedFormats(platform), false, platform);
     }
+});
+
+test('X y Reddit no consultan GenDownload cuando yt-dlp termina correctamente sin vídeo ni audio', () => {
+    assert.equal(shouldFallbackOnEmptyResult('x'), false);
+    assert.equal(shouldFallbackOnEmptyResult('reddit'), false);
+    for (const platform of ['tiktok', 'instagram', 'facebook', 'douyin', 'generic']) {
+        assert.equal(shouldFallbackOnEmptyResult(platform), true, platform);
+    }
+});
+
+test('X intenta resolver una imagen pública antes de clasificar la publicación como no descargable', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /if \(platform === 'x'\) \{[\s\S]*?getXPostImageInfo\(url, signal\)/);
+    assert.match(server, /shouldFallbackOnEmptyResult\(platform\)/);
+    assert.match(server, /provider fallback skipped for non-video post/);
 });
 
 test('cada plataforma conserva su propio criterio para desempatar calidades', () => {
