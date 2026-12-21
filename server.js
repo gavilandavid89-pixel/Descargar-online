@@ -15,7 +15,7 @@ const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { isAdvertisableVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -390,7 +390,7 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
 }
 
 function getGenDownloadAnalysisPayload(job) {
-    const internalFormats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat);
+    const internalFormats = getSelectableVideoFormats(job.cacheEntry.data.formats || []);
     const formats = internalFormats
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
@@ -2127,7 +2127,7 @@ app.post('/api/info', async (req, res) => {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
         const internalFormats = Array.isArray(data.formats) && data.mediaType !== 'image'
-            ? data.formats.filter(isAdvertisableVideoFormat) : [];
+            ? getSelectableVideoFormats(data.formats) : [];
         const publicFormats = Array.isArray(data.formats)
             ? (data.mediaType === 'image' ? data.formats : internalFormats)
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
@@ -4238,17 +4238,17 @@ app.post('/api/download-best', async (req, res) => {
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-        if (!selected || !isAdvertisableVideoFormat(selected)) {
+        if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
             throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
         const matchingCategory = ['twoK', 'hd', 'standard'].find(category =>
-            isFormatInQualityCategory(selected, category)
+            isFormatInQualityCategory(selected, category, info.formats)
         );
         const categoryToValidate = requestedCategory || matchingCategory || '';
-        // Validate the exact selected muxed file against its category range.
+        // Validate the exact selected file (muxed, or last-resort merge) against its category range.
         // Do not require it to remain the category winner after a fresh extraction:
         // the provider may expose a better format between analysis and download.
-        if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate)) {
+        if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
             throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no contiene audio integrado. Vuelve a analizar el enlace.');
         }
 
@@ -4271,7 +4271,9 @@ app.post('/api/download-best', async (req, res) => {
         // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
         // el navegador lo recibe directamente. Render solo resuelve metadatos y
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
-        const directDecision = getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
+        const directDecision = selected.hasAudio === false && selected.canCombineAudio === true
+            ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
+            : getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
         const browserDirectUrl = directDecision.url;
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;
