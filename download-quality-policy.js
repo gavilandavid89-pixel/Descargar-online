@@ -102,8 +102,8 @@ function getSelectableVideoFormats(formats) {
     const muxed = candidates.filter(isAdvertisableVideoFormat);
     const hasMuxedQualityInAnyCategory = muxed.some(format => {
         const height = getQualityHeight(format);
-        return (height >= 144 && height <= 719) ||
-            (height >= 720 && height <= 1439) ||
+        return (height >= 144 && height <= 699) ||
+            (height >= 700 && height <= 1439) ||
             (height >= 1440 && height <= 4320);
     });
     // Separate tracks are a global last resort: use them only if no muxed
@@ -120,8 +120,8 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
     const available = getSelectableVideoFormats(formats);
     const unresolved = allCandidates.filter(mayContainMuxedVideo);
     const definitions = [
-        { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 719 },
-        { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1439 },
+        { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 699 },
+        { key: 'hd', min: 700, max: 1080, fallbackMin: 1081, fallbackMax: 1439 },
         { key: 'twoK', min: 1440, max: 4320 }
     ];
     const result = {};
@@ -196,8 +196,8 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
 function isFormatInQualityCategory(format, category, allFormats = [format]) {
     if (!isSelectableVideoFormat(format, allFormats)) return false;
     const height = getQualityHeight(format);
-    if (category === 'standard') return height >= 144 && height <= 719;
-    if (category === 'hd') return height >= 720 && height <= 1439;
+    if (category === 'standard') return height >= 144 && height <= 699;
+    if (category === 'hd') return height >= 700 && height <= 1439;
     if (category === 'twoK') return height >= 1440 && height <= 4320;
     return false;
 }
