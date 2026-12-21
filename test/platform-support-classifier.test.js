@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { providerFailureClass, classifyPlatformSupport } = require('../platform-support-classifier');
 
 const unsupported = { status: 'error', error: 'Unsupported URL: no suitable extractor found' };
-const supported = { status: 'ok', metadata: { title: 'Public sample' } };
+const supported = { status: 'ok', metadata: { title: 'Public sample', formats: [{ format_id: 'video-1' }] } };
 const temporary = { status: 'http_error', httpStatus: 502, metadata: { message: 'upstream unavailable' } };
 
 test('requires two distinct links rejected as unsupported by both providers', () => {
