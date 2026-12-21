@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories } = require('../download-quality-policy');
+const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -63,6 +63,24 @@ test('one format is never assigned to two options', () => {
     const options = selectQualityCategories([muxed('only-600', 600)]);
     assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
 });
+test('a selected format remains valid in its category when a newer extraction has a better winner', () => {
+    const selectedFallback = muxed('hd-fallback-1260', 1260);
+    const newlyAvailableWinner = muxed('hd-main-1080', 1080);
+    const categories = selectQualityCategories([newlyAvailableWinner, selectedFallback]);
+    assert.equal(categories.hd.formatId, 'hd-main-1080');
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'hd'), true);
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'standard'), false);
+    assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
+});
+
+test('exact category membership preserves the intentional quality gaps', () => {
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'twoK'), false);
+    assert.equal(isFormatInQualityCategory(muxed('2k-1440', 1440), 'twoK'), true);
+});
+
 test('exact selection rejects separate tracks and never silently downgrades', () => {
     const formats = [
         muxed('muxed-720', 720),
