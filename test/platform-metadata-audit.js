@@ -263,20 +263,7 @@ function cleanInputUrl(value) {
   if (newlyUnsupportedPlatforms.length) {
     exclusions.unsupportedPlatforms = updatedUnsupportedPlatforms;
     exclusions.updatedAt = new Date().toISOString();
-    fs.writeFileSync(EXCLUSIONS_PATH, JSON.stringify(exclusions, null, 2) + '\\n');
-    console.log('Added confirmed unsupported platforms to the exclusion registry:', newlyUnsupportedPlatforms.join(', '));
-  }
-
-  const newlyUnsupportedPlatforms = report.results
-    .filter(item => item.supportClassification?.status === 'unsupported')
-    .map(item => item.platform)
-    .filter(platform => !excludedPlatforms.has(platform));
-  const updatedUnsupportedPlatforms = [...new Set([...excludedPlatforms, ...newlyUnsupportedPlatforms])].sort();
-  report.newlyExcludedPlatforms = newlyUnsupportedPlatforms;
-  if (newlyUnsupportedPlatforms.length) {
-    exclusions.unsupportedPlatforms = updatedUnsupportedPlatforms;
-    exclusions.updatedAt = new Date().toISOString();
-    fs.writeFileSync(EXCLUSIONS_PATH, JSON.stringify(exclusions, null, 2) + '\\n');
+    fs.writeFileSync(EXCLUSIONS_PATH, JSON.stringify(exclusions, null, 2) + '\n');
     console.log('Added confirmed unsupported platforms to the exclusion registry:', newlyUnsupportedPlatforms.join(', '));
   }
 
