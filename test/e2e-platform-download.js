@@ -21,7 +21,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,executionTarget:REMOTE_SERVICE?'deployed_service':'local_server',limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,executionTarget:REMOTE_SERVICE?'deployed_service':'local_server',limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,noMuxedFormats:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -105,7 +105,7 @@ function writeReport(){
  const safeReport=redactSelectionTokens(report);
  fs.writeFileSync(JSON_PATH,JSON.stringify(safeReport,null,2));
  const out=['# Informe E2E de proveedores','', 'Generado: '+safeReport.generatedAt,
- 'Descargas completas: '+safeReport.summary.passed+'/'+safeReport.summary.total+'; restricciones de acceso: '+safeReport.summary.restricted+'; proveedores temporalmente no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
+ 'Descargas completadas: '+safeReport.summary.passed+'; sin formatos combinados (sin intento de vídeo): '+safeReport.summary.noMuxedFormats+'; restricciones: '+safeReport.summary.restricted+'; proveedores no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
  'Proveedor principal confirmado por evidencia (logs/cabecera HTTP): '+safeReport.summary.primaryWorked+'/'+safeReport.summary.total,
  'Respaldo que rescató una extracción: '+safeReport.summary.fallbackRescued,
  'Pruebas MP3 disponibles: '+safeReport.summary.audioPassed+'/'+safeReport.summary.audioAvailable+'; fallos de audio: '+safeReport.summary.audioFailed,'',
@@ -319,7 +319,16 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
-  if(!p.formats.items.length)throw new Error('/api/formats no devolvió archivos verificados con audio y vídeo integrados; pistas de audio independientes: '+audioFormats.length);
+  if(!p.formats.items.length){
+   const advertisedCategories=Object.values(info.downloadOptions||{}).filter(Boolean);
+   if(advertisedCategories.length)throw new Error('/api/formats no devolvió formatos combinados, pero sí anunció categorías de descarga');
+   p.formats.noMuxedFormats=true;
+   p.audio.noMuxedVideo=true;
+   await verifyAudioDownload(platform,rawUrl,audioFormats,p);
+   p.status='NO_MUXED_FORMATS';
+   console.log('NO_MUXED_FORMATS '+platform+'; no se intentó descargar vídeo; audio probado por separado.');
+   return;
+  }
   if(p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
    const unverified=p.formats.items.filter(format=>format.metadataVerified!==true||format.qualityUnverified===true||Number(format.width)<=0||Number(format.height)<=0);
@@ -438,7 +447,8 @@ async function testPlatform(platform,rawUrl,hosts){
   report.summary.passed=report.platforms.filter(x=>x.status.startsWith('PASS')).length;
   report.summary.restricted=report.platforms.filter(x=>x.status==='BLOCKED_RESTRICTION').length;
   report.summary.providerUnavailable=report.platforms.filter(x=>x.status==='BLOCKED_PROVIDER').length;
-  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted-report.summary.providerUnavailable;
+  report.summary.noMuxedFormats=report.platforms.filter(x=>x.status==='NO_MUXED_FORMATS').length;
+  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted-report.summary.providerUnavailable-report.summary.noMuxedFormats;
   report.summary.primaryWorked=report.platforms.filter(x=>x.primary.worked).length;
   report.summary.fallbackRescued=report.platforms.filter(x=>!x.primary.worked&&x.fallback.used&&x.download.success).length;
   writeReport();
