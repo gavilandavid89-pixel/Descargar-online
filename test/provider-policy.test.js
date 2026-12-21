@@ -555,13 +555,14 @@ test('los botones de audio y transcripción comparten la tarjeta del resultado',
 });
 
 test('las opciones de audio se deduplican con una huella técnica que ignora solo formatId', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'audio-format-fingerprint.js'), 'utf8');
     const start = source.indexOf('function audioFormatFingerprint(');
-    const end = source.indexOf('function deduplicateAudioFormats(', start);
+    const end = source.indexOf('module.exports', start);
     const block = source.slice(start, end);
     assert.ok(start >= 0 && end > start);
     assert.match(block, /filter\(key => !\['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'\]\.includes\(key\)\)/);
-    assert.ok(block.includes('Object.keys(value)'));
+    assert.ok(block.includes('Object.keys(item)'));
+    assert.match(block, /createHash\('sha256'\)/);
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.ok(ui.includes('function deduplicateAudioChoices(formats)'));
     assert.ok(ui.includes("Object.keys(value).filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))"));
