@@ -189,7 +189,7 @@ test('uses separate audio/video tracks only as a global last resort', () => {
 });
 
 test('split tracks may be used when muxed formats cannot populate any quality label', () => {
-    const outsideAllLabels = muxed('muxed-100', 100);
+    const outsideAllLabels = muxed('muxed-700', 700);
     const splitStandard = muxed('split-standard-480', 480, {
         hasAudio: false, acodec: 'none', canCombineAudio: true
     });
