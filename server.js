@@ -1777,9 +1777,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
             const data = external.data;
-            // En plataformas distintas de YouTube, un fallback de vídeo solo
-            // cuenta como éxito si ya trae una pista combinada utilizable.
-            // No se activa una ruta de audio alternativa ni se mezclan pistas.
+            // Un fallback de vídeo debe aportar un archivo combinado o, como
+            // último recurso global, vídeo sin audio más una pista de audio independiente verificable.
             const hasMuxedVideo = Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat);
             const hasMergeableVideo = Array.isArray(data?.formats) &&
                 data.formats.some(isMergeFallbackVideoFormat) &&
@@ -4595,10 +4594,14 @@ app.post('/api/download-best', async (req, res) => {
                 timeoutMs: 20000, signal: downloadAbortController.signal,
                 operation: 'video-audio-last-resort-mux-validation'
             });
+            const sourceDuration = Number(videoFile.duration || 0);
+            const mergedDuration = Number(finalProbe.duration || 0);
+            const durationTolerance = Math.max(0.5, sourceDuration * 0.01);
             if (!finalProbe.video || !finalProbe.audio ||
-                finalProbe.width !== videoFile.width || finalProbe.height !== videoFile.height) {
+                finalProbe.width !== videoFile.width || finalProbe.height !== videoFile.height ||
+                (sourceDuration > 0 && mergedDuration > 0 && mergedDuration < sourceDuration - durationTolerance)) {
                 await fs.promises.rm(mergedPath, { force: true }).catch(() => {});
-                throw new Error('La combinación no conservó las pistas ni la resolución original del vídeo.');
+                throw new Error('La combinación no conservó las pistas, la duración ni la resolución original del vídeo.');
             }
             finalPath = mergedPath;
             agentDecision = 'combinacion_ultima_instancia_stream_copy_sin_recodificar';
