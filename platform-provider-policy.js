@@ -80,7 +80,8 @@ function canUseFallback(platform, provider) {
 }
 
 function shouldFallbackWhenNoMuxedFormats(platform) {
-    return getPlatformProviderPolicy(platform).fallbackOnNoMuxedFormats === true &&
+    const policy = getPlatformProviderPolicy(platform);
+    return policy.fallbackOnNoMuxedFormats !== false &&
         canUseFallback(platform, 'gendownload');
 }
 
