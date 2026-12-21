@@ -1,0 +1,59 @@
+'use strict';
+
+const DEFINITIVE_UNSUPPORTED = /(?:unsupported\s+(?:url|site|platform|website|extractor)|(?:site|platform|website)\s+(?:is\s+)?not\s+supported|no\s+(?:suitable\s+)?extractor\s+(?:for|found)|extractor\s+not\s+found)/i;
+
+function providerFailureClass(result) {
+    if (!result || typeof result !== 'object') return 'unknown';
+    if (result.status === 'ok') return 'supported';
+    const metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
+    const detail = [
+        result.error, result.message, result.code, metadata.error,
+        metadata.message, metadata.detail, metadata.code, metadata.status
+    ].filter(Boolean).join(' ').slice(0, 12000);
+    if (DEFINITIVE_UNSUPPORTED.test(detail)) return 'unsupported';
+    const status = Number(result.httpStatus || result.statusCode || 0);
+    if ([401, 403, 408, 425, 429, 500, 502, 503, 504].includes(status) ||
+        /timeout|timed out|rate.?limit|forbidden|unauthori[sz]ed|login required|private|not available|temporar|network|econn|reset by peer/i.test(detail)) {
+        return 'temporary_or_content_restricted';
+    }
+    return 'unknown';
+}
+
+function normalizeDistinctUrl(value) {
+    try {
+        const url = new URL(String(value || ''));
+        url.hash = '';
+        return url.toString();
+    } catch {
+        return '';
+    }
+}
+
+function classifyPlatformSupport(samples) {
+    const byUrl = new Map();
+    for (const sample of Array.isArray(samples) ? samples : []) {
+        const url = normalizeDistinctUrl(sample?.inputUrl || sample?.url);
+        if (!url || byUrl.has(url)) continue;
+        byUrl.set(url, {
+            ytDlp: providerFailureClass(sample.ytDlp),
+            genDownload: providerFailureClass(sample.genDownload)
+        });
+    }
+    const conclusive = [...byUrl.values()].filter(result =>
+        result.ytDlp === 'unsupported' && result.genDownload === 'unsupported'
+    ).length;
+    if (conclusive >= 2) {
+        return { status: 'unsupported', qualifyingDistinctLinks: conclusive, requiredDistinctLinks: 2 };
+    }
+    if ([...byUrl.values()].some(result => result.ytDlp === 'supported' || result.genDownload === 'supported')) {
+        return { status: 'supported', qualifyingDistinctLinks: conclusive, requiredDistinctLinks: 2 };
+    }
+    return {
+        status: 'inconclusive',
+        qualifyingDistinctLinks: conclusive,
+        requiredDistinctLinks: 2,
+        testedDistinctLinks: byUrl.size
+    };
+}
+
+module.exports = { providerFailureClass, classifyPlatformSupport };
