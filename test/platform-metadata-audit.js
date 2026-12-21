@@ -2,8 +2,7 @@
 
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
-const crypto = require('node:crypto');
-const { classifyPlatformSupport } = require('../platform-support-classifier');
+const { classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
@@ -229,7 +228,7 @@ function cleanInputUrl(value) {
       const genDownload = await runGenDownload(url);
       if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
       if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
-      const urlFingerprint = crypto.createHash('sha256').update(new URL(url).toString()).digest('hex');
+      const urlFingerprint = fingerprintDistinctUrl(url);
       samples.push({
         sample: index + 1,
         inputUrl: cleanInputUrl(url),
