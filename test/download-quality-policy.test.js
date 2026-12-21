@@ -45,7 +45,8 @@ test('never descends, crosses categories, or fills gaps', () => {
         muxed('below-standard', 120), muxed('gap-700', 700),
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
     ]);
-    assert.equal(options.standard, undefined);
+    assert.equal(options.standard.formatId, 'too-low-for-hd');
+    assert.equal(options.standard.expanded, true);
     assert.equal(options.hd, undefined);
     assert.equal(options.twoK.formatId, '2k');
 });
