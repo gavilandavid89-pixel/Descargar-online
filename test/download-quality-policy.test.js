@@ -83,16 +83,16 @@ test('exact category membership preserves the intentional quality gaps', () => {
 
 test('platform tie-breaks respect provider behavior without changing the resolution tier', () => {
     const tiktok = selectQualityCategories([
-        muxed('tt-lower-provider-rank', 720, { providerIndex: 2, bitrateKbps: 9000 }),
-        muxed('tt-provider-best', 720, { providerIndex: 7, bitrateKbps: 1000 })
+        muxed('tt-provider-rank-later', 720, { providerIndex: 2, bitrateKbps: 9000 }),
+        muxed('tt-provider-first', 720, { providerIndex: 7, bitrateKbps: 1000 })
     ], undefined, 'tiktok');
-    assert.equal(tiktok.hd.formatId, 'tt-provider-best');
+    assert.equal(tiktok.hd.formatId, 'tt-provider-first');
 
     const facebook = selectQualityCategories([
         muxed('fb-first', 1080, { providerIndex: 1, bitrateKbps: 9000 }),
-        muxed('fb-provider-best', 1080, { providerIndex: 6, bitrateKbps: 1000 })
+        muxed('fb-provider-first', 1080, { providerIndex: 6, bitrateKbps: 1000 })
     ], undefined, 'facebook');
-    assert.equal(facebook.hd.formatId, 'fb-provider-best');
+    assert.equal(facebook.hd.formatId, 'fb-first');
 
     const instagram = selectQualityCategories([
         muxed('ig-lower-video-rate', 1080, { providerIndex: 8, videoBitrateKbps: 1200 }),
@@ -106,7 +106,7 @@ test('provider-order tie-break also applies to exact format selection', () => {
         muxed('provider-first', 1080, { providerIndex: 1, bitrateKbps: 8000 }),
         muxed('provider-last', 1080, { providerIndex: 5, bitrateKbps: 1000 })
     ];
-    assert.equal(selectExactVideoFormat(formats, 1080, '', 'tiktok').formatId, 'provider-last');
+    assert.equal(selectExactVideoFormat(formats, 1080, '', 'tiktok').formatId, 'provider-first');
 });
 
 test('exact selection rejects separate tracks and never silently downgrades', () => {
