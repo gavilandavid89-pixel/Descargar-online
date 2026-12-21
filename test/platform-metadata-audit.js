@@ -2,6 +2,8 @@
 
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+const { classifyPlatformSupport } = require('../platform-support-classifier');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
@@ -19,6 +21,7 @@ const CASES = [
 ];
 
 const OUT = process.env.PLATFORM_AUDIT_OUT || '/tmp/platform-metadata-audit.json';
+const EXCLUSIONS_PATH = process.env.PLATFORM_AUDIT_EXCLUSIONS_PATH || require('node:path').join(__dirname, 'platform-audit-exclusions.json');
 const MAX_PROVIDER_BYTES = 16 * 1024 * 1024;
 const SENSITIVE_KEY = /(^|_)(url|urls|manifest|headers|cookie|cookies|token|authorization|signature|secret|password|license|key)(_|$)/i;
 function describeRedactedUrl(value) {
@@ -162,36 +165,109 @@ function cleanInputUrl(value) {
 }
 
 (async () => {
+  const exclusions = JSON.parse(fs.readFileSync(EXCLUSIONS_PATH, 'utf8'));
+  const excludedPlatforms = new Set(Array.isArray(exclusions.unsupportedPlatforms) ? exclusions.unsupportedPlatforms : []);
+  let extraUrls = {};
+  try {
+    extraUrls = JSON.parse(process.env.PLATFORM_AUDIT_EXTRA_URLS_JSON || '{}');
+    if (!extraUrls || typeof extraUrls !== 'object' || Array.isArray(extraUrls)) extraUrls = {};
+  } catch {
+    throw new Error('PLATFORM_AUDIT_EXTRA_URLS_JSON debe ser un objeto JSON por plataforma.');
+  }
+
+  const grouped = new Map();
+  for (const [platform, url] of CASES) {
+    if (!grouped.has(platform)) grouped.set(platform, []);
+    grouped.get(platform).push(url);
+  }
+  for (const [platform, values] of Object.entries(extraUrls)) {
+    if (!grouped.has(platform)) grouped.set(platform, []);
+    const additions = Array.isArray(values) ? values : [values];
+    grouped.get(platform).push(...additions.filter(value => typeof value === 'string' && value.trim()));
+  }
+
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: new Date().toISOString(),
-    purpose: 'Metadata-only comparison. No media files are downloaded.',
+    purpose: 'Metadata-only provider comparison. No media files are downloaded.',
+    supportRule: 'A platform is unsupported only after two distinct public links are explicitly rejected as unsupported by both yt-dlp and GenDownload. Temporary, access-restricted, deleted-content and ambiguous failures are inconclusive.',
     redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
     completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
     genDownloadTimeoutMs: Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000),
-    total: CASES.length,
+    excludedPlatforms: [...excludedPlatforms],
+    total: grouped.size,
     results: []
   };
-  for (const [platform, url] of CASES) {
-    console.log('Auditing', platform);
-    const ytDlp = await runYtDlp(url);
-    const genDownload = await runGenDownload(url);
-    if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
-    if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
+
+  for (const [platform, inputUrls] of grouped) {
+    if (excludedPlatforms.has(platform)) {
+      console.log('Skipping previously confirmed unsupported platform:', platform);
+      report.results.push({
+        platform, status: 'skipped_unsupported',
+        supportClassification: { status: 'unsupported', reason: 'confirmed_in_exclusion_registry' },
+        samples: []
+      });
+      continue;
+    }
+
+    const seen = new Set();
+    const urls = inputUrls.filter(value => {
+      try {
+        const parsed = new URL(value);
+        const identity = parsed.toString();
+        if (seen.has(identity)) return false;
+        seen.add(identity);
+        return true;
+      } catch { return false; }
+    }).slice(0, 4);
+
+    console.log('Auditing', platform, 'with', urls.length, 'distinct link(s)');
+    const samples = [];
+    for (let index = 0; index < urls.length; index++) {
+      const url = urls[index];
+      const ytDlp = await runYtDlp(url);
+      const genDownload = await runGenDownload(url);
+      if (ytDlp.metadata) ytDlp.fieldAudit = inspectFields(ytDlp.metadata);
+      if (genDownload.metadata) genDownload.fieldAudit = inspectFields(genDownload.metadata);
+      const urlFingerprint = crypto.createHash('sha256').update(new URL(url).toString()).digest('hex');
+      samples.push({
+        sample: index + 1,
+        inputUrl: cleanInputUrl(url),
+        urlFingerprint,
+        fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
+        ytDlp,
+        genDownload
+      });
+    }
+
+    const supportClassification = classifyPlatformSupport(samples);
     report.results.push({
       platform,
-      inputUrl: cleanInputUrl(url),
-      fieldPresenceComparison: compareFieldPresence(ytDlp.fieldAudit, genDownload.fieldAudit),
-      ytDlp,
-      genDownload
+      status: supportClassification.status,
+      supportClassification,
+      samples,
+      // Preserve first-sample fields for consumers of the previous report schema.
+      inputUrl: samples[0]?.inputUrl || null,
+      fieldPresenceComparison: samples[0]?.fieldPresenceComparison || null,
+      ytDlp: samples[0]?.ytDlp || null,
+      genDownload: samples[0]?.genDownload || null
     });
   }
+
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2));
-  const summary = report.results.map(item =>
-    item.platform + ': yt-dlp=' + item.ytDlp.status + (item.ytDlp.extractor ? '(' + item.ytDlp.extractor + ')' : '') +
-    ', GenDownload=' + item.genDownload.status + (item.genDownload.httpStatus ? '(' + item.genDownload.httpStatus + ')' : '')
-  );
-  console.log(summary.join('\n'));
+  const summary = report.results.map(item => {
+    if (item.status === 'skipped_unsupported') return item.platform + ': SKIPPED (confirmed unsupported)';
+    const details = (item.samples || []).map(sample =>
+      'yt-dlp=' + sample.ytDlp.status +
+      (sample.ytDlp.extractor ? '(' + sample.ytDlp.extractor + ')' : '') +
+      ', GenDownload=' + sample.genDownload.status +
+      (sample.genDownload.httpStatus ? '(' + sample.genDownload.httpStatus + ')' : '')
+    ).join(' | ');
+    return item.platform + ': ' + item.status.toUpperCase() +
+      ' (' + (item.supportClassification?.qualifyingDistinctLinks || 0) + '/2 confirmed links)' +
+      (details ? ' — ' + details : '');
+  });
+  console.log(summary.join('\\n'));
   console.log('Full redacted metadata report:', OUT);
 })().catch(error => {
   console.error(error);
