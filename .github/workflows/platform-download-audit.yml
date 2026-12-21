@@ -1,5 +1,9 @@
 name: Isolated failing-platform end-to-end audits
 
+concurrency:
+  group: platform-support-exclusions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 on:
   push:
     branches:
