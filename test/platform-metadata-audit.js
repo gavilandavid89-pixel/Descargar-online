@@ -267,7 +267,7 @@ function cleanInputUrl(value) {
       ' (' + (item.supportClassification?.qualifyingDistinctLinks || 0) + '/2 confirmed links)' +
       (details ? ' — ' + details : '');
   });
-  console.log(summary.join('\\n'));
+  console.log(summary.join('\n'));
   console.log('Full redacted metadata report:', OUT);
 })().catch(error => {
   console.error(error);
