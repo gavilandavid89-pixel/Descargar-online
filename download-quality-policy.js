@@ -1,5 +1,7 @@
 'use strict';
 
+const { getPlatformProviderPolicy } = require('./platform-provider-policy');
+
 // Only advertise complete, already-muxed files. Unknown audio metadata is not
 // enough to claim that a video format contains an audio stream.
 function getQualityHeight(format) {
@@ -32,15 +34,27 @@ function isAdvertisableVideoFormat(format) {
         hasVideoTrack(format) &&
         hasEmbeddedAudio(format);
 }
-function compareFormats(a, b) {
+function compareFormats(a, b, platform = '') {
+    // La resolución siempre define la categoría; la plataforma solo decide
+    // cómo desempatar variantes de la misma resolución.
     const heightDifference = getQualityHeight(b) - getQualityHeight(a);
     if (heightDifference) return heightDifference;
+    const policy = getPlatformProviderPolicy(platform);
     const bitrateOf = format => {
         const internal = Number(format.bitrateKbps || format.videoBitrateKbps || 0);
         if (internal > 0) return internal;
         const publicRate = Number(format.rateBps || 0);
         return publicRate > 0 ? publicRate / 1000 : 0;
     };
+    const providerOrderDifference = Number(b.providerIndex ?? -1) - Number(a.providerIndex ?? -1);
+    if (policy.formatTieBreak === 'provider-order' && providerOrderDifference) return providerOrderDifference;
+    if (policy.formatTieBreak === 'video-bitrate') {
+        const videoDifference = Number(b.videoBitrateKbps || 0) - Number(a.videoBitrateKbps || 0);
+        if (videoDifference) return videoDifference;
+        const totalDifference = Number(b.totalBitrateKbps || 0) - Number(a.totalBitrateKbps || 0);
+        if (totalDifference) return totalDifference;
+        if (providerOrderDifference) return providerOrderDifference;
+    }
     const bitrateDifference = bitrateOf(b) - bitrateOf(a);
     if (bitrateDifference) return bitrateDifference;
     return String(a.formatId || '').localeCompare(String(b.formatId || ''));
@@ -70,7 +84,7 @@ function isKnownVideoOnly(format) {
 function mayContainMuxedVideo(format) {
     return hasVideoTrack(format) && !isKnownVideoOnly(format) && !isAdvertisableVideoFormat(format);
 }
-function selectQualityCategories(formats, unresolvedCandidates = formats) {
+function selectQualityCategories(formats, unresolvedCandidates = formats, platform = '') {
     const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
     const available = (Array.isArray(formats) ? formats : []).filter(isAdvertisableVideoFormat);
     const unresolved = allCandidates.filter(mayContainMuxedVideo);
@@ -84,7 +98,7 @@ function selectQualityCategories(formats, unresolvedCandidates = formats) {
         const main = available.filter(format => {
             const height = getQualityHeight(format);
             return height >= definition.min && height <= definition.max;
-        }).sort(compareFormats);
+        }).sort((a, b) => compareFormats(a, b, platform));
         let selected = main[0] || null;
         let expanded = false;
         let selectedRange = selected ? 'main' : '';
