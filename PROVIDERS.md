@@ -17,7 +17,7 @@ La extracción de metadatos y formatos utiliza **un único proveedor por intento
 | Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles; solo se anuncian archivos combinados que el proveedor identifique explícitamente. |
 | Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el extractor por defecto y desempata por bitrate cuando no hay una regla de plataforma documentada. El fallback solo se usa ante un fallo o resultado no utilizable según la política de cada sitio. |
 
-El grupo **Resto de plataformas compatibles** incluye X/Twitter, Douyin, Reddit, XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp.
+El grupo **Resto de plataformas compatibles** incluye XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp. X/Twitter, Douyin y Reddit tienen filas propias porque sus respuestas y condiciones no son equivalentes.
 
 Esta matriz regula exclusivamente la extracción de información y formatos para la descarga normal de medios. No gobierna el buscador de perfiles, la descarga/selección de audio ni la transcripción. Esos tres flujos mantienen sus propios puntos de entrada, lógica y proveedores; no heredan automáticamente la prioridad ni los fallbacks de esta matriz.
 
