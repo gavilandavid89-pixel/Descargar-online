@@ -38,6 +38,12 @@ test('403, 429, 502, timeouts and restricted content are not unsupported evidenc
     ]).status, 'inconclusive');
 });
 
+test('real-download successes count as support, but no-format results remain inconclusive', () => {
+    assert.equal(providerFailureClass({ status: 'downloaded', ok: true }), 'supported');
+    assert.equal(providerFailureClass({ extractionStatus: 'ok', downloadStatus: 'downloaded' }), 'supported');
+    assert.equal(providerFailureClass({ extractionStatus: 'ok', downloadStatus: 'no_video_format' }), 'unknown');
+});
+
 test('a successful provider keeps the platform supported', () => {
     assert.equal(classifyPlatformSupport([
         { inputUrl: 'https://example.test/a', ytDlp: supported, genDownload: unsupported },
