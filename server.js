@@ -230,7 +230,6 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             throw new Error('No se pudieron obtener enlaces de inspección independientes de los enlaces de descarga.');
         }
         analysisCacheEntry.providerFormats = probeFormats;
-        job.total = probeFormats.length;
         console.info('[gendownload isolated probe extraction]', JSON.stringify({
             diagnosticId, originalFormats: cacheEntry.providerFormats.length,
             isolatedProbeFormats: probeFormats.length, originalDownloadUrlsPreserved: true
@@ -298,8 +297,13 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
         if (controller.signal.aborted || genDownloadAnalysisJobs.get(diagnosticId) !== job) return;
         applyGenDownloadProbeSnapshot(analysisCacheEntry, probed);
         job.completed = probed.length;
-        job.status = probed.some(format => format.metadataVerified) && probed.some(format => !format.metadataVerified)
-            ? 'partial' : (probed.every(format => format.metadataVerified) ? 'completed' : 'failed');
+        const unresolvedOriginalFormats = analysisCacheEntry.data.formats.filter(format =>
+            format.metadataVerified !== true || format.qualityUnverified === true
+        ).length;
+        job.status = probed.some(format => format.metadataVerified) &&
+            (probed.some(format => !format.metadataVerified) || unresolvedOriginalFormats > 0)
+            ? 'partial'
+            : (probed.every(format => format.metadataVerified) && unresolvedOriginalFormats === 0 ? 'completed' : 'failed');
         job.revision++;
         job.updatedAt = Date.now();
         console.info('[gendownload remote probe summary]', JSON.stringify({
@@ -307,7 +311,8 @@ function startGenDownloadAnalysis(url, diagnosticId, cacheEntry) {
             probed: probed.filter(format => format.metadataVerified).length,
             failed: probed.filter(format => !format.metadataVerified).length,
             elapsedMs: job.updatedAt - job.createdAt, formats: probed.length,
-            isolatedProbeExtraction: hasSequentialSignedStream
+            isolatedProbeExtraction: hasSequentialSignedStream,
+            unresolvedOriginalFormats
         }));
         releaseGenDownloadAnalysisProviderUrls(job);
     }).catch(error => {
