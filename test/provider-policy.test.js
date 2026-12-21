@@ -1018,3 +1018,12 @@ test('las opciones de audio de /api/formats reciben un token vinculado a la URL 
     const route = source.slice(routeStart, routeEnd);
     assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*toPublicAudioFormat\(format,\s*url\)\)/);
 });
+
+
+test('un desafío de inicio de sesión no se clasifica como contenido privado o restringido', () => {
+    const { classifyExtractionFailure } = require('../extraction-errors');
+    const classified = classifyExtractionFailure('tiktok', 'Login required; please sign in to continue');
+    assert.equal(classified.code, 'LOGIN_REQUIRED');
+    assert.equal(classified.availability, 'unknown');
+    assert.match(classified.message, /no confirma que la publicación sea privada o esté restringida/);
+});
