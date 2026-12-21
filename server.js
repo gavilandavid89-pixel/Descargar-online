@@ -3113,7 +3113,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
         selectors.push(formatId);
     } else if (formatId && selected.hasAudio === false && selected.canCombineAudio === true) {
         // Solo combinar cuando el extractor confirma que existe una pista de audio.
-        selectors.push(formatId + '+bestaudio/best[height=' + height + ']');
+        selectors.push(formatId + '+bestaudio');
     } else if (formatId && selected.hasAudio === false) {
         // Vídeo genuinamente silencioso: descargar la pista exacta sin añadir audio.
         selectors.push(formatId);
