@@ -369,7 +369,7 @@ function getGenDownloadAnalysisPayload(job) {
     const formats = (job.cacheEntry.data.formats || []).filter(isAdvertisableVideoFormat)
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
-    const downloadOptions = selectQualityCategories(formats);
+    const downloadOptions = selectQualityCategories(formats, job.cacheEntry.data.formats);
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
         total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
@@ -2041,7 +2041,7 @@ app.post('/api/info', async (req, res) => {
             ? {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
-                downloadOptions: selectQualityCategories(publicFormats),
+                downloadOptions: selectQualityCategories(publicFormats, data.formats),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
