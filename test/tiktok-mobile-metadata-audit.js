@@ -102,11 +102,10 @@ async function runGenDownload(url) {
 
 (async () => {
   if (!urls.length) throw new Error('Set TIKTOK_AUDIT_URLS to one or more publicly accessible TikTok URLs.');
-  if (!appInfo) throw new Error('Set TIKTOK_YTDLP_APP_INFO to an authorized genuine TikTok app install ID/app_info. Mobile mode is not run with fabricated identifiers.');
   const report = {
     schemaVersion: 1, generatedAt: new Date().toISOString(),
     purpose: 'Read-only metadata/format comparison for public, authorized TikTok posts. No media downloads.',
-    modes: ['yt-dlp web/default', 'yt-dlp mobile (authorized app_info)', 'GenDownload'],
+    modes: ['yt-dlp web/default', 'yt-dlp mobile (only with authorized app_info)', 'GenDownload'],
     redaction: 'Credentials, app install identifiers, device identifiers and signed media URLs are redacted. Format metadata is retained.',
     results: []
   };
@@ -115,7 +114,7 @@ async function runGenDownload(url) {
     if (!/(^|\\.)tiktok\\.com$/i.test(parsed.hostname)) throw new Error('Only TikTok URLs are accepted.');
     console.log('Comparing one public TikTok post (URL redacted)');
     const web = await runYtDlp(url, 'web');
-    const mobile = await runYtDlp(url, 'mobile');
+    const mobile = appInfo ? await runYtDlp(url, 'mobile') : { status: 'skipped', reason: 'TIKTOK_YTDLP_APP_INFO secret not configured; no synthetic app/device identifier used.' };
     const gen = await runGenDownload(url);
     report.results.push({ input: safeUrl(url), ytDlpWeb: web, ytDlpMobile: mobile, genDownload: gen });
   }
