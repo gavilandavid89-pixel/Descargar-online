@@ -4,17 +4,19 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('../gendownload-format-probe');
 
-test('GenDownload signed stream URLs are not consumed by background FFprobe before download', () => {
+test('GenDownload signed download URLs stay untouched while FFprobe uses a separate extraction', () => {
     const fs = require('node:fs');
     const source = fs.readFileSync(require.resolve('../gendownload-format-probe'), 'utf8');
     assert.match(source, /const DEFAULT_BUDGET_MS = 15000/);
     const server = fs.readFileSync(require.resolve('../server'), 'utf8');
-    assert.match(server, /signed-stream-endpoint-does-not-support-range/);
-    assert.match(server, /metadataVerificationPending = false/);
+    assert.match(server, /const probeExtraction = await getGenDownloadInfo/);
+    assert.match(server, /fresh\.url === original\.url/);
+    assert.match(server, /originalDownloadUrlsPreserved: true/);
+    assert.match(server, /probeGenDownloadFormats\(probeFormats/);
+    assert.doesNotMatch(server, /signed-stream-endpoint-does-not-support-range/);
     assert.match(source, /timeoutMs: Math\.min\(60000, remainingMs\)/);
     assert.match(source, /upstreamTimeoutMs: Math\.min\(57000/);
 });
-
 test('FFprobe dimensions replace misleading GenDownload quality labels', async () => {
     const formats = await probeGenDownloadFormats([{
         formatId: 'gendownload-0',
