@@ -1935,12 +1935,8 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const primaryCategories = selectQualityCategories(formats, formats, platform);
         const fallbackCategories = fallback?.formats
             ? selectQualityCategories(fallback.formats, fallback.formats, platform) : {};
-        const fallbackHasMuxedQuality = (fallback?.formats || []).some(format =>
-            isAdvertisableVideoFormat(format) &&
-            ['standard', 'hd', 'twoK'].some(category =>
-                isFormatInQualityCategory(format, category, fallback.formats)
-            )
-        );
+        const fallbackHasMuxedQuality = Object.values(fallbackCategories)
+            .some(isAdvertisableVideoFormat);
         if (fallbackHasMuxedQuality ||
             (Object.keys(primaryCategories).length === 0 && Object.keys(fallbackCategories).length > 0)) {
             return fallback;
