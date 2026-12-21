@@ -167,7 +167,7 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     assert.doesNotMatch(youtubeBlock, /runYtDlp\(/);
     assert.doesNotMatch(source.slice(youtubeStart), /downloadYoutubeGenDownloadFallback/);
     assert.match(source, /const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000/);
-    assert.match(source, /probeGenDownloadFormats\(analysisCacheEntry\.providerFormats/);
+    assert.match(source, /probeGenDownloadFormats\(probeFormats/);
     assert.match(probeSource, /const DEFAULT_BUDGET_MS = 15000/);
 });
 test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor independiente', () => {
@@ -393,8 +393,7 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 test('las pistas separadas nunca se combinan para crear una opción de vídeo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(server, /canCombineAudio: hasSeparateAudioTrack/);
-    assert.match(server, /canCombineAudio: f\.canCombineAudio/);
+    assert.doesNotMatch(server, /finalizeOriginalStreams/);
     assert.match(server, /No se unirán pistas separadas/);
     assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)|Sin audio/);
 });
@@ -424,17 +423,12 @@ test('las descargas con audio integrado conservan el archivo original sin transc
     assert.doesNotMatch(source, /scale=-2:/);
 });
 
-test('las pistas separadas se unen mediante copia directa en Matroska', () => {
+test('el servidor no contiene una ruta para unir pistas separadas', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const start = source.indexOf('async function finalizeOriginalStreams(');
-    const end = source.indexOf('\napp.post(', start);
-    assert.ok(start >= 0 && end > start);
-    const block = source.slice(start, end);
-    assert.match(block, /'-c', 'copy'/);
-    assert.match(block, /'-f', 'matroska'/);
-    assert.doesNotMatch(block, /libx264|libx265|aac|scale=/);
+    assert.doesNotMatch(source, /finalizeOriginalStreams/);
+    assert.match(source, /No se unirán pistas separadas/);
+    assert.match(source, /if \(!videoFile\.audio\)/);
 });
-
 test('la respuesta conserva el MIME y la extensión del archivo final', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /mimeByExtension\[finalExtension\] \|\| 'application\/octet-stream'/);
