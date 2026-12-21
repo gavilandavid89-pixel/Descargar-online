@@ -446,7 +446,7 @@ test('YouTube mantiene el estado de análisis sin ejecutar proveedores en parale
     assert.doesNotMatch(server, /YTDLP_INSTRUMENTED_BINARY|YTDLP_NETWORK_DIAGNOSTICS|activeNetworkRequests/);
     assert.doesNotMatch(server, /raceProviders\s*\(/);
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
-    assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
+    assert.match(ui, /fa-circle-notch fa-spin text-amber-200/);
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
