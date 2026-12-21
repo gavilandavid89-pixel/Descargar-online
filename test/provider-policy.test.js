@@ -353,7 +353,8 @@ test('la interfaz solo ofrece categorías con audio y vídeo integrados', () => 
     assert.match(ui, /downloadOptions/);
     assert.doesNotMatch(ui, /Sin audio/);
     assert.match(server, /if \(!videoFile\.audio\)/);
-    assert.match(server, /hasEmbeddedAudio/);
+    const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
+    assert.match(formatPolicy, /hasEmbeddedAudio/);
     const youtubeInfoStart = server.indexOf('async function getInfo(');
     const youtubeInfoEnd = server.indexOf("app.get('/api/download-status", youtubeInfoStart);
     const youtubeInfo = server.slice(youtubeInfoStart, youtubeInfoEnd);
