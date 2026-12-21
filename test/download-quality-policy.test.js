@@ -41,18 +41,19 @@ test('expands upward only when the main range is empty', () => {
     assert.equal(options.hd.expanded, true);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
-test('maps muxed gap resolutions into the nearest expanded quality tier', () => {
+test('maps 700p into HD and higher muxed gaps into the nearest expanded tier', () => {
     const options = selectQualityCategories([
         muxed('below-standard', 120), muxed('gap-700', 700),
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
     ]);
-    assert.equal(options.standard.formatId, 'gap-700');
+    assert.equal(options.standard.formatId, 'too-low-for-hd');
     assert.equal(options.standard.expanded, true);
-    assert.equal(options.hd, undefined);
+    assert.equal(options.hd.formatId, 'gap-700');
+    assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k');
     const gap700 = selectQualityCategories([muxed('muxed-700', 700)]);
-    assert.equal(gap700.standard.formatId, 'muxed-700');
-    assert.equal(gap700.standard.expanded, true);
+    assert.equal(gap700.hd.formatId, 'muxed-700');
+    assert.equal(gap700.hd.expanded, false);
     const gap1300 = selectQualityCategories([muxed('muxed-1300', 1300)]);
     assert.equal(gap1300.hd.formatId, 'muxed-1300');
     assert.equal(gap1300.hd.expanded, true);
@@ -80,8 +81,8 @@ test('a selected format remains valid in its category when a newer extraction ha
 });
 
 test('exact category membership includes expanded muxed ranges without overlap', () => {
-    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), true);
-    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), true);
     assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), true);
     assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'twoK'), false);
     assert.equal(isFormatInQualityCategory(muxed('2k-1440', 1440), 'twoK'), true);
