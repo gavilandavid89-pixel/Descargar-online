@@ -538,6 +538,7 @@
                          downloadOptions: status.downloadOptions || {},
                         metadataVerificationPending: status.metadataVerificationPending === true,
                         metadataVerificationFailed: status.metadataVerificationFailed === true,
+                        metadataVerificationIncomplete: status.metadataVerificationIncomplete === true,
                         remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
                         }, { preserveInteraction: true });
                     }
