@@ -36,8 +36,8 @@ function normalizeDistinctUrl(value) {
         for (const key of [...url.searchParams.keys()]) {
             const normalized = key.toLowerCase();
             if (normalized.startsWith('utm_') || [
-                'fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref', 'ref_src',
-                'source', 'feature', 'si', 'share_app_id', 'share_link_id',
+                'fbclid', 'gclid', 'dclid', 'mc_cid', 'mc_eid', 'ref_src',
+                'feature', 'si', 'share_app_id', 'share_link_id',
                 'timestamp', 'sender_device', 'sender_web_id', 'web_id',
                 'is_from_webapp', 'is_copy_url', 'app_name', 'app_version'
             ].includes(normalized)) url.searchParams.delete(key);
