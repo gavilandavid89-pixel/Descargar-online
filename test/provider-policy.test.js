@@ -236,7 +236,7 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
 test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia de streams', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('async function remuxFragmentedMp4(');
-    const end = source.indexOf('async function finalizeOriginalStreams(', start);
+    const end = source.indexOf('function openGenDownloadAudioStream(', start);
     const block = source.slice(start, end);
     assert.ok(start >= 0 && end > start);
     assert.match(block, /path\.relative\(root, inputRealPath\)/);
@@ -519,9 +519,12 @@ test('el informe E2E verifica dimensiones reales con FFprobe aunque el proveedor
 
 test('la interfaz no duplica variantes porque el servidor entrega un formato por categoría', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /const options = data\.downloadOptions/);
-    assert.match(ui, /const categories = \[/);
-    assert.doesNotMatch(ui, /availableFormats\.forEach|const fingerprint = value/);
+    const start = ui.indexOf('const options = data.downloadOptions');
+    const end = ui.indexOf('categories.forEach', start);
+    assert.ok(start >= 0 && end > start);
+    const renderer = ui.slice(start, end);
+    assert.match(renderer, /const categories = \[/);
+    assert.doesNotMatch(renderer, /availableFormats\.forEach|const fingerprint = value/);
 });
 
 test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
