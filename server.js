@@ -1032,7 +1032,7 @@ function normalizeFormats(output, platform = '') {
         // Algunos formatos progresivos/directos de X omiten vcodec en los
         // metadatos aunque sí incluyen dimensiones. No descartarlos por eso:
         // la resolución explícita también identifica una pista de vídeo.
-        const hasExplicitVideoCodec = Boolean(vcodec && vcodec !== 'none');
+        const hasExplicitVideoCodec = Boolean(vcodec && !['none', 'unknown'].includes(vcodec.toLowerCase()));
         const hasDimensions = width > 0 && height > 0;
         const hasPublicStreamReference = [f.url, f.manifest_url].some(value =>
             typeof value === 'string' && /^https?:\/\//i.test(value)
