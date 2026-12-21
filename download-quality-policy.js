@@ -20,7 +20,7 @@ function hasVideoTrack(format) {
     if (codec === 'none') return false;
     if (Boolean(codec && codec !== 'unknown')) return true;
     if (String(format?.type || format?.kind || '').toLowerCase() === 'video') return true;
-    if (/^gendownload-(?!audio-)/.test(String(format?.formatId || ''))) return true;
+    if (/^(?:gendownload-(?!audio-)|cobalt-direct|tiktok-direct-)/.test(String(format?.formatId || ''))) return true;
     return Number(format?.width || 0) > 0 && Number(format?.height || 0) > 0;
 }
 function isAdvertisableVideoFormat(format) {
@@ -35,8 +35,13 @@ function isAdvertisableVideoFormat(format) {
 function compareFormats(a, b) {
     const heightDifference = getQualityHeight(b) - getQualityHeight(a);
     if (heightDifference) return heightDifference;
-    const bitrateDifference = Number(b.bitrateKbps || b.videoBitrateKbps || 0) -
-        Number(a.bitrateKbps || a.videoBitrateKbps || 0);
+    const bitrateOf = format => {
+        const internal = Number(format.bitrateKbps || format.videoBitrateKbps || 0);
+        if (internal > 0) return internal;
+        const publicRate = Number(format.rateBps || 0);
+        return publicRate > 0 ? publicRate / 1000 : 0;
+    };
+    const bitrateDifference = bitrateOf(b) - bitrateOf(a);
     if (bitrateDifference) return bitrateDifference;
     return String(a.formatId || '').localeCompare(String(b.formatId || ''));
 }
@@ -47,7 +52,12 @@ function getCandidateQualityHeight(format) {
     const actual = getQualityHeight(format);
     if (actual) return actual;
     const width = Number(format?.providerReportedWidth || format?.reportedWidth || 0);
-    const height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
+    let height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
+    if (!height) {
+        const label = String(format?.quality || format?.resolution || format?.formatNote || '');
+        const match = label.match(/\\b(\\d{3,4})p\\b/i);
+        if (match) height = Number(match[1]);
+    }
     if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
     return width > 0 ? Math.min(width, height) : height;
 }
