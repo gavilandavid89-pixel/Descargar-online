@@ -998,3 +998,12 @@ test('la API no anuncia opciones de calidad sin archivo seleccionable y la UI om
     assert.match(ui, /availableCategories\.forEach/);
     assert.match(ui, /hasDownloadOptions = availableCategories\.length > 0/);
 });
+
+
+test('todos los catálogos públicos separan archivos muxed de opciones split-track de último recurso', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(source, /const selectablePublicFormats = internalFormats\s*\.map\(format => toPublicFormat/);
+    assert.match(source, /const formats = internalFormats\.filter\(isAdvertisableVideoFormat\)/);
+    assert.match(source, /const publicFormats = Array\.isArray\(data\.formats\)[\s\S]*?internalFormats\.filter\(isAdvertisableVideoFormat\)/);
+    assert.match(source, /downloadOptions: buildPublicDownloadOptions\(\s*internalFormats, selectablePublicFormats/);
+});
