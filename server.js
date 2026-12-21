@@ -10,7 +10,7 @@ const { promisify } = require('util');
 const { pipeline, Readable, Transform, PassThrough } = require('stream');
 const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
-const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats } = require('./platform-provider-policy');
+const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats, shouldFallbackOnEmptyResult } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
@@ -1930,13 +1930,35 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }
 
     if (!formats.length && !audioFormats.length) {
-        const fallback = await tryIndependentProviderFallback({
-            platform,
-            primaryError: new Error('yt-dlp returned no usable formats'),
-            signal,
-            fallback: reason => tryGenDownloadProvider(reason)
-        });
-        if (fallback) return fallback;
+        // X puede devolver una publicación de imagen sin vídeo. Si la
+        // extracción terminó correctamente pero no hay medios, comprobamos
+        // la imagen pública y no enviamos ese enlace a un proveedor de vídeo.
+        if (platform === 'x') {
+            try {
+                const imageInfo = await getXPostImageInfo(url, signal);
+                if (imageInfo) {
+                    providerContextByData.set(imageInfo, { providerName: 'x-image' });
+                    return imageInfo;
+                }
+            } catch (imageError) {
+                console.info('[x image fallback unavailable]', JSON.stringify({
+                    diagnosticId, message: String(imageError?.message || imageError).slice(0, 250)
+                }));
+            }
+        }
+        if (shouldFallbackOnEmptyResult(platform)) {
+            const fallback = await tryIndependentProviderFallback({
+                platform,
+                primaryError: new Error('yt-dlp returned no usable formats'),
+                signal,
+                fallback: reason => tryGenDownloadProvider(reason)
+            });
+            if (fallback) return fallback;
+        } else {
+            console.info('[provider fallback skipped for non-video post]', JSON.stringify({
+                diagnosticId, platform, reason: 'primary_extraction_returned_no_video_or_audio'
+            }));
+        }
         throw createProviderUnavailableError(new Error('No se encontraron calidades de vídeo ni pistas de audio disponibles.'));
     }
 
