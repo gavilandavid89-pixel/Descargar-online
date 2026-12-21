@@ -1067,6 +1067,12 @@
                 pending.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-amber-200" aria-hidden="true"></i><span>' + (hasDownloadOptions ? 'Verificando otras opciones de calidad…' : 'Comprobando archivos completos con audio y vídeo…') + '</span>';
                 formatsList.appendChild(pending);
             }
+            if (!isImage && data.metadataVerificationIncomplete && hasDownloadOptions) {
+                const incomplete = document.createElement('p');
+                incomplete.className = 'text-xs text-slate-400 px-2 py-1';
+                incomplete.textContent = 'Solo se muestran opciones verificadas; algunas calidades no pudieron comprobarse.';
+                formatsList.appendChild(incomplete);
+            }
             if (!data.metadataVerificationPending && !data.metadataVerificationFailed && !hasDownloadOptions) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
@@ -1078,9 +1084,11 @@
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
                 notice.innerText = data.metadataVerificationFailed
                     ? 'No se pudieron verificar archivos que incluyan audio y vídeo juntos.'
-                    : (waitingForFormats
+                    : (data.metadataVerificationIncomplete
+                        ? 'No se pudieron verificar todas las calidades. Para no ofrecer una descarga inferior sin confirmar, no mostramos esa opción.'
+                        : (waitingForFormats
                         ? 'Comprobando archivos completos con audio y vídeo…'
-                        : (data.notice || 'No hay archivos completos con audio y vídeo en las categorías disponibles.'));
+                        : (data.notice || 'No hay archivos completos con audio y vídeo en las categorías disponibles.')));
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
                 if (isImage) {
