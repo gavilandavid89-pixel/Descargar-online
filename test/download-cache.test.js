@@ -40,6 +40,8 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
   assert.match(cacheSource, /audioFormats: \[\]/);
   assert.match(cacheSource, /downloadOptions: safeDownloadOptions\(data\.downloadOptions\)/);
   assert.match(cacheSource, /downloadOptions: record\.downloadOptions \|\| \{\}/);
+  assert.match(cacheSource, /metadataVerificationIncomplete: Boolean\(data\.metadataVerificationIncomplete\)/);
+  assert.match(cacheSource, /metadataVerificationIncomplete: Boolean\(record\.metadataVerificationIncomplete\)/);
   assert.doesNotMatch(cacheSource, /\b(cookie|cookies|authorization|signedUrl|downloadUrl|providerUrl)\s*:/i);
 });
 
