@@ -3054,16 +3054,26 @@ app.post('/api/formats', async (req, res) => {
             throw error;
         }
         console.info('[formats success]', JSON.stringify({ diagnosticId, platform, count: data.formats.length }));
-        const publicFormats = (data.mediaType === 'image'
-            ? data.formats
-            : data.formats.filter(isAdvertisableVideoFormat))
+        const internalFormats = data.mediaType === 'image'
+            ? []
+            : getSelectableVideoFormats(data.formats);
+        // El catálogo general solo enumera archivos muxed verificados. Si no
+        // existe ninguno, las opciones de categoría pueden apuntar al último
+        // recurso split-track, pero nunca se presenta como archivo muxed.
+        const selectablePublicFormats = internalFormats
             .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
+        const publicFormats = data.mediaType === 'image'
+            ? data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
+            : internalFormats.filter(isAdvertisableVideoFormat)
+                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicData = {
             ...data,
             extractionProvider: undefined,
-            // Solo se exponen archivos verificados que ya incluyen audio y vídeo.
+            // El catálogo general nunca presenta pistas separadas como muxed.
             formats: publicFormats,
-            downloadOptions: selectQualityCategories(publicFormats, data.formats),
+            downloadOptions: buildPublicDownloadOptions(
+                internalFormats, selectablePublicFormats, data.formats, platform
+            ),
             audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format)),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
