@@ -535,6 +535,7 @@
                         lastStatus = status.status;
                         mostrarResultados({
                         ...baseData, formats: status.formats || baseData.formats,
+                         downloadOptions: status.downloadOptions || {},
                         metadataVerificationPending: status.metadataVerificationPending === true,
                         metadataVerificationFailed: status.metadataVerificationFailed === true,
                         remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
@@ -717,6 +718,7 @@
                         Object.assign(mergedData, {
                             metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
                             formats: formatsData.formats,
+                            downloadOptions: formatsData.downloadOptions || {},
                             infoOnly: false,
                             notice: undefined
                         });
@@ -995,115 +997,69 @@
 
             const formatsList = document.getElementById('formatsList');
             formatsList.innerHTML = '';
-            // Cada atributo se muestra por separado; ninguno se convierte en una
-            // puntuación ni se usa para declarar un formato como "mejor".
             const receivedFormats = Array.isArray(data.formats) ? data.formats : [];
-            // formatId identifica la pista, pero no define una calidad distinta.
-            // Si todos los demás campos coinciden exactamente, conservar solo la
-            // primera opción. Las diferencias en cualquier otro atributo se mantienen.
-            const fingerprint = value => {
-                if (Array.isArray(value)) return '[' + value.map(fingerprint).join(',') + ']';
-                if (value && typeof value === 'object') {
-                    return '{' + Object.keys(value)
-                        .filter(key => !['formatId', 'providerUrlExpiresAt', 'permissionExpiresAt'].includes(key))
-                        .sort()
-                        .map(key => JSON.stringify(key) + ':' + fingerprint(value[key]))
-                        .join(',') + '}';
-                }
-                return JSON.stringify(value);
-            };
-            const seenFormatVariants = new Set();
-            const availableFormats = receivedFormats.filter(format => {
-                const key = fingerprint(format);
-                if (seenFormatVariants.has(key)) return false;
-                seenFormatVariants.add(key);
-                return true;
-            });
-            // Todas las plataformas presentan primero la mejor resolución.
-            // También ordenamos etiquetas provisionales mientras FFprobe completa dimensiones.
-            if (!isImage) {
-                const ordered = sortVideoFormatsByQuality(availableFormats);
-                availableFormats.splice(0, availableFormats.length, ...ordered);
+            if (isImage) {
+                receivedFormats.forEach(format => {
+                    const row = document.createElement('div');
+                    row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm';
+                    const label = document.createElement('span');
+                    label.className = 'quality-row-label font-semibold text-slate-200';
+                    label.textContent = format.quality || 'Imagen original';
+                    const action = document.createElement('button');
+                    action.type = 'button';
+                    action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
+                    action.textContent = data.cacheMode ? 'Solo datos' : 'Descargar';
+                    action.disabled = Boolean(data.cacheMode);
+                    if (!data.cacheMode) action.onclick = () => ejecutarDescargaImagen(data.sourceUrl || currentUrl);
+                    row.append(label, action);
+                    formatsList.appendChild(row);
+                });
+            } else {
+                const options = data.downloadOptions && typeof data.downloadOptions === 'object'
+                    ? data.downloadOptions : {};
+                const categories = [
+                    ['standard', 'Estándar', 'Descargar'],
+                    ['hd', 'HD', 'Descargar HD'],
+                    ['twoK', '2K', 'Descargar 2K']
+                ];
+                categories.forEach(([key, title, actionText]) => {
+                    const format = options[key];
+                    if (!format || !format.formatId || !Number(format.height)) return;
+                    const row = document.createElement('div');
+                    row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
+                    const label = document.createElement('span');
+                    label.className = 'quality-row-label font-semibold text-slate-200';
+                    label.textContent = title;
+                    const action = document.createElement('button');
+                    action.type = 'button';
+                    action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
+                    action.textContent = data.cacheMode ? 'Solo datos' : actionText;
+                    if (data.cacheMode) {
+                        action.disabled = true;
+                        action.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
+                    } else {
+                        action.onclick = () => {
+                            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+                            ejecutarDescargaDirecta(format.height, format.formatId, key);
+                        };
+                    }
+                    const content = document.createElement('div');
+                    content.className = 'min-w-0 flex-1';
+                    const expiry = document.createElement('span');
+                    expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                    expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
+                    expiry.hidden = Boolean(data.cacheMode);
+                    content.append(label, expiry);
+                    row.append(content, action);
+                    formatsList.appendChild(row);
+                });
             }
-            availableFormats.forEach((f, index) => {
-
-                const btn = document.createElement('div');
-                btn.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-2.5 rounded-xl text-sm hover:border-slate-600 transition';
-
-                const label = document.createElement('span');
-                label.className = 'quality-row-label font-semibold text-slate-200';
-                const details = [];
-                const formatId = String(f.formatId || '');
-                const isProviderFormat = Boolean(f.directDownload) ||
-                    formatId.startsWith('gendownload-') || formatId.startsWith('cobalt-direct') ||
-                    formatId.startsWith('tiktok-direct-');
-                // Preferimos una etiqueta única basada en el lado corto cuando hay
-                // ambas dimensiones; si faltan, conservamos la etiqueta del proveedor
-                // o mostramos únicamente la dimensión que realmente conocemos.
-                const resolutionLabel = f.qualityUnverified === true ? String(f.quality || '') : globalThis.getVideoResolutionLabel(f);
-                if (resolutionLabel) details.push(resolutionLabel);
-
-                const sizeLabel = formatBytes(f.filesize);
-                const sizePrefix = f.filesizeApprox || (f.filesize && !f.filesizeExact && !isProviderFormat) ? '≈' : '';
-                const ext = String(f.ext || '').trim();
-                const extLabel = ext && ext.toLowerCase() !== 'unknown' ? ext.toUpperCase() : '';
-                const codecName = String(f.vcodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
-                if (codecName && codecName !== 'UNKNOWN') details.push(codecName);
-                if (Number(f.fps) > 0) details.push(`${Number(f.fps)} fps`);
-                const bitrateKbps = Number(f.bitrateKbps || (Number(f.rateBps) > 0 ? Number(f.rateBps) / 1000 : 0));
-                const rateLabel = bitrateKbps > 0
-                    ? (bitrateKbps >= 1000 ? `${f.rateApproximate ? '≈ ' : ''}${(bitrateKbps / 1000).toFixed(1)} Mbps` : `${f.rateApproximate ? '≈ ' : ''}${Math.round(bitrateKbps)} kbps`)
-                    : '';
-                if (rateLabel) details.push(rateLabel);
-                if (f.hasAudio === false && f.canCombineAudio !== true) details.push('Sin audio');
-                // La incertidumbre técnica se comunica con el indicador general, no como una etiqueta negativa en cada opción.
-                
-                if (sizeLabel) details.push(`${sizePrefix}${sizeLabel}`);
-                if (extLabel) details.push(extLabel);
-                // Los IDs de formato son internos: se envían al endpoint de descarga,
-                // pero nunca se muestran como texto en la interfaz.
-                label.innerText = details.join(' · ') || 'Formato disponible';
-
-                const actionBtn = document.createElement('button');
-                actionBtn.type = 'button';
-                actionBtn.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-1.5 rounded-lg text-xs transition';
-                actionBtn.innerText = data.cacheMode ? 'Solo datos' : 'Descargar';
-                if (data.cacheMode) {
-                    actionBtn.disabled = true;
-                    actionBtn.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
-                }
-                if (!data.cacheMode) actionBtn.onclick = () => {
-                    if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
-                    return isImage
-                        ? ejecutarDescargaImagen(data.sourceUrl || currentUrl)
-                        : ejecutarDescargaDirecta(f.height, f.formatId);
-                };
-
-                const rowContent = document.createElement('div');
-                rowContent.className = 'min-w-0 flex-1';
-                const expiry = document.createElement('span');
-                expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
-                expiry.textContent = data.cacheMode ? '' : expirationNotice(f);
-                expiry.hidden = Boolean(data.cacheMode);
-                rowContent.append(label, expiry);
-                btn.appendChild(rowContent);
-                btn.appendChild(actionBtn);
-                if (data.metadataVerificationPending) {
-                    const loadingTrack = document.createElement('span');
-                    loadingTrack.className = 'quality-loading-track';
-                    loadingTrack.setAttribute('aria-hidden', 'true');
-                    const movingSlash = document.createElement('span');
-                    movingSlash.className = 'quality-loading-slash';
-                    movingSlash.textContent = '/';
-                    loadingTrack.appendChild(movingSlash);
-                    btn.appendChild(loadingTrack);
-                }
-                formatsList.appendChild(btn);
-            });
-
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
-            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && (!Array.isArray(data.formats) || data.formats.length === 0)) {
+            const hasDownloadOptions = isImage
+                ? receivedFormats.length > 0
+                : Object.values(data.downloadOptions || {}).some(Boolean);
+            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && !hasDownloadOptions) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
@@ -1112,9 +1068,11 @@
                 notice.setAttribute('role', waitingForFormats ? 'status' : 'alert');
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
-                notice.innerText = waitingForFormats
-                    ? 'Buscando enlaces de descarga…'
-                    : (data.notice || 'Se obtuvo la información, pero no hay formatos de vídeo disponibles para descargar en este momento.');
+                notice.innerText = data.metadataVerificationFailed
+                    ? 'No se pudieron verificar archivos que incluyan audio y vídeo juntos.'
+                    : (waitingForFormats
+                        ? 'Comprobando archivos completos con audio y vídeo…'
+                        : (data.notice || 'No hay archivos completos con audio y vídeo en las categorías disponibles.'));
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
                 if (isImage) {
@@ -1329,7 +1287,7 @@
             form.remove();
         }
 
-        function ejecutarDescargaDirecta(height, formatId) {
+        function ejecutarDescargaDirecta(height, formatId, category) {
             if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             const analysisId = genDownloadAnalysisId;
             cancelGenDownloadAnalysis();
@@ -1343,7 +1301,7 @@
             form.style.display = 'none';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), jobId, analysisId };
+            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId, analysisId };
             for (const [name, value] of Object.entries(fields)) {
                 const input = document.createElement('input');
                 input.type = 'hidden';
