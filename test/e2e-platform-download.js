@@ -319,6 +319,7 @@ async function testPlatform(platform,rawUrl,hosts){
   p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
+  if(p.analysisWarmup?.status==='running')throw new Error('El análisis de formatos combinados sigue pendiente; no se puede clasificar como ausencia de formatos.');
   if(!p.formats.items.length){
    const advertisedCategories=Object.values(info.downloadOptions||{}).filter(Boolean);
    if(advertisedCategories.length)throw new Error('/api/formats no devolvió formatos combinados, pero sí anunció categorías de descarga');
