@@ -391,11 +391,13 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
 
 function getGenDownloadAnalysisPayload(job) {
     const internalFormats = getSelectableVideoFormats(job.cacheEntry.data.formats || []);
-    const formats = internalFormats
+    const selectablePublicFormats = internalFormats
+        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
+    const formats = internalFormats.filter(isAdvertisableVideoFormat)
         .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
     const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
     const downloadOptions = buildPublicDownloadOptions(
-        internalFormats, formats, job.cacheEntry.data.formats, job.cacheEntry.data.platform
+        internalFormats, selectablePublicFormats, job.cacheEntry.data.formats, job.cacheEntry.data.platform
     );
     return {
         diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
@@ -2128,15 +2130,17 @@ app.post('/api/info', async (req, res) => {
         }
         const internalFormats = Array.isArray(data.formats) && data.mediaType !== 'image'
             ? getSelectableVideoFormats(data.formats) : [];
+        const selectablePublicFormats = internalFormats
+            .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId));
         const publicFormats = Array.isArray(data.formats)
-            ? (data.mediaType === 'image' ? data.formats : internalFormats)
+            ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId))
             : [];
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
-                downloadOptions: buildPublicDownloadOptions(internalFormats, publicFormats, data.formats, platform),
+                downloadOptions: buildPublicDownloadOptions(internalFormats, selectablePublicFormats, data.formats, platform),
                 audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
