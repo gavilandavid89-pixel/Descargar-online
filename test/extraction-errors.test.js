@@ -77,7 +77,7 @@ test('los 16 errores nuevos muestran exactamente los mensajes acordados', () => 
         QUALITY_NOT_AVAILABLE: 'La calidad seleccionada ya no está disponible. Analiza el enlace otra vez o elige otra resolución.',
         PROVIDER_QUALITY_MISMATCH: 'La calidad entregada no coincide con la seleccionada. Vuelve a analizar el enlace o elige otra pista.',
         UNSUPPORTED_PLATFORM: 'Plataforma no compatible.',
-        LOGIN_REQUIRED: 'El extractor solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.',
+        LOGIN_REQUIRED: 'La plataforma solicitó iniciar sesión, pero eso no confirma que la publicación sea privada o esté restringida.',
         RATE_LIMITED: 'Demasiadas solicitudes; bloqueo temporal.',
         PROVIDER_UNAVAILABLE: 'El proveedor de descarga no responde.',
         PROVIDER_ERROR: 'El proveedor devuelve un error interno.',
