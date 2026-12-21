@@ -5,15 +5,20 @@ const DEFINITIVE_UNSUPPORTED = /(?:unsupported\s+(?:url|site|platform|website|ex
 function providerFailureClass(result) {
     if (!result || typeof result !== 'object') return 'unknown';
     const metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
+    if (result.status === 'downloaded' || result.downloadStatus === 'downloaded') return 'supported';
     if (result.status === 'ok') {
         return Array.isArray(metadata.formats) && metadata.formats.length > 0 ? 'supported' : 'unknown';
     }
+    const providerResponse = result.providerResponse && typeof result.providerResponse === 'object'
+        ? result.providerResponse : {};
     const detail = [
-        result.error, result.message, result.code, metadata.error,
-        metadata.message, metadata.detail, metadata.code, metadata.status, metadata.nonJsonBody
+        result.error, result.message, result.code, result.extractionStatus, result.downloadStatus,
+        metadata.error, metadata.message, metadata.detail, metadata.code, metadata.status, metadata.nonJsonBody,
+        providerResponse.error, providerResponse.message, providerResponse.detail, providerResponse.code
     ].filter(Boolean).join(' ').slice(0, 12000);
-    const status = Number(result.httpStatus || result.statusCode || 0);
-    if ([401, 403, 404, 408, 425, 429, 500, 502, 503, 504].includes(status) ||
+    const status = Number(result.httpStatus || result.statusCode || providerResponse.httpStatus || 0);
+    if (result.status === 'blocked' || result.status === 'timeout' || result.blocked === true ||
+        [401, 403, 404, 408, 425, 429, 500, 502, 503, 504].includes(status) ||
         /timeout|timed out|rate.?limit|forbidden|unauthori[sz]ed|login required|private|not available|temporar|network|econn|reset by peer/i.test(detail)) {
         return 'temporary_or_content_restricted';
     }
