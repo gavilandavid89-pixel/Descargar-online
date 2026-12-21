@@ -4226,7 +4226,7 @@ app.post('/api/download-best', async (req, res) => {
         if (platform === 'youtube' && currentProvider === 'gendownload' &&
             analysisJob?.url === url && analysisJob.cacheEntry?.providerName === 'gendownload') {
             const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])
-                .filter(format => format.metadataVerified === true && format.hasAudio === true)
+                .filter(format => format.metadataVerified === true)
                 .map(format => [String(format.formatId), format]));
             let attached = 0;
             info.formats = (info.formats || []).map(format => {
@@ -4243,8 +4243,11 @@ app.post('/api/download-best', async (req, res) => {
                     width: Number(verified.width), height: Number(verified.height),
                     detectedWidth: Number(verified.detectedWidth || verified.width),
                     detectedHeight: Number(verified.detectedHeight || verified.height),
-                    hasAudio: true, probeAudioAvailable: true,
-                    qualityUnverified: false, metadataVerified: true
+                    hasAudio: verified.hasAudio === true,
+                    acodec: verified.hasAudio === true ? format.acodec : 'none',
+                    probeAudioAvailable: verified.hasAudio === true,
+                    qualityUnverified: false, metadataVerified: true,
+                    metadataVerificationPending: false
                 };
             });
             console.info('[download verified format metadata attached]', JSON.stringify({
@@ -4332,8 +4335,12 @@ app.post('/api/download-best', async (req, res) => {
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
             const providerContext = providerContextByData.get(info);
+            // Provider IDs are scoped to this exact fresh extraction. Match by
+            // identity rather than reported height: YouTube's background probe
+            // verifies dimensions on a disposable extraction and the live signed
+            // stream metadata intentionally keeps its unverified height at zero.
             let providerFormat = providerContext?.providerFormats?.find(item =>
-                item.formatId === selected.formatId && Number(item.height) === selectedHeight
+                item.formatId === selected.formatId
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
