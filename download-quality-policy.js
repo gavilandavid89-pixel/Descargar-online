@@ -108,7 +108,7 @@ function getSelectableVideoFormats(formats) {
             (height >= 1440 && height <= 4320);
     });
     // Separate tracks are a global last resort: use them only if no muxed
-    // format can populate Standard, HD or 2K. Never mix tracks to fill one
+    // format can populate Standard, HD or Ultra. Never mix tracks to fill one
     // missing category while another category already has a muxed quality.
     return hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
 }
