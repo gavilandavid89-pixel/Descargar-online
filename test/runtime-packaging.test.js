@@ -21,7 +21,7 @@ test('container startup never downloads or updates yt-dlp packages', () => {
     const docker = read('Dockerfile');
     assert.match(docker, /YTDLP_BINARY=\/app\/yt_dlp_instrumented\.py/);
     assert.doesNotMatch(docker, /yt-dlp_linux|\/usr\/local\/bin\/yt-dlp|update-ytdlp\.sh/);
-    assert.match(docker, /pip install --no-cache-dir "yt-dlp\\[default,curl-cffi\\]==2026\\.12\\.12"/);
+    assert.match(docker, /pip install --no-cache-dir "yt-dlp\[default,curl-cffi\]==2026\.12\.12"/);
     assert.equal(fs.existsSync(path.join(__dirname, '..', 'update-ytdlp.sh')), false);
 });
 
