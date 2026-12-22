@@ -38,7 +38,7 @@ function normalizeDistinctUrl(value) {
         let canonicalId = '';
         if (/(^|\.)youtube\.com$/.test(host) || host === 'youtu.be') {
             const id = url.searchParams.get('v') || parts.find((part, index) => ['shorts', 'embed', 'live'].includes(parts[index - 1])) || (host === 'youtu.be' ? parts[0] : '');
-            if (id) { url.hostname = 'www.youtube.com'; url.pathname = '/watch'; url.search = ''; url.searchParams.set('v', id); canonicalId = id; }
+            if (id) { url.hostname = 'www.youtube.com'; url.pathname = '/video/' + id; canonicalId = id; }
         } else if (/(^|\.)x\.com$/.test(host) || /(^|\.)twitter\.com$/.test(host)) {
             const match = url.pathname.match(/\/status\/(\d+)/i) || url.pathname.match(/\/i\/videos\/(?:tweet\/)?(\d+)/i);
             if (match) { url.hostname = 'x.com'; canonicalId = match[1]; url.pathname = '/status/' + canonicalId; }
