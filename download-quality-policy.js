@@ -62,8 +62,9 @@ function compareFormats(a, b, platform = '') {
     return String(a.formatId || '').localeCompare(String(b.formatId || ''));
 }
 
-// Main ranges are preferred. Expansion is upward only and only when that
-// category has no muxed format in its main range. Ranges never overlap.
+// Every label uses its complete non-overlapping range. The selector publishes
+// only one highest verified winner per label and withholds it if unresolved
+// metadata could still reveal a higher candidate in that same range.
 function getCandidateQualityHeight(format) {
     const actual = getQualityHeight(format);
     if (actual) return actual;
