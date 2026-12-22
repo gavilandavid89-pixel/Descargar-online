@@ -110,7 +110,7 @@ jobs:
         inputs.facebook_url != '' || inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
