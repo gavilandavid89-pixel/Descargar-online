@@ -1086,6 +1086,7 @@ test('video download permissions are bound to the exact winning label and dimens
     assert.match(server, /tokenEntry\.category !== requestedCategory/);
     assert.match(server, /Number\(tokenEntry\.height\) !== height/);
     assert.match(server, /const selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(server, /Number\(requestedTokenEntry\.qualityHeight\) !== getQualityHeight\(selected\)/);
 });
 
 test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
