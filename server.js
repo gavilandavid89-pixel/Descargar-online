@@ -3795,6 +3795,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
         if (status < 200 || status >= 300) {
             response.resume();
             const error = new Error('GenDownload no pudo entregar el vídeo (HTTP ' + status + ').');
+            error.status = status;
             error.code = 'GENDOWNLOAD_HTTP_' + status;
             error.phase = 'response_headers';
             throw error;
@@ -4437,11 +4438,11 @@ app.post('/api/download-best', async (req, res) => {
             // timeout, refresh the exact selected format once before yt-dlp.
             const refreshableStreamFailure = providerError &&
                 (/^GENDOWNLOAD_(?:HEADERS|FIRST_BYTE|SOCKET_IDLE|BODY_IDLE)_TIMEOUT$/.test(String(providerError.code || '')) ||
-                    /^GENDOWNLOAD_HTTP_5\d\d$/.test(String(providerError.code || '')));
-            if (!received && platform === 'youtube' && refreshableStreamFailure &&
+                    /^GENDOWNLOAD_HTTP_(?:404|410|5\d\d)$/.test(String(providerError.code || '')));
+            if (!received && refreshableStreamFailure &&
                 !downloadAbortController.signal.aborted && !clientDisconnected) {
                 try {
-                    console.warn('[youtube GenDownload signed URL refresh]', JSON.stringify({
+                    console.warn('[GenDownload signed URL refresh]', JSON.stringify({
                         formatId: selected.formatId, reason: providerError.code,
                         phase: providerError.phase || null
                     }));
@@ -4461,7 +4462,7 @@ app.post('/api/download-best', async (req, res) => {
                         String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
-                    console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
+                    console.info('[GenDownload refreshed format match]', JSON.stringify({
                         freshProviderResponseAvailable: Boolean(refreshedExternal),
                         providerFormatCount: refreshedProviderFormats.length,
                         selectedFormatId: selected.formatId,
@@ -4481,13 +4482,13 @@ app.post('/api/download-best', async (req, res) => {
                         refreshedStat.size !== received.bytes || refreshedStat.size <= 0) {
                         throw new Error('El archivo renovado de GenDownload no superó la verificación de almacenamiento.');
                     }
-                    console.info('[youtube GenDownload signed URL refresh success]', JSON.stringify({
+                    console.info('[GenDownload signed URL refresh success]', JSON.stringify({
                         formatId: selected.formatId, sourceHost: received.sourceHost,
                         bytes: received.bytes, transferTimings: received.transferTimings
                     }));
                 } catch (refreshError) {
                     providerError = refreshError;
-                    console.warn('[youtube GenDownload signed URL refresh failed]', JSON.stringify({
+                    console.warn('[GenDownload signed URL refresh failed]', JSON.stringify({
                         formatId: selected.formatId, code: refreshError?.code || refreshError?.name || 'refresh_failed',
                         phase: refreshError?.phase || null, message: String(refreshError?.message || refreshError).slice(0, 220)
                     }));
