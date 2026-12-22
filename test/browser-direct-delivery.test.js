@@ -94,7 +94,7 @@ test('does not downgrade to another resolution or accept an ineligible candidate
     ];
     const decision = getBestProgressiveDirectFormat(formats, selected);
     assert.equal(decision.url, null);
-    assert.equal(decision.reason, 'no_eligible_progressive_format_at_selected_height');
+    assert.equal(decision.reason, 'requires_headers:referer');
 });
 
 test('rejects URLs containing credentials or local hostnames', () => {
