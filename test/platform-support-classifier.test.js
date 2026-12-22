@@ -26,6 +26,17 @@ test('does not count repeated copies of the same link twice', () => {
     assert.equal(result.qualifyingDistinctLinks, 1);
 });
 
+test('mirror domains and alternate paths for the same video ID count as one sample', () => {
+    assert.equal(
+        fingerprintDistinctUrl('https://www.xvideos.com/video4588838/biker_takes_his_girl'),
+        fingerprintDistinctUrl('https://fr.xvideos.es/video4588838/biker_takes_his_girl')
+    );
+    assert.equal(
+        fingerprintDistinctUrl('https://xhamster.com/videos/femaleagent-shy-beauty-takes-the-bait-1509445'),
+        fingerprintDistinctUrl('https://xhamster.one/videos/femaleagent-shy-beauty-takes-the-bait-1509445')
+    );
+});
+
 test('tracking parameters and fragments do not make one content URL count twice', () => {
     assert.equal(
         fingerprintDistinctUrl('https://example.test/watch?v=abc&utm_source=one#share'),
