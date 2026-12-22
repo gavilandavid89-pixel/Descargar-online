@@ -34,7 +34,7 @@ async function downloadGenDownloadAudioWithRefresh(options) {
     try {
         return { result: await download(initialFormat), format: initialFormat, refreshed: false };
     } catch (primaryError) {
-        if (platform !== 'youtube' || !shouldRefreshGenDownloadAudioUrl(primaryError) || !canRetry()) {
+        if (!shouldRefreshGenDownloadAudioUrl(primaryError) || !canRetry()) {
             throw primaryError;
         }
         onRefreshStart(primaryError);
