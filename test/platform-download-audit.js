@@ -185,6 +185,7 @@ async function tryGenDownload(url, dir) {
   const output = path.join(dir, 'gendownload-sample.mp4');
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    '-user_agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
     '-i', format.url, '-t', String(CLIP_SECONDS), '-c', 'copy', '-movflags', '+faststart', output
   ], GEN_MEDIA_TIMEOUT);
   if (media.code !== 0) {
