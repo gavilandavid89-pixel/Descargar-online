@@ -1077,3 +1077,24 @@ test('GenDownload refreshes stale video stream URLs after 404/410 and timeouts o
     assert.doesNotMatch(decision, /platform === 'youtube'/);
     assert.match(source, /error\.status = status/);
 });
+
+test('video download permissions are bound to the exact winning label and dimensions', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /categoryToken = createSelectionToken\(\{/);
+    assert.match(server, /category,\s*height: Number\(format\.height\),\s*qualityHeight: Number\(format\.qualityHeight\)/);
+    assert.match(server, /if \(!requestedPublicFormatId\)/);
+    assert.match(server, /tokenEntry\.category !== requestedCategory/);
+    assert.match(server, /Number\(tokenEntry\.height\) !== height/);
+    assert.match(server, /const selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+});
+
+test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const direct = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
+    assert.match(server, /await getBrowserDirectDecision\(/);
+    assert.match(server, /await assertPublicHttpsUrl\(decision\.url\)/);
+    assert.match(server, /isAllowedGenDownloadMediaHost\(parsed\.hostname\)/);
+    assert.match(direct, /formats\.find\(format =>[\s\S]*?=== selectedId/);
+    assert.match(direct, /usedAlternateFormat: false/);
+    assert.doesNotMatch(direct, /sameHeight\.sort/);
+});
