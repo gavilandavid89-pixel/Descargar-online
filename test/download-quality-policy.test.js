@@ -20,25 +20,25 @@ test('uses the short edge for portrait and landscape quality tiers', () => {
     assert.equal(getQualityHeight({ width: 720, height: 1280 }), 720);
     assert.equal(getQualityHeight({ width: 1920, height: 1080 }), 1080);
 });
-test('main ranges win even when upward fallbacks have a higher resolution', () => {
+test('each label selects its highest verified resolution across the complete range', () => {
     const options = selectQualityCategories([
         muxed('standard-480', 480), muxed('standard-600', 600),
         muxed('hd-1080', 1080), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
     ]);
-    assert.equal(options.standard.formatId, 'standard-480');
+    assert.equal(options.standard.formatId, 'standard-600');
     assert.equal(options.standard.expanded, false);
-    assert.equal(options.hd.formatId, 'hd-1080');
+    assert.equal(options.hd.formatId, 'hd-1260');
     assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
-test('expands upward only when the main range is empty', () => {
+test('full label ranges are used without hidden preferred subranges', () => {
     const options = selectQualityCategories([
         muxed('standard-600', 600), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
     ]);
     assert.equal(options.standard.formatId, 'standard-600');
-    assert.equal(options.standard.expanded, true);
+    assert.equal(options.standard.expanded, false);
     assert.equal(options.hd.formatId, 'hd-1260');
-    assert.equal(options.hd.expanded, true);
+    assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
 test('maps 700p into HD and higher muxed gaps into the nearest expanded tier', () => {
@@ -56,7 +56,7 @@ test('maps 700p into HD and higher muxed gaps into the nearest expanded tier', (
     assert.equal(gap700.hd.expanded, false);
     const gap1300 = selectQualityCategories([muxed('muxed-1300', 1300)]);
     assert.equal(gap1300.hd.formatId, 'muxed-1300');
-    assert.equal(gap1300.hd.expanded, true);
+    assert.equal(gap1300.hd.expanded, false);
 });
 test('chooses the highest combined format inside each category', () => {
     const options = selectQualityCategories([
@@ -154,13 +154,13 @@ test('does not expose a lower option while a higher candidate in that category i
     assert.equal(allowed.standard.formatId, 'standard-360');
 });
 
-test('does not use an upward fallback while an unresolved format may exist in the main range', () => {
-    const fallback = muxed('standard-600', 600);
-    const unresolvedMain = {
-        formatId: 'gendownload-9', height: 0, providerReportedHeight: 480,
+test('does not publish a winner while an unresolved format could beat it', () => {
+    const winner = muxed('standard-600', 600);
+    const unresolvedHigher = {
+        formatId: 'gendownload-9', height: 0, providerReportedHeight: 650,
         qualityUnverified: true, hasAudio: null
     };
-    const options = selectQualityCategories([fallback], [fallback, unresolvedMain]);
+    const options = selectQualityCategories([winner], [winner, unresolvedHigher]);
     assert.equal(options.standard, undefined);
 });
 
