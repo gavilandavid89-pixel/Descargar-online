@@ -1098,3 +1098,13 @@ test('browser direct delivery validates public HTTPS destinations and never swit
     assert.match(direct, /usedAlternateFormat: false/);
     assert.doesNotMatch(direct, /sameHeight\.sort/);
 });
+
+test('GenDownload browser probe validates allowlisted public hosts and every redirect', () => {
+    const probe = fs.readFileSync(path.join(__dirname, 'gendownload-direct-browser-audit.js'), 'utf8');
+    assert.match(probe, /isAllowedGenDownloadStreamUrl/);
+    assert.match(probe, /dns\.lookup\(parsed\.hostname, \{ all: true, verbatim: true \}\)/);
+    assert.match(probe, /fetchWithValidatedRedirects/);
+    assert.match(probe, /redirect: 'manual'/);
+    assert.doesNotMatch(probe, /redirect: 'follow'/);
+    assert.match(probe, /provider_redirect_limit/);
+});
