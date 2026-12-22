@@ -13,7 +13,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats, shouldFallbackOnEmptyResult } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
-const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
+const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
@@ -3254,7 +3254,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 // La entrega directa solo se habilita para archivos progresivos completos con
 // URL HTTPS y sin cabeceras, cookies ni manifiestos que el navegador no pueda reproducir.
-function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
+async function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     const context = providerContextByData.get(info);
     if (!context || !selected) return { url: null, reason: 'provider_context_missing' };
 
@@ -3265,6 +3265,8 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
+        try { await assertPublicHttpsUrl(providerFormat.url); }
+        catch { return { url: null, reason: 'gendownload_destination_not_public' }; }
         // GenDownload's /api/stream endpoint is sequential and has not proven
         // reliable as a browser navigation (the provider returned HTTP 502).
         // Keep it on the validated server-transfer path instead of redirecting
@@ -3285,7 +3287,15 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
         // Keep the requested resolution, but inspect every raw yt-dlp variant
         // at that exact height. A video-only DASH selection must not hide a
         // complete progressive alternative at the same quality.
-        return getBestProgressiveDirectFormat(rawFormats, selected);
+        const decision = getBestProgressiveDirectFormat(rawFormats, selected);
+        if (!decision.url) return decision;
+        let parsed;
+        try { parsed = await assertPublicHttpsUrl(decision.url); }
+        catch { return { url: null, reason: 'yt_dlp_destination_not_public' }; }
+        if (!isAllowedGenDownloadMediaHost(parsed.hostname)) {
+            return { url: null, reason: 'yt_dlp_media_host_not_allowlisted' };
+        }
+        return decision;
     }
     return { url: null, reason: 'unsupported_provider:' + String(context.providerName || 'unknown') };
 }
@@ -4360,7 +4370,7 @@ app.post('/api/download-best', async (req, res) => {
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
         const directDecision = selected.hasAudio === false && selected.canCombineAudio === true
             ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
-            : getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
+            : await getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
         const browserDirectUrl = directDecision.url;
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;
