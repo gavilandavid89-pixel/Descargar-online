@@ -1045,7 +1045,7 @@ test('un desafío de inicio de sesión no se clasifica como contenido privado o 
 
 test('E2E descarga todas las opciones de audio devueltas después del análisis y conserva diagnóstico por opción', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /for \(const \[audioIndex,audioSelected\] of audioFormats\.entries\(\)\)/);
+    assert.match(e2e, /for\(const \[audioIndex,audioSelected\] of audioFormats\.entries\(\)\)/);
     assert.match(e2e, /\/api\/download-audio/);
     assert.match(e2e, /p\.audio\.results\.push\(item\)/);
     assert.match(e2e, /audioProbe\.streams\?\.find\(stream=>stream\.codec_type==='audio'\)/);
