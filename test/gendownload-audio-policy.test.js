@@ -55,13 +55,13 @@ test('refreshes on transport timeouts but not on permanent local validation erro
     assert.equal(shouldRefreshGenDownloadAudioUrl({ status: 413 }), false);
 });
 
-test('refreshes an expired YouTube URL once and downloads the same audio track', async () => {
+test('refreshes an expired GenDownload URL once on any platform and downloads the same audio track', async () => {
     const refreshedTrack = { ...selected, url: 'https://cdn.example/fresh-audio' };
     const attempts = [];
     let refreshCalls = 0;
     let cachePrepared = false;
     const outcome = await downloadGenDownloadAudioWithRefresh({
-        platform: 'youtube',
+        platform: 'xvideos',
         selected,
         initialFormat: { ...selected, url: 'https://cdn.example/expired-audio' },
         isAllowed: value => String(value || '').startsWith('https://cdn.example/'),
@@ -88,7 +88,7 @@ test('refreshes an expired YouTube URL once and downloads the same audio track',
     assert.equal(outcome.result.bytes, 12345);
 });
 
-test('does not silently substitute a different audio track during refresh', async () => {
+test('does not silently substitute a different audio track during refresh on a fallback platform', async () => {
     let downloadCalls = 0;
     await assert.rejects(downloadGenDownloadAudioWithRefresh({
         platform: 'youtube',
