@@ -380,12 +380,25 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
     return Object.fromEntries(Object.entries(selected)
         .map(([category, format]) => {
             const publicFormat = publicByInternalId.get(String(format.formatId));
-            return [category, publicFormat ? {
+            if (!publicFormat?.formatId) return [category, null];
+            const baseToken = readSelectionToken(publicFormat.formatId, getSelectionTokenSecret(), 'video');
+            if (!baseToken) return [category, null];
+            // Bind the permission to the exact winning category and source
+            // dimensions. The browser cannot turn a Standard token into HD or
+            // silently request another height.
+            const categoryToken = createSelectionToken({
+                ...baseToken,
+                category,
+                height: Number(format.height),
+                qualityHeight: Number(format.qualityHeight)
+            }, getSelectionTokenSecret());
+            return [category, {
                 ...publicFormat,
+                formatId: categoryToken,
                 qualityHeight: format.qualityHeight,
                 category: format.category,
                 expanded: format.expanded
-            } : null];
+            }];
         })
         .filter(([, format]) => Boolean(format)));
 }
@@ -4226,14 +4239,16 @@ app.post('/api/download-best', async (req, res) => {
     const requestedCategory = String(req.body?.category || '');
     let requestedFormatId = '';
     let requestedTokenEntry = null;
-    if (requestedPublicFormatId) {
-        const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
-        if (!tokenEntry || tokenEntry.sourceUrl !== url) {
-            return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
-        }
-        requestedFormatId = tokenEntry.formatId;
-        requestedTokenEntry = tokenEntry;
+    if (!requestedPublicFormatId) {
+        return res.status(400).json({ error: 'Selecciona una de las calidades ganadoras disponibles en el análisis.' });
     }
+    const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
+    if (!tokenEntry || tokenEntry.sourceUrl !== url ||
+        tokenEntry.category !== requestedCategory || Number(tokenEntry.height) !== height) {
+        return res.status(400).json({ error: 'La selección de calidad caducó o no coincide con la opción elegida. Analiza el enlace otra vez.' });
+    }
+    requestedFormatId = tokenEntry.formatId;
+    requestedTokenEntry = tokenEntry;
 
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
