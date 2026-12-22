@@ -33,8 +33,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install yt-dlp
-        run: python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+      - name: Install Deno JavaScript runtime
+        run: |
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+      - name: Install pinned yt-dlp
+        run: python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
       - name: Verify test harness syntax
         run: node --check test/platform-metadata-audit.js
       - name: Run metadata-only audit
