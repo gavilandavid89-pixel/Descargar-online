@@ -290,7 +290,7 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     assert.match(source, /rawFormatsById/);
     assert.match(source, /getBestProgressiveDirectFormat\(rawFormats, selected\)/);
     assert.match(policy, /isBrowserManagedHeader/);
-    assert.match(policy, /no_eligible_progressive_format_at_selected_height/);
+    assert.match(policy, /selected_format_id_missing/);
     assert.match(policy, /requires_headers/);
     assert.match(source, /raw yt-dlp variant/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
