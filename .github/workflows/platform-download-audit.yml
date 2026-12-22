@@ -1,7 +1,7 @@
 name: Isolated failing-platform end-to-end audits
 
 concurrency:
-  group: platform-support-exclusions-${{ github.event.pull_request.number || github.ref }}
+  group: platform-download-e2e-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 on:
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   platform-e2e:
@@ -98,6 +98,8 @@ jobs:
           retention-days: 30
 
   persist-confirmed-exclusions:
+    permissions:
+      contents: write
     name: Persist confirmed unsupported platform exclusions
     needs: platform-e2e
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
