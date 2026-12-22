@@ -33,6 +33,43 @@ function normalizeDistinctUrl(value) {
         const url = new URL(String(value || ''));
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
         url.hash = '';
+        const host = url.hostname.toLowerCase().replace(/^www\./, '');
+        const parts = url.pathname.split('/').filter(Boolean);
+        let canonicalId = '';
+        if (/(^|\.)xvideos\.(?:com|es)$/.test(host)) {
+            const match = url.pathname.match(/\/video\.?([a-z0-9]+)/i) || url.pathname.match(/\/video([0-9]+)/i);
+            if (match) { url.hostname = 'www.xvideos.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)xhamster(?:\d+)?\.(?:com|one|desi)$/.test(host)) {
+            if (parts[0] === 'movies' && parts[1]) canonicalId = parts[1];
+            else if (parts[0] === 'videos' && parts[1]) canonicalId = parts[1].match(/-([a-z0-9]+)$/i)?.[1] || parts[1];
+            if (canonicalId) { url.hostname = 'xhamster.com'; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)youporn\.com$/.test(host)) {
+            const match = url.pathname.match(/\/watch\/(\d+)/i);
+            if (match) { url.hostname = 'www.youporn.com'; canonicalId = match[1]; url.pathname = '/watch/' + canonicalId; }
+        } else if (/(^|\.)redtube\.com(?:\.br)?$/.test(host)) {
+            const match = url.pathname.match(/\/(\d+)(?:\/|$)/);
+            if (match) { url.hostname = 'www.redtube.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)spankbang\.com$/.test(host)) {
+            if (parts[0] && /^[a-z0-9]+$/i.test(parts[0])) {
+                url.hostname = 'spankbang.com'; canonicalId = parts[0]; url.pathname = '/video/' + canonicalId;
+            }
+        } else if (/(^|\.)xnxx\d*\.com$/.test(host)) {
+            const match = url.pathname.match(/\/video-?([a-z0-9]+)/i);
+            if (match) { url.hostname = 'www.xnxx.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)tube8\.com$/.test(host)) {
+            const id = parts[parts.length - 1];
+            if (id && /^\d+$/.test(id)) { url.hostname = 'www.tube8.com'; canonicalId = id; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)tnaflix\.com$/.test(host)) {
+            const match = url.pathname.match(/video(\d+)/i);
+            if (match) { url.hostname = 'www.tnaflix.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)eporner\.com$/.test(host)) {
+            const match = url.pathname.match(/\/video-([a-z0-9]+)/i);
+            if (match) { url.hostname = 'www.eporner.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        }
+        if (canonicalId) {
+            url.search = '';
+            return url.toString();
+        }
         for (const key of [...url.searchParams.keys()]) {
             const normalized = key.toLowerCase();
             if (normalized.startsWith('utm_') || [
