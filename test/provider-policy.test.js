@@ -295,7 +295,7 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     assert.match(source, /raw yt-dlp variant/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /merge_fallback_requires_server_delivery/);
-    assert.match(source, /: getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
+    assert.match(source, /: await getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
     assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
     assert.match(policy, /format\.fragments/);
     assert.match(policy, /format\.http_headers/);
