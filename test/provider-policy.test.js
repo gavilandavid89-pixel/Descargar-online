@@ -1041,3 +1041,17 @@ test('un desafío de inicio de sesión no se clasifica como contenido privado o 
     assert.equal(classified.availability, 'unknown');
     assert.match(classified.message, /no confirma que la publicación sea privada o esté restringida/);
 });
+
+
+test('E2E descarga todas las opciones de audio devueltas después del análisis y conserva diagnóstico por opción', () => {
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(e2e, /for \(const \[audioIndex,audioSelected\] of audioFormats\.entries\(\)\)/);
+    assert.match(e2e, /\/api\/download-audio/);
+    assert.match(e2e, /p\.audio\.results\.push\(item\)/);
+    assert.match(e2e, /audioProbe\.streams\?\.find\(stream=>stream\.codec_type==='audio'\)/);
+    assert.match(e2e, /p\.audio\.success=passed===audioFormats\.length/);
+    assert.match(e2e, /p\.audio\.partialSuccess=passed>0&&passed<audioFormats\.length/);
+    assert.match(e2e, /Detalle de cada opción de audio/);
+    assert.match(e2e, /tierHeight>=144&&tierHeight<=699/);
+    assert.match(e2e, /tierHeight>=700&&tierHeight<=1439/);
+});
