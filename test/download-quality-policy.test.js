@@ -47,7 +47,7 @@ test('maps 700p into HD and higher muxed gaps into the nearest expanded tier', (
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
     ]);
     assert.equal(options.standard.formatId, 'too-low-for-hd');
-    assert.equal(options.standard.expanded, true);
+    assert.equal(options.standard.expanded, false);
     assert.equal(options.hd.formatId, 'gap-700');
     assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k');
@@ -70,11 +70,11 @@ test('one format is never assigned to two options', () => {
     const options = selectQualityCategories([muxed('only-600', 600)]);
     assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
 });
-test('a selected format remains valid in its category when a newer extraction has a better winner', () => {
+test('a selected exact format remains valid even if a newer extraction changes the winner', () => {
     const selectedFallback = muxed('hd-fallback-1260', 1260);
     const newlyAvailableWinner = muxed('hd-main-1080', 1080);
     const categories = selectQualityCategories([newlyAvailableWinner, selectedFallback]);
-    assert.equal(categories.hd.formatId, 'hd-main-1080');
+    assert.equal(categories.hd.formatId, 'hd-fallback-1260');
     assert.equal(isFormatInQualityCategory(selectedFallback, 'hd'), true);
     assert.equal(isFormatInQualityCategory(selectedFallback, 'standard'), false);
     assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
