@@ -83,7 +83,8 @@ function runYtDlp(url) {
   return new Promise(resolve => {
     const child = spawn(process.env.YTDLP_BINARY || 'yt-dlp', [
       '--no-warnings', '--no-playlist', '--skip-download', '--dump-single-json',
-      '--socket-timeout', '30', '--extractor-retries', '0', '--retries', '0', '--fragment-retries', '0', '--', url
+      '--js-runtimes', 'deno', '--socket-timeout', '15',
+      '--extractor-retries', '2', '--retries', '1', '--fragment-retries', '1', '--', url
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
