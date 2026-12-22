@@ -4486,9 +4486,17 @@ app.post('/api/download-best', async (req, res) => {
                     const refreshedCandidate = refreshedProviderFormats.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
+                    const expectedReportedHeight = Number(providerFormat.providerReportedHeight || providerFormat.height || 0);
+                    const refreshedReportedHeight = Number(refreshedCandidate?.providerReportedHeight || refreshedCandidate?.height || 0);
+                    const expectedReportedWidth = Number(providerFormat.providerReportedWidth || providerFormat.width || 0);
+                    const refreshedReportedWidth = Number(refreshedCandidate?.providerReportedWidth || refreshedCandidate?.width || 0);
+                    const sameReportedDimensions =
+                        (!expectedReportedHeight || !refreshedReportedHeight || expectedReportedHeight === refreshedReportedHeight) &&
+                        (!expectedReportedWidth || !refreshedReportedWidth || expectedReportedWidth === refreshedReportedWidth);
                     const refreshedFormat = refreshedCandidate &&
                         String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
                         String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
+                        sameReportedDimensions &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
                     console.info('[GenDownload refreshed format match]', JSON.stringify({
