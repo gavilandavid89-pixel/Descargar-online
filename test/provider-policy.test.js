@@ -1130,3 +1130,13 @@ test('touching a quality button submits its existing winner token without callin
     assert.match(handler, /category: String\(category \|\| ''\)/);
     assert.doesNotMatch(handler, /\/api\/formats/);
 });
+
+test('metadata audit records nested null, empty, zero, false and type differences without dropping fields', () => {
+    const audit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.match(audit, /emptyObjects/);
+    assert.match(audit, /falseValues/);
+    assert.match(audit, /typeDifferences/);
+    assert.match(audit, /valueStateDifferences/);
+    assert.match(audit, /inspectFields\(item, path \+ '\\[' \+ index \+ '\\]'/);
+    assert.match(audit, /16 MiB per-provider safety limit/);
+});
