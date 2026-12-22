@@ -358,7 +358,7 @@ test('la interfaz presenta solo Estándar, HD y 2K sin exponer detalles técnico
     assert.match(ui, /const categories = \[/);
     assert.match(ui, /\['standard', 'Estándar', 'Descargar'\]/);
     assert.match(ui, /\['hd', 'HD', 'Descargar HD'\]/);
-    assert.match(ui, /\['twoK', '2K', 'Descargar 2K'\]/);
+    assert.match(ui, /\['twoK', 'Ultra', 'Descargar Ultra'\]/);
     assert.doesNotMatch(ui, /const bitrateKbps = Number\(f\.bitrateKbps/);
 });
 
@@ -1091,11 +1091,11 @@ test('video download permissions are bound to the exact winning label and dimens
 
 test('GenDownload stream refresh cannot change the selected format dimensions', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /refreshedCandidate = refreshedInfo\.providerFormats\.find\(format => String\(format\.formatId\) === String\(providerFormat\.formatId\)\)/);
+    assert.match(server, /refreshedCandidate = refreshedProviderFormats\.find\(item =>\s*String\(item\.formatId\) === String\(selected\.formatId\)\s*\)/);
     assert.match(server, /const sameReportedDimensions =/);
     assert.match(server, /expectedReportedHeight === refreshedReportedHeight/);
     assert.match(server, /expectedReportedWidth === refreshedReportedWidth/);
-    assert.match(server, /sameReportedDimensions/);
+    assert.match(server, /sameReportedDimensions/);\n    assert.match(server, /refreshedCandidate\.label[\s\S]*?providerFormat\.label/);\n    assert.match(server, /refreshedCandidate\.ext[\s\S]*?providerFormat\.ext/);
 });
 
 test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
