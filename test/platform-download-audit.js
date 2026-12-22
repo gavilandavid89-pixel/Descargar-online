@@ -102,8 +102,8 @@ function isRateOrAccessBlock(value) {
 async function tryYtDlp(url, dir) {
   const output = path.join(dir, '%(id)s.%(ext)s');
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
-    '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
-    '--extractor-retries', '0', '--socket-timeout', '30',
+    '--no-warnings', '--no-playlist', '--retries', '1', '--fragment-retries', '1',
+    '--extractor-retries', '2', '--js-runtimes', 'deno', '--socket-timeout', '15',
     '--download-sections', '*0-' + CLIP_SECONDS,
     // Prefer a single muxed file; only combine separate tracks when no muxed
     // format is available. Cutting uses stream copy without forced keyframes.
