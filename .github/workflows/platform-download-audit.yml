@@ -52,11 +52,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install media tools
+      - name: Install media tools and pinned yt-dlp
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+          python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
+      - name: Install Deno JavaScript runtime
+        run: |
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
       - name: Install local XVideos creator extractor
         if: matrix.platform == 'xvideos'
         run: |
