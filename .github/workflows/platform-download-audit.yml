@@ -15,6 +15,7 @@ on:
       - main
     paths:
       - 'test/platform-download-audit.js'
+      - 'test/e2e-platform-download.js'
       - 'platform-support-classifier.js'
       - 'test/platform-audit-exclusions.json'
       - '.github/workflows/platform-download-audit.yml'
@@ -73,6 +74,7 @@ jobs:
       - name: Verify audit syntax
         run: |
           node --check test/platform-download-audit.js
+          node --check test/e2e-platform-download.js
           node --check test/merge-platform-audit-exclusions.js
       - name: Run isolated end-to-end test
         env:
