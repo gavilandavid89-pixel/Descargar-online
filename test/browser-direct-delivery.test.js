@@ -59,7 +59,7 @@ test('allows only headers that browsers supply automatically for navigation', ()
     assert.equal(isBrowserManagedHeader('origin'), false);
 });
 
-test('finds another eligible progressive format at the exact selected height', () => {
+test('never replaces the selected winner with another same-height progressive format', () => {
     const selected = { formatId: 'dash-video-only', height: 720 };
     const formats = [
         { ...base, format_id: 'dash-video-only', height: 720, acodec: 'none', protocol: 'https' },
@@ -67,12 +67,25 @@ test('finds another eligible progressive format at the exact selected height', (
         { ...base, format_id: 'progressive-1080', height: 1080, tbr: 1800, url: 'https://cdn.example.test/1080.mp4' }
     ];
     const decision = getBestProgressiveDirectFormat(formats, selected);
-    assert.equal(decision.url, 'https://cdn.example.test/720.mp4');
-    assert.equal(decision.formatId, 'progressive-720');
-    assert.equal(decision.usedAlternateFormat, true);
-    assert.equal(decision.candidateReasons[0].reason, 'missing_embedded_audio');
+    assert.equal(decision.url, null);
+    assert.equal(decision.formatId, 'dash-video-only');
+    assert.equal(decision.usedAlternateFormat, false);
+    assert.equal(decision.reason, 'missing_embedded_audio');
+    assert.deepEqual(decision.candidateReasons, [{ formatId: 'dash-video-only', reason: 'missing_embedded_audio' }]);
 });
 
+test('direct delivery resolves only the exact selected format identity', () => {
+    const selected = { formatId: 'selected', height: 720 };
+    const formats = [
+        { ...base, format_id: 'same-height-alternative', height: 720, url: 'https://cdn.example.test/720.mp4' },
+        { ...base, format_id: 'selected', height: 720, http_headers: { Referer: 'https://source.test' } }
+    ];
+    const decision = getBestProgressiveDirectFormat(formats, selected);
+    assert.equal(decision.url, null);
+    assert.equal(decision.formatId, 'selected');
+    assert.equal(decision.reason, 'requires_headers:referer');
+    assert.equal(decision.usedAlternateFormat, false);
+});
 test('does not downgrade to another resolution or accept an ineligible candidate', () => {
     const selected = { formatId: 'selected', height: 720 };
     const formats = [
