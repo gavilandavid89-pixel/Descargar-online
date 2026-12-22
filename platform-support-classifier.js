@@ -36,7 +36,25 @@ function normalizeDistinctUrl(value) {
         const host = url.hostname.toLowerCase().replace(/^www\./, '');
         const parts = url.pathname.split('/').filter(Boolean);
         let canonicalId = '';
-        if (/(^|\.)xvideos\.(?:com|es)$/.test(host)) {
+        if (/(^|\.)youtube\.com$/.test(host) || host === 'youtu.be') {
+            const id = url.searchParams.get('v') || parts.find((part, index) => ['shorts', 'embed', 'live'].includes(parts[index - 1])) || (host === 'youtu.be' ? parts[0] : '');
+            if (id) { url.hostname = 'www.youtube.com'; url.pathname = '/watch'; url.search = ''; url.searchParams.set('v', id); canonicalId = id; }
+        } else if (/(^|\.)x\.com$/.test(host) || /(^|\.)twitter\.com$/.test(host)) {
+            const match = url.pathname.match(/\/status\/(\d+)/i) || url.pathname.match(/\/i\/videos\/(?:tweet\/)?(\d+)/i);
+            if (match) { url.hostname = 'x.com'; canonicalId = match[1]; url.pathname = '/status/' + canonicalId; }
+        } else if (/(^|\.)pornhub\.com$/.test(host)) {
+            const id = url.searchParams.get('viewkey');
+            if (id) { url.hostname = 'www.pornhub.com'; canonicalId = id; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)redgifs\.com$/.test(host)) {
+            const id = parts[parts.length - 1];
+            if (id) { url.hostname = 'www.redgifs.com'; canonicalId = id.toLowerCase(); url.pathname = '/watch/' + canonicalId; }
+        } else if (/(^|\.)tiktok\.com$/.test(host)) {
+            const match = url.pathname.match(/\/video\/(\d+)/i);
+            if (match) { url.hostname = 'www.tiktok.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
+        } else if (/(^|\.)instagram\.com$/.test(host)) {
+            const match = url.pathname.match(/\/(?:reel|p|tv)\/([a-z0-9_-]+)/i);
+            if (match) { url.hostname = 'www.instagram.com'; canonicalId = match[1].toLowerCase(); url.pathname = '/p/' + canonicalId; }
+        } else if (/(^|\.)xvideos\.(?:com|es)$/.test(host)) {
             const match = url.pathname.match(/\/video\.?([a-z0-9]+)/i) || url.pathname.match(/\/video([0-9]+)/i);
             if (match) { url.hostname = 'www.xvideos.com'; canonicalId = match[1]; url.pathname = '/video/' + canonicalId; }
         } else if (/(^|\.)xhamster(?:\d+)?\.(?:com|one|desi)$/.test(host)) {
