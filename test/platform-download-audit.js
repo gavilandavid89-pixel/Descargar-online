@@ -325,7 +325,8 @@ async function tryGenDownload(url, dir) {
       genDownload: samples[0]?.genDownload || null
     });
     console.log(platform + ': ' + supportClassification.status.toUpperCase() +
-      ' (' + supportClassification.qualifyingDistinctLinks + '/2 conclusive links)');
+      ' (' + supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
+      ' links explicitly rejected by both providers; minimum 2 and all must reject)');
   }
 
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2));
