@@ -15,6 +15,10 @@ const CASES = [
   ['xhamster', 'https://de.xhamster.com/videos/skinny-girl-fucks-herself-hard-in-the-forest-xhnBJZx'],
   ['xhamster', 'https://xhamster20.desi/videos/my-verification-video-scottishmistress23-11937369'],
   ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=1331683002'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=ph5af5fef7c2aa7'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=ph601dc30bae19a'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=ph557bbb6676d2d'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
   ['xvideos', 'https://www.xvideos.com/video65982001/what_s_her_name'],
   ['xvideos', 'https://www.xvideos.com/video4588838/biker_takes_his_girl'],
@@ -32,6 +36,9 @@ const CASES = [
   ['spankbang', 'http://m.spankbang.com/1o2de/video/can+t+remember+her+name'],
   ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'],
   ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'],
+  ['eporner', 'https://www.eporner.com/video-FJsA19J3Y3H/one-of-the-greats/'],
+  ['tnaflix', 'https://www.tnaflix.com/porn-stars/Carmella-Decesare-striptease/video553878'],
+  ['tube8', ''],
   ['xnxx', 'http://www.xnxx.com/video-55awb78/skyrim_test_video'],
   ['xnxx', 'http://video.xnxx.com/video1135332/lida_naked_funny_actress_5_']
 ];
