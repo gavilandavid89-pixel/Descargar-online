@@ -91,7 +91,7 @@ test('refreshes an expired GenDownload URL once on any platform and downloads th
 test('does not silently substitute a different audio track during refresh on a fallback platform', async () => {
     let downloadCalls = 0;
     await assert.rejects(downloadGenDownloadAudioWithRefresh({
-        platform: 'youtube',
+        platform: 'xvideos',
         selected,
         initialFormat: { ...selected, url: 'https://cdn.example/expired-audio' },
         isAllowed: () => true,
