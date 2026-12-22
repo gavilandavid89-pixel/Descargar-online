@@ -38,6 +38,14 @@ test('tracking parameters and fragments do not make one content URL count twice'
     assert.equal(result.status, 'inconclusive');
 });
 
+test('one inconclusive or supported sample prevents a platform-wide unsupported classification', () => {
+    const conclusiveA = { inputUrl: 'https://example.test/a', ytDlp: unsupported, genDownload: unsupported };
+    const conclusiveB = { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: unsupported };
+    const inconclusiveC = { inputUrl: 'https://example.test/c', ytDlp: unsupported, genDownload: temporary };
+    assert.equal(classifyPlatformSupport([conclusiveA, conclusiveB, inconclusiveC]).status, 'inconclusive');
+    assert.equal(classifyPlatformSupport([conclusiveA, conclusiveB, { ...conclusiveB, inputUrl: 'https://example.test/d', ytDlp: supported }]).status, 'supported');
+});
+
 test('403, 429, 502, timeouts and restricted content are not unsupported evidence', () => {
     assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 403 }), 'temporary_or_content_restricted');
     assert.equal(providerFailureClass({ status: 'http_error', httpStatus: 429 }), 'temporary_or_content_restricted');
