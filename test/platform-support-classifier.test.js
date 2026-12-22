@@ -26,6 +26,17 @@ test('does not count repeated copies of the same link twice', () => {
     assert.equal(result.qualifyingDistinctLinks, 1);
 });
 
+test('short-link and canonical URLs for the same platform post count as one sample', () => {
+    assert.equal(
+        fingerprintDistinctUrl('https://youtu.be/abc123XYZ89'),
+        fingerprintDistinctUrl('https://www.youtube.com/shorts/abc123XYZ89')
+    );
+    assert.equal(
+        fingerprintDistinctUrl('https://twitter.com/creator/status/1234567890123456789'),
+        fingerprintDistinctUrl('https://x.com/creator/status/1234567890123456789')
+    );
+});
+
 test('mirror domains and alternate paths for the same video ID count as one sample', () => {
     assert.equal(
         fingerprintDistinctUrl('https://www.xvideos.com/video4588838/biker_takes_his_girl'),
