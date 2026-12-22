@@ -1095,7 +1095,9 @@ test('GenDownload stream refresh cannot change the selected format dimensions', 
     assert.match(server, /const sameReportedDimensions =/);
     assert.match(server, /expectedReportedHeight === refreshedReportedHeight/);
     assert.match(server, /expectedReportedWidth === refreshedReportedWidth/);
-    assert.match(server, /sameReportedDimensions/);\n    assert.match(server, /refreshedCandidate\.label[\s\S]*?providerFormat\.label/);\n    assert.match(server, /refreshedCandidate\.ext[\s\S]*?providerFormat\.ext/);
+    assert.match(server, /sameReportedDimensions/);
+    assert.match(server, /refreshedCandidate\.label[\s\S]*?providerFormat\.label/);
+    assert.match(server, /refreshedCandidate\.ext[\s\S]*?providerFormat\.ext/);
 });
 
 test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
