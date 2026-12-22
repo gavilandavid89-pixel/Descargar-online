@@ -67,8 +67,15 @@ function classifyPlatformSupport(samples) {
     const conclusive = [...byUrl.values()].filter(result =>
         result.ytDlp === 'unsupported' && result.genDownload === 'unsupported'
     ).length;
-    if (conclusive >= 2) {
-        return { status: 'unsupported', qualifyingDistinctLinks: conclusive, requiredDistinctLinks: 2 };
+    const allDistinctLinksConclusive = byUrl.size >= 2 && conclusive === byUrl.size;
+    if (allDistinctLinksConclusive) {
+        return {
+            status: 'unsupported',
+            qualifyingDistinctLinks: conclusive,
+            testedDistinctLinks: byUrl.size,
+            requiredDistinctLinks: 2,
+            rule: 'every_tested_distinct_link_rejected_by_both_providers'
+        };
     }
     if ([...byUrl.values()].some(result => result.ytDlp === 'supported' || result.genDownload === 'supported')) {
         return { status: 'supported', qualifyingDistinctLinks: conclusive, requiredDistinctLinks: 2 };
