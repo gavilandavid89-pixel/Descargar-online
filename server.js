@@ -35,6 +35,7 @@ const app = express();
 const pipelineAsync = promisify(pipeline);
 const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
+const GENDOWNLOAD_STREAM_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
 const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 * 60 * 1000;
 // Audio choices must survive a long video download; the source metadata can be refreshed on use.
 const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -3484,7 +3485,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 response = await fetch(current, {
                     redirect: 'manual', signal: connectTimeout.signal,
                     headers: {
-                        'User-Agent': 'MediaGrabPro/1.0',
+                        'User-Agent': GENDOWNLOAD_STREAM_USER_AGENT,
                         Accept: '*/*',
                         'Accept-Encoding': 'identity',
                         Range: 'bytes=' + offset + '-'
@@ -3656,7 +3657,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
     };
     const clearPhaseTimer = () => { clearTimeout(phaseTimer); phaseTimer = null; };
     const requestHeaders = {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'User-Agent': GENDOWNLOAD_STREAM_USER_AGENT,
         Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
         'Accept-Encoding': 'identity'
     };
