@@ -35,9 +35,13 @@ function isPublicAddress(address) {
   if (family === 6) {
     const value = address.toLowerCase();
     if (value === '::' || value === '::1' || value.startsWith('fc') || value.startsWith('fd') ||
-        /^fe[89ab]/.test(value) || value.startsWith('ff') || value.startsWith('2001:db8')) return false;
-    const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    return mapped ? isPublicAddress(mapped[1]) : true;
+        /^fe[89ab]/.test(value) || value.startsWith('fec') || value.startsWith('ff') ||
+        value.startsWith('2001:db8')) return false;
+    if (value.startsWith('::ffff:')) {
+      const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+      return mapped ? isPublicAddress(mapped[1]) : false;
+    }
+    return true;
   }
   return false;
 }
