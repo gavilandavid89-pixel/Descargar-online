@@ -218,7 +218,7 @@ function cleanInputUrl(value) {
         seen.add(identity);
         return true;
       } catch { return false; }
-    }).slice(0, 4);
+    });
 
     console.log('Auditing', platform, 'with', urls.length, 'distinct link(s)');
     const samples = [];
