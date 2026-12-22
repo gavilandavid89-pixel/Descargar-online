@@ -38,6 +38,7 @@ const CASES = [
   ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'],
   ['eporner', 'https://www.eporner.com/video-FJsA19J3Y3H/one-of-the-greats/'],
   ['tnaflix', 'https://www.tnaflix.com/porn-stars/Carmella-Decesare-striptease/video553878'],
+  ['tnaflix', 'https://www.tnaflix.com/amateur-porn/bunzHD-Ms.Donk/video358632'],
   ['tube8', ''],
   ['xnxx', 'http://www.xnxx.com/video-55awb78/skyrim_test_video'],
   ['xnxx', 'http://video.xnxx.com/video1135332/lida_naked_funny_actress_5_']
