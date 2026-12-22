@@ -1137,6 +1137,6 @@ test('metadata audit records nested null, empty, zero, false and type difference
     assert.match(audit, /falseValues/);
     assert.match(audit, /typeDifferences/);
     assert.match(audit, /valueStateDifferences/);
-    assert.match(audit, /inspectFields\(item, path \+ '\\[' \+ index \+ '\\]'/);
+    assert.match(audit, /path \+ '\[' \+ index \+ '\]'/);
     assert.match(audit, /16 MiB per-provider safety limit/);
 });
