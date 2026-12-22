@@ -71,13 +71,17 @@ test('one format is never assigned to two options', () => {
     assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
 });
 test('a selected exact format remains valid even if a newer extraction changes the winner', () => {
-    const selectedFallback = muxed('hd-fallback-1260', 1260);
-    const newlyAvailableWinner = muxed('hd-main-1080', 1080);
-    const categories = selectQualityCategories([newlyAvailableWinner, selectedFallback]);
-    assert.equal(categories.hd.formatId, 'hd-fallback-1260');
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'hd'), true);
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'standard'), false);
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
+    const previouslySelected = muxed('hd-main-1080', 1080);
+    const newlyAvailableWinner = muxed('hd-better-1260', 1260);
+    const categories = selectQualityCategories([previouslySelected, newlyAvailableWinner]);
+    assert.equal(categories.hd.formatId, 'hd-better-1260');
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'hd'), true);
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'standard'), false);
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'twoK'), false);
+    assert.equal(
+        selectExactVideoFormat([previouslySelected, newlyAvailableWinner], 1080, 'hd-main-1080').formatId,
+        'hd-main-1080'
+    );
 });
 
 test('exact category membership includes expanded muxed ranges without overlap', () => {
