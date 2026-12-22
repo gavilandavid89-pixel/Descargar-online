@@ -133,9 +133,19 @@ function runYtDlp(url) {
       '--extractor-retries', '2', '--retries', '1', '--fragment-retries', '1', '--', url
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
+    let stdoutBytes = 0;
+    let stdoutOverflow = false;
     let stderr = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), Math.max(30000, Number(process.env.YTDLP_METADATA_TIMEOUT_MS) || 180000));
-    child.stdout.on('data', chunk => { if (stdout.length < 8 * 1024 * 1024) stdout += chunk.toString(); });
+    child.stdout.on('data', chunk => {
+      if (stdoutBytes + chunk.length > MAX_PROVIDER_BYTES) {
+        stdoutOverflow = true;
+        child.kill('SIGKILL');
+        return;
+      }
+      stdoutBytes += chunk.length;
+      stdout += chunk.toString();
+    });
     child.stderr.on('data', chunk => { if (stderr.length < 64 * 1024) stderr += chunk.toString(); });
     child.on('error', error => {
       clearTimeout(timer);
@@ -143,9 +153,9 @@ function runYtDlp(url) {
     });
     child.on('close', code => {
       clearTimeout(timer);
+      if (stdoutOverflow) return resolve({ status: 'error', exitCode: code, error: 'yt-dlp JSON exceeded the 16 MiB audit safety limit', metadata: null });
       if (code !== 0) return resolve({ status: 'error', exitCode: code, error: redactDiagnosticText(stderr.slice(-12000)), metadata: null });
       try {
-        if (stdout.length >= MAX_PROVIDER_BYTES) throw new Error('yt-dlp JSON exceeded the 16 MiB audit safety limit');
         const parsed = JSON.parse(stdout);
         resolve({
           status: 'ok', exitCode: 0,
@@ -158,6 +168,31 @@ function runYtDlp(url) {
       }
     });
   });
+}
+
+async function readLimitedBody(response, maxBytes) {
+  const declaredSize = Number(response.headers.get('content-length') || 0);
+  if (declaredSize > maxBytes) throw new Error('GenDownload response exceeded the 16 MiB audit safety limit');
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks = [];
+  let received = 0;
+  try {
+    while (true) {
+      const item = await reader.read();
+      if (item.done) break;
+      const chunk = Buffer.from(item.value || []);
+      received += chunk.length;
+      if (received > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error('GenDownload response exceeded the 16 MiB audit safety limit');
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return Buffer.concat(chunks, received).toString('utf8');
 }
 
 async function runGenDownload(url) {
@@ -173,10 +208,7 @@ async function runGenDownload(url) {
       redirect: 'error',
       signal: controller.signal
     });
-    const raw = await response.text();
-    if (Buffer.byteLength(raw, 'utf8') > MAX_PROVIDER_BYTES) {
-      return { status: 'error', httpStatus: response.status, elapsedMs: Date.now() - startedAt, error: 'GenDownload response exceeded the 16 MiB audit safety limit', metadata: null };
-    }
+    const raw = await readLimitedBody(response, MAX_PROVIDER_BYTES);
     let payload;
     try { payload = JSON.parse(raw); } catch { payload = { nonJsonBody: raw }; }
     return {
