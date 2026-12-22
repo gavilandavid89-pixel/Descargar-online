@@ -1065,3 +1065,15 @@ test('las auditorías consumen todos los enlaces distintos configurados, sin tru
         assert.doesNotMatch(source, /\.slice\(0,\s*4\)/);
     }
 });
+
+test('GenDownload refreshes stale video stream URLs after 404/410 and timeouts on every supported platform', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('const refreshableStreamFailure = providerError &&');
+    const end = source.indexOf('if (!received && refreshableStreamFailure &&', start);
+    assert.ok(start >= 0 && end > start, 'la decisión de renovar debe existir');
+    const decision = source.slice(start, end);
+    assert.match(decision, /GENDOWNLOAD_HTTP_\(\?:404\|410\|5\\d\\d\)/);
+    assert.match(decision, /GENDOWNLOAD_\(\?:HEADERS\|FIRST_BYTE\|SOCKET_IDLE\|BODY_IDLE\)_TIMEOUT/);
+    assert.doesNotMatch(decision, /platform === 'youtube'/);
+    assert.match(source, /error\.status = status/);
+});
