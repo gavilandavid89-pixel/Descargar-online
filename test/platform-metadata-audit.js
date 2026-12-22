@@ -302,7 +302,8 @@ function cleanInputUrl(value) {
       (sample.genDownload.httpStatus ? '(' + sample.genDownload.httpStatus + ')' : '')
     ).join(' | ');
     return item.platform + ': ' + item.status.toUpperCase() +
-      ' (' + (item.supportClassification?.qualifyingDistinctLinks || 0) + '/2 confirmed links)' +
+      ' (' + (item.supportClassification?.qualifyingDistinctLinks || 0) + '/' +
+      (item.supportClassification?.testedDistinctLinks || 0) + ' links explicitly rejected by both providers; minimum 2 and all must reject)' +
       (details ? ' — ' + details : '');
   });
   console.log(summary.join('\n'));
