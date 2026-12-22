@@ -1055,3 +1055,13 @@ test('E2E descarga todas las opciones de audio devueltas después del análisis 
     assert.match(e2e, /tierHeight>=144&&tierHeight<=699/);
     assert.match(e2e, /tierHeight>=700&&tierHeight<=1439/);
 });
+
+
+test('las auditorías consumen todos los enlaces distintos configurados, sin truncarlos a cuatro', () => {
+    for (const file of ['platform-download-audit.js', 'platform-metadata-audit.js']) {
+        const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+        assert.match(source, /PLATFORM_AUDIT_EXTRA_URLS_JSON/);
+        assert.match(source, /fingerprintDistinctUrl/);
+        assert.doesNotMatch(source, /\.slice\(0,\s*4\)/);
+    }
+});
