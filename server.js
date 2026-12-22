@@ -3297,9 +3297,9 @@ async function getBrowserDirectDecision(_url, _platform, selected, _signal, info
     if (context.providerName === 'yt-dlp') {
         const rawFormats = Array.from(context.rawFormatsById?.values() || []);
         if (!rawFormats.length) return { url: null, reason: 'yt_dlp_raw_formats_missing' };
-        // Keep the requested resolution, but inspect every raw yt-dlp variant
-        // at that exact height. A video-only DASH selection must not hide a
-        // complete progressive alternative at the same quality.
+        // Direct delivery is permitted only for the exact analyzed winner.
+        // If that identity is segmented or needs private headers, use the
+        // server-side exact-format path; never substitute another same-height ID.
         const decision = getBestProgressiveDirectFormat(rawFormats, selected);
         if (!decision.url) return decision;
         let parsed;
