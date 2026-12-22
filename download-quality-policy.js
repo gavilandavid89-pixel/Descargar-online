@@ -120,46 +120,33 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
     const available = getSelectableVideoFormats(formats);
     const unresolved = allCandidates.filter(mayContainMuxedVideo);
     const definitions = [
-        { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 699 },
-        { key: 'hd', min: 700, max: 1080, fallbackMin: 1081, fallbackMax: 1439 },
+        { key: 'standard', min: 144, max: 699 },
+        { key: 'hd', min: 700, max: 1439 },
         { key: 'twoK', min: 1440, max: 4320 }
     ];
     const result = {};
     for (const definition of definitions) {
-        const main = available.filter(format => {
+        // Exactly one deterministic winner per label: the highest verified
+        // quality in the complete, non-overlapping range. No preferred subrange
+        // may hide a higher valid candidate in the same label.
+        const candidates = available.filter(format => {
             const height = getQualityHeight(format);
             return height >= definition.min && height <= definition.max;
         }).sort((a, b) => compareFormats(a, b, platform));
-        let selected = main[0] || null;
-        let expanded = false;
-        let selectedRange = selected ? 'main' : '';
-        if (!selected && Number.isInteger(definition.fallbackMin)) {
-            const fallback = available.filter(format => {
-                const height = getQualityHeight(format);
-                return height >= definition.fallbackMin && height <= definition.fallbackMax;
-            }).sort((a, b) => compareFormats(a, b, platform));
-            selected = fallback[0] || null;
-            expanded = Boolean(selected);
-            selectedRange = selected ? 'fallback' : '';
-        }
+        const selected = candidates[0] || null;
         if (!selected) continue;
 
         const selectedHeight = getQualityHeight(selected);
         const unresolvedCouldBeatSelection = unresolved.some(candidate => {
             const height = getCandidateQualityHeight(candidate);
             if (!height) return true;
-            if (definition.key === 'twoK') return height >= 1440 && height >= selectedHeight;
-            if (selectedRange === 'main') {
-                return height >= definition.min && height <= definition.max && height >= selectedHeight;
-            }
-            if (height >= definition.min && height <= definition.max) return true;
-            return height >= definition.fallbackMin && height <= definition.fallbackMax && height >= selectedHeight;
+            return height >= definition.min && height <= definition.max && height >= selectedHeight;
         });
         if (unresolvedCouldBeatSelection) continue;
 
         result[definition.key] = {
             ...selected, qualityHeight: selectedHeight,
-            category: definition.key, expanded
+            category: definition.key, expanded: false
         };
     }
     return result;
