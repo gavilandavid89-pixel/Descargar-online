@@ -1139,4 +1139,7 @@ test('metadata audit records nested null, empty, zero, false and type difference
     assert.match(audit, /valueStateDifferences/);
     assert.match(audit, /path \+ '\[' \+ index \+ '\]'/);
     assert.match(audit, /16 MiB per-provider safety limit/);
+    assert.match(audit, /stdoutOverflow/);
+    assert.match(audit, /async function readLimitedBody/);
+    assert.match(audit, /reader\.cancel\(\)/);
 });
