@@ -1108,3 +1108,15 @@ test('GenDownload browser probe validates allowlisted public hosts and every red
     assert.doesNotMatch(probe, /redirect: 'follow'/);
     assert.match(probe, /provider_redirect_limit/);
 });
+
+test('touching a quality button submits its existing winner token without calling the analysis endpoint again', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('function ejecutarDescargaDirecta(');
+    const end = ui.indexOf('let transcriptionJobId', start);
+    const handler = ui.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(handler, /form\.action = '\/api\/download-best'/);
+    assert.match(handler, /formatId: String\(formatId \|\| ''\)/);
+    assert.match(handler, /category: String\(category \|\| ''\)/);
+    assert.doesNotMatch(handler, /\/api\/formats/);
+});
