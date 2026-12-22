@@ -259,7 +259,7 @@ async function tryGenDownload(url, dir) {
         seen.add(identity);
         return true;
       } catch { return false; }
-    }).slice(0, 4);
+    });
 
     const samples = [];
     for (let index = 0; index < urls.length; index++) {
