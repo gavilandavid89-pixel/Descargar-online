@@ -75,17 +75,22 @@ function sanitize(value, key = '') {
   return String(value);
 }
 
-function inspectFields(value, path = 'root', audit = { present: [], nulls: [], emptyStrings: [], emptyArrays: [], zeros: [], types: [] }) {
+function inspectFields(value, path = 'root', audit = {
+  present: [], nulls: [], emptyStrings: [], emptyArrays: [], emptyObjects: [], zeros: [], falseValues: [], types: []
+}) {
   audit.present.push(path);
   audit.types.push({ path, type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value });
   if (value === null) audit.nulls.push(path);
   else if (value === '') audit.emptyStrings.push(path);
   else if (value === 0) audit.zeros.push(path);
+  else if (value === false) audit.falseValues.push(path);
   else if (Array.isArray(value)) {
     if (value.length === 0) audit.emptyArrays.push(path);
     value.forEach((item, index) => inspectFields(item, path + '[' + index + ']', audit));
   } else if (value && typeof value === 'object') {
-    for (const [childKey, childValue] of Object.entries(value)) {
+    const entries = Object.entries(value);
+    if (entries.length === 0) audit.emptyObjects.push(path);
+    for (const [childKey, childValue] of entries) {
       inspectFields(childValue, path + '.' + childKey, audit);
     }
   }
@@ -95,12 +100,28 @@ function inspectFields(value, path = 'root', audit = { present: [], nulls: [], e
 function compareFieldPresence(left, right) {
   const a = new Set(left?.present || []);
   const b = new Set(right?.present || []);
+  const leftTypes = new Map((left?.types || []).map(item => [item.path, item.type]));
+  const rightTypes = new Map((right?.types || []).map(item => [item.path, item.type]));
+  const shared = [...a].filter(path => b.has(path));
+  const onlyState = (field, side, otherSide) => {
+    const own = new Set(side?.[field] || []);
+    const other = new Set(otherSide?.[field] || []);
+    return [...own].filter(path => !other.has(path));
+  };
   return {
     onlyYtDlp: [...a].filter(path => !b.has(path)),
     onlyGenDownload: [...b].filter(path => !a.has(path)),
-    common: [...a].filter(path => b.has(path)).length,
+    common: shared.length,
     onlyYtDlpCount: [...a].filter(path => !b.has(path)).length,
-    onlyGenDownloadCount: [...b].filter(path => !a.has(path)).length
+    onlyGenDownloadCount: [...b].filter(path => !a.has(path)).length,
+    typeDifferences: shared.filter(path => leftTypes.get(path) !== rightTypes.get(path))
+      .map(path => ({ path, ytDlpType: leftTypes.get(path), genDownloadType: rightTypes.get(path) })),
+    valueStateDifferences: Object.fromEntries([
+      'nulls', 'emptyStrings', 'emptyArrays', 'emptyObjects', 'zeros', 'falseValues'
+    ].map(field => [field, {
+      onlyYtDlp: onlyState(field, left, right),
+      onlyGenDownload: onlyState(field, right, left)
+    }]))
   };
 }
 
@@ -216,7 +237,7 @@ function cleanInputUrl(value) {
     generatedAt: new Date().toISOString(),
     purpose: 'Metadata-only provider comparison. No media files are downloaded.',
     supportRule: 'A platform is unsupported only after two distinct public links are explicitly rejected as unsupported by both yt-dlp and GenDownload. Temporary, access-restricted, deleted-content and ambiguous failures are inconclusive.',
-    redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays and zero values are audited separately.',
+    redaction: 'All returned metadata fields and array entries are retained. Media URLs are reduced to protocol and host; credential-like fields and diagnostic URL query strings are redacted. Null, absent, empty strings, empty arrays, empty objects, false and zero values plus type mismatches are audited separately.',
     completeness: 'The report stores the complete parsed metadata payload subject only to a 16 MiB per-provider safety limit; it does not truncate object depth, field count, array length or string values.',
     genDownloadTimeoutMs: Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000),
     excludedPlatforms: [...excludedPlatforms],
