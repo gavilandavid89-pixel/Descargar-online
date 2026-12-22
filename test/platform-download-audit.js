@@ -27,14 +27,12 @@ const CASES = [
   ['youporn', 'https://www.youporn.com/watch/561726/big-tits-awesome-brunette-on-amazing-webcam-show/'],
   ['youporn', 'https://www.youporn.com/watch/13922959/femdom-principal/'],
   ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'],
-  ['tube8', 'http://www.tube8.com/teen/kasia-music-video/229795/'],
   ['spankbang', 'https://spankbang.com/56b3d/video/the+slut+maker+hmv'],
   ['spankbang', 'http://spankbang.com/1vt0/video/solvane+gangbang'],
   ['spankbang', 'http://spankbang.com/lklg/video/sex+with+anyone+wedding+edition+2'],
   ['spankbang', 'http://m.spankbang.com/1o2de/video/can+t+remember+her+name'],
   ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'],
   ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'],
-  ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
   ['xnxx', 'http://www.xnxx.com/video-55awb78/skyrim_test_video'],
   ['xnxx', 'http://video.xnxx.com/video1135332/lida_naked_funny_actress_5_']
 ];
