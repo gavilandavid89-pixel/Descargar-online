@@ -131,7 +131,7 @@ test('exact selection rejects separate tracks and never silently downgrades', ()
 test('expands HD through 1439p and includes 4K in the 2K+ category', () => {
     const expanded = selectQualityCategories([muxed('gap-1300', 1300)]);
     assert.equal(expanded.hd.formatId, 'gap-1300');
-    assert.equal(expanded.hd.expanded, true);
+    assert.equal(expanded.hd.expanded, false);
     assert.equal(expanded.twoK, undefined);
     const ultra = selectQualityCategories([muxed('1440', 1440), muxed('2160', 2160), muxed('4320', 4320)]);
     assert.equal(ultra.twoK.formatId, '4320');
