@@ -67,7 +67,12 @@ async function downloadVideo(url, format, filename) {
     const response = await fetch(BASE_URL + '/api/download-best', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url, height: Number(format.height), formatId: String(format.formatId) }),
+        body: JSON.stringify({
+            url,
+            height: Number(format.height),
+            formatId: String(format.formatId),
+            category: String(format.category)
+        }),
         signal: AbortSignal.timeout(240000),
         redirect: 'follow'
     });
@@ -228,8 +233,28 @@ async function runOne(rawUrl, index) {
         if (!formats.length) throw new Error('/api/formats no devolvió calidades.');
         const ordered = sortQuality(formats);
         item.formats = { count: formats.length, items: ordered.map(formatSummary) };
-        const selected = ordered.find(format => Number(format.height) > 0 && format.formatId);
-        if (!selected) throw new Error('No hay un formato con resolución y token de descarga.');
+
+        // Use the same category-specific winning token as the browser UI.
+        const options = formatResult.data.downloadOptions && typeof formatResult.data.downloadOptions === 'object'
+            ? formatResult.data.downloadOptions : {};
+        const categoryOrder = ['twoK', 'hd', 'standard'];
+        const selectedCategory = categoryOrder.find(category => {
+            const option = options[category];
+            const height = Number(option?.height);
+            const width = Number(option?.width);
+            const qualityHeight = Number(option?.qualityHeight) ||
+                (width > 0 && height > 0 ? Math.min(width, height) : height);
+            const inCategory = category === 'standard'
+                ? qualityHeight >= 144 && qualityHeight <= 699
+                : category === 'hd'
+                    ? qualityHeight >= 700 && qualityHeight <= 1439
+                    : qualityHeight >= 1440 && qualityHeight <= 4320;
+            return Boolean(option?.formatId) && Number.isInteger(height) && height >= 1 &&
+                height <= 4320 && Number.isInteger(qualityHeight) && inCategory;
+        });
+        const selected = selectedCategory ? { ...options[selectedCategory], category: selectedCategory } : null;
+        if (!selected) throw new Error('No hay una opción ganadora categorizada con token de descarga vigente.');
+        item.selectedCategory = selectedCategory;
         item.selectedFormat = formatSummary(selected);
         const downloaded = await downloadVideo(targetUrl, selected, String(index + 1).padStart(2, '0') + '-' + id);
         item.download = { status: 'ok', ...downloaded };

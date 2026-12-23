@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, isAdvertisableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
+const { getQualityHeight, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -20,36 +20,43 @@ test('uses the short edge for portrait and landscape quality tiers', () => {
     assert.equal(getQualityHeight({ width: 720, height: 1280 }), 720);
     assert.equal(getQualityHeight({ width: 1920, height: 1080 }), 1080);
 });
-test('main ranges win even when upward fallbacks have a higher resolution', () => {
+test('each label selects its highest verified resolution across the complete range', () => {
     const options = selectQualityCategories([
         muxed('standard-480', 480), muxed('standard-600', 600),
         muxed('hd-1080', 1080), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
     ]);
-    assert.equal(options.standard.formatId, 'standard-480');
+    assert.equal(options.standard.formatId, 'standard-600');
     assert.equal(options.standard.expanded, false);
-    assert.equal(options.hd.formatId, 'hd-1080');
+    assert.equal(options.hd.formatId, 'hd-1260');
     assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
-test('expands upward only when the main range is empty', () => {
+test('full label ranges are used without hidden preferred subranges', () => {
     const options = selectQualityCategories([
         muxed('standard-600', 600), muxed('hd-1260', 1260), muxed('2k-1440', 1440)
     ]);
     assert.equal(options.standard.formatId, 'standard-600');
-    assert.equal(options.standard.expanded, true);
+    assert.equal(options.standard.expanded, false);
     assert.equal(options.hd.formatId, 'hd-1260');
-    assert.equal(options.hd.expanded, true);
+    assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k-1440');
 });
-test('never descends, crosses categories, or fills gaps', () => {
+test('maps 700p into HD and higher muxed gaps into the nearest expanded tier', () => {
     const options = selectQualityCategories([
         muxed('below-standard', 120), muxed('gap-700', 700),
         muxed('too-low-for-hd', 600), muxed('2k', 1440)
     ]);
     assert.equal(options.standard.formatId, 'too-low-for-hd');
-    assert.equal(options.standard.expanded, true);
-    assert.equal(options.hd, undefined);
+    assert.equal(options.standard.expanded, false);
+    assert.equal(options.hd.formatId, 'gap-700');
+    assert.equal(options.hd.expanded, false);
     assert.equal(options.twoK.formatId, '2k');
+    const gap700 = selectQualityCategories([muxed('muxed-700', 700)]);
+    assert.equal(gap700.hd.formatId, 'muxed-700');
+    assert.equal(gap700.hd.expanded, false);
+    const gap1300 = selectQualityCategories([muxed('muxed-1300', 1300)]);
+    assert.equal(gap1300.hd.formatId, 'muxed-1300');
+    assert.equal(gap1300.hd.expanded, false);
 });
 test('chooses the highest combined format inside each category', () => {
     const options = selectQualityCategories([
@@ -63,20 +70,24 @@ test('one format is never assigned to two options', () => {
     const options = selectQualityCategories([muxed('only-600', 600)]);
     assert.deepEqual(Object.values(options).map(format => format.formatId), ['only-600']);
 });
-test('a selected format remains valid in its category when a newer extraction has a better winner', () => {
-    const selectedFallback = muxed('hd-fallback-1260', 1260);
-    const newlyAvailableWinner = muxed('hd-main-1080', 1080);
-    const categories = selectQualityCategories([newlyAvailableWinner, selectedFallback]);
-    assert.equal(categories.hd.formatId, 'hd-main-1080');
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'hd'), true);
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'standard'), false);
-    assert.equal(isFormatInQualityCategory(selectedFallback, 'twoK'), false);
+test('a selected exact format remains valid even if a newer extraction changes the winner', () => {
+    const previouslySelected = muxed('hd-main-1080', 1080);
+    const newlyAvailableWinner = muxed('hd-better-1260', 1260);
+    const categories = selectQualityCategories([previouslySelected, newlyAvailableWinner]);
+    assert.equal(categories.hd.formatId, 'hd-better-1260');
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'hd'), true);
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'standard'), false);
+    assert.equal(isFormatInQualityCategory(previouslySelected, 'twoK'), false);
+    assert.equal(
+        selectExactVideoFormat([previouslySelected, newlyAvailableWinner], 1080, 'hd-main-1080').formatId,
+        'hd-main-1080'
+    );
 });
 
-test('exact category membership preserves the intentional quality gaps', () => {
+test('exact category membership includes expanded muxed ranges without overlap', () => {
     assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'standard'), false);
-    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), false);
-    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), false);
+    assert.equal(isFormatInQualityCategory(muxed('gap-700', 700), 'hd'), true);
+    assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'hd'), true);
     assert.equal(isFormatInQualityCategory(muxed('gap-1300', 1300), 'twoK'), false);
     assert.equal(isFormatInQualityCategory(muxed('2k-1440', 1440), 'twoK'), true);
 });
@@ -121,10 +132,11 @@ test('exact selection rejects separate tracks and never silently downgrades', ()
         error => error.code === 'EXACT_QUALITY_UNAVAILABLE');
 });
 
-test('does not stretch HD into the 1261–1439p gap, and includes 4K in the 2K+ category', () => {
-    const gap = selectQualityCategories([muxed('gap-1300', 1300)]);
-    assert.equal(gap.hd, undefined);
-    assert.equal(gap.twoK, undefined);
+test('expands HD through 1439p and includes 4K in the Ultra category', () => {
+    const expanded = selectQualityCategories([muxed('gap-1300', 1300)]);
+    assert.equal(expanded.hd.formatId, 'gap-1300');
+    assert.equal(expanded.hd.expanded, false);
+    assert.equal(expanded.twoK, undefined);
     const ultra = selectQualityCategories([muxed('1440', 1440), muxed('2160', 2160), muxed('4320', 4320)]);
     assert.equal(ultra.twoK.formatId, '4320');
     assert.equal(ultra.twoK.qualityHeight, 4320);
@@ -146,13 +158,13 @@ test('does not expose a lower option while a higher candidate in that category i
     assert.equal(allowed.standard.formatId, 'standard-360');
 });
 
-test('does not use an upward fallback while an unresolved format may exist in the main range', () => {
-    const fallback = muxed('standard-600', 600);
-    const unresolvedMain = {
-        formatId: 'gendownload-9', height: 0, providerReportedHeight: 480,
+test('does not publish a winner while an unresolved format could beat it', () => {
+    const winner = muxed('standard-600', 600);
+    const unresolvedHigher = {
+        formatId: 'gendownload-9', height: 0, providerReportedHeight: 650,
         qualityUnverified: true, hasAudio: null
     };
-    const options = selectQualityCategories([fallback], [fallback, unresolvedMain]);
+    const options = selectQualityCategories([winner], [winner, unresolvedHigher]);
     assert.equal(options.standard, undefined);
 });
 
@@ -186,6 +198,17 @@ test('uses separate audio/video tracks only as a global last resort', () => {
     assert.equal(noMergeWhenAnyMuxedExists.standard.formatId, 'muxed-standard-480');
     assert.throws(() => selectExactVideoFormat([muxedStandard, splitHd], 1080, 'split-hd-1080'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+});
+
+test('a muxed 700p file fills HD instead of triggering a split-track merge', () => {
+    const outsideAllLabels = muxed('muxed-700', 700);
+    const splitStandard = muxed('split-standard-480', 480, {
+        hasAudio: false, acodec: 'none', canCombineAudio: true
+    });
+    assert.deepEqual(getSelectableVideoFormats([outsideAllLabels, splitStandard]).map(item => item.formatId), ['muxed-700']);
+    const options = selectQualityCategories([outsideAllLabels, splitStandard]);
+    assert.equal(options.hd.formatId, 'muxed-700');
+    assert.equal(options.hd.expanded, false);
 });
 
 test('last-resort merge requires an explicitly available separate audio track', () => {

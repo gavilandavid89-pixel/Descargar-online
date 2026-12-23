@@ -13,9 +13,9 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats, shouldFallbackOnEmptyResult } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
-const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, describeProviderPayloadShape } = require('./gendownload-policy');
+const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { isAdvertisableVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { getQualityHeight, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -35,6 +35,7 @@ const app = express();
 const pipelineAsync = promisify(pipeline);
 const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
+const GENDOWNLOAD_STREAM_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
 const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 * 60 * 1000;
 // Audio choices must survive a long video download; the source metadata can be refreshed on use.
 const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
@@ -379,12 +380,25 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
     return Object.fromEntries(Object.entries(selected)
         .map(([category, format]) => {
             const publicFormat = publicByInternalId.get(String(format.formatId));
-            return [category, publicFormat ? {
+            if (!publicFormat?.formatId) return [category, null];
+            const baseToken = readSelectionToken(publicFormat.formatId, getSelectionTokenSecret(), 'video');
+            if (!baseToken) return [category, null];
+            // Bind the permission to the exact winning category and source
+            // dimensions. The browser cannot turn a Standard token into HD or
+            // silently request another height.
+            const categoryToken = createSelectionToken({
+                ...baseToken,
+                category,
+                height: Number(format.height),
+                qualityHeight: Number(format.qualityHeight)
+            }, getSelectionTokenSecret());
+            return [category, {
                 ...publicFormat,
+                formatId: categoryToken,
                 qualityHeight: format.qualityHeight,
                 category: format.category,
                 expanded: format.expanded
-            } : null];
+            }];
         })
         .filter(([, format]) => Boolean(format)));
 }
@@ -1369,6 +1383,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         const providerFormats = [];
         const providerAudioFormats = [];
         const audioFormats = [];
+        const hasSeparateAudioTrack = payload.formats.some(format =>
+            String(format?.type || '').toLowerCase() === 'audio' &&
+            isAllowedGenDownloadStreamUrl(String(format?.url || ''))
+        );
         const formats = payload.formats.map((format, index) => {
             const type = String(format?.type || '').toLowerCase();
             const streamUrl = String(format?.url || '');
@@ -1416,6 +1434,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
+                acodec: String(format?.acodec || format?.audioCodec || (format?.hasAudio === false ? 'none' : '')).toLowerCase() || null,
+                canCombineAudio: hasSeparateAudioTrack,
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
@@ -1771,12 +1791,14 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             });
             if (!external) throw new Error('GenDownload no devolvió datos.');
             const data = external.data;
-            // En plataformas distintas de YouTube, un fallback de vídeo solo
-            // cuenta como éxito si ya trae una pista combinada utilizable.
-            // No se activa una ruta de audio alternativa ni se mezclan pistas.
-            if (platform !== 'youtube' &&
-                !(Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat))) {
-                throw new Error('GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable.');
+            // Un fallback de vídeo debe aportar un archivo combinado o, como
+            // último recurso global, vídeo sin audio más una pista de audio independiente verificable.
+            const hasMuxedVideo = Array.isArray(data?.formats) && data.formats.some(isAdvertisableVideoFormat);
+            const hasMergeableVideo = Array.isArray(data?.formats) &&
+                data.formats.some(isMergeFallbackVideoFormat) &&
+                Array.isArray(external.providerAudioFormats) && external.providerAudioFormats.length > 0;
+            if (platform !== 'youtube' && !hasMuxedVideo && !hasMergeableVideo) {
+                throw new Error('GenDownload no devolvió vídeo combinado ni pistas separadas verificables para combinar.');
             }
             const cacheEntry = {
                 time: Date.now(), data,
@@ -1915,20 +1937,33 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if ((formats.length || audioFormats.length) &&
-        !formats.some(isAdvertisableVideoFormat) &&
+        !formats.some(format => isAdvertisableVideoFormat(format) &&
+            ['standard', 'hd', 'twoK'].some(category => isFormatInQualityCategory(format, category, formats))) &&
+        !formats.some(mayContainMuxedVideo) &&
         shouldFallbackWhenNoMuxedFormats(platform) && !genDownloadAttempted) {
-        console.info('[provider fallback on no muxed formats]', JSON.stringify({
+        console.info('[provider fallback on no available quality category]', JSON.stringify({
             diagnosticId, platform, primary: 'yt-dlp', fallback: 'gendownload',
             rawVideoFormats: formats.length, audioOnlyFormats: audioFormats.length
         }));
-        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified muxed video format');
-        if (fallback?.formats?.some(isAdvertisableVideoFormat)) return fallback;
-        console.info('[provider fallback produced no muxed formats]', JSON.stringify({
+        const fallback = await tryGenDownloadProvider('yt-dlp returned no verified quality in any label');
+        const primaryCategories = selectQualityCategories(formats, formats, platform);
+        const fallbackCategories = fallback?.formats
+            ? selectQualityCategories(fallback.formats, fallback.formats, platform) : {};
+        const fallbackHasMuxedQuality = Object.values(fallbackCategories)
+            .some(isAdvertisableVideoFormat);
+        if (fallbackHasMuxedQuality ||
+            (Object.keys(primaryCategories).length === 0 && Object.keys(fallbackCategories).length > 0)) {
+            return fallback;
+        }
+        console.info('[provider fallback produced no better quality category]', JSON.stringify({
             diagnosticId, platform, fallback: 'gendownload',
-            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length
+            primaryCategories: Object.keys(primaryCategories),
+            fallbackCategories: Object.keys(fallbackCategories),
+            muxedFormats: (fallback?.formats || []).filter(isAdvertisableVideoFormat).length,
+            splitFormats: (fallback?.formats || []).filter(isMergeFallbackVideoFormat).length
         }));
-        // Preserve the primary provider's metadata/audio result if the fallback
-        // cannot supply a complete, already-muxed video file.
+        // Keep the primary provider when it already offers a split-track option
+        // and the fallback can only offer another split-track option.
     }
 
     if (!formats.length && !audioFormats.length) {
@@ -2141,7 +2176,12 @@ app.post('/api/info', async (req, res) => {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
                 downloadOptions: buildPublicDownloadOptions(internalFormats, selectablePublicFormats, data.formats, platform),
-                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+                const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
+                    String(item.formatId) === String(format.formatId)
+                ) || null;
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+            }),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
             }
@@ -2870,16 +2910,35 @@ function deduplicateAudioFormats(formats) {
     return unique;
 }
 
-function toPublicAudioFormat(format, sourceUrl) {
+function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '') {
     const result = { ...format };
     const internalId = String(result.formatId || '');
     delete result.formatId;
     const now = Date.now();
+    const providerUrl = String(providerFormat?.url || '');
+    const canUseProviderUrl = internalId.startsWith('gendownload-audio-') &&
+        isAllowedGenDownloadStreamUrl(providerUrl);
+    const audioMetadata = {
+        ext: result.ext || '',
+        audioCodec: result.audioCodec || null,
+        bitrateKbps: result.bitrateKbps || null,
+        sampleRateHz: result.sampleRateHz || null,
+        bitDepth: result.bitDepth || null,
+        channels: result.channels || null,
+        filesize: result.filesize || null,
+        providerUrlExpiresAt: result.providerUrlExpiresAt || null
+    };
     const permissionExpiresAt = internalId && sourceUrl
         ? getTemporaryPermissionExpiresAt(now, AUDIO_SELECTION_TOKEN_TTL_MS) : null;
     const token = permissionExpiresAt ? createSelectionToken({
         type: 'audio', sourceUrl, formatId: internalId,
-        fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt
+        fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt,
+        ...(canUseProviderUrl ? {
+            providerName: 'gendownload',
+            providerUrl,
+            audioMetadata,
+            title: String(title || 'audio').slice(0, 300)
+        } : {})
     }, getSelectionTokenSecret()) : '';
     return {
         ...result,
@@ -3043,11 +3102,11 @@ app.post('/api/formats', async (req, res) => {
             });
         }
 
-        // Los tokens solo autorizan una selección; nunca contienen metadatos,
-        // enlaces firmados ni referencias a resultados de extracción.
-        // Los formatos GenDownload con URLs secuenciales se inspeccionan mediante
-        // una extracción independiente; las URLs originales se reservan intactas
-        // para la descarga seleccionada.
+        // Los tokens de vídeo solo autorizan la selección y no exponen datos del extractor.
+        // Para audio GenDownload, el token AES-GCM puede transportar la URL firmada
+        // cifrada junto con la identidad exacta de la pista: el navegador nunca recibe
+        // esa URL en claro y la descarga no necesita repetir la extracción normal.
+        // Las URLs secuenciales de vídeo siguen reservadas para la descarga seleccionada.
         if ((!Array.isArray(data.formats) || data.formats.length === 0) && (!Array.isArray(data.audioFormats) || data.audioFormats.length === 0)) {
             const error = new Error(data.notice || 'El extractor terminó sin devolver calidades descargables.');
             error.code = platform === 'youtube'
@@ -3078,7 +3137,12 @@ app.post('/api/formats', async (req, res) => {
             downloadOptions: buildPublicDownloadOptions(
                 internalFormats, selectablePublicFormats, data.formats, platform
             ),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => toPublicAudioFormat(format, url)),
+            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+                const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
+                    String(item.formatId) === String(format.formatId)
+                ) || null;
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+            }),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
@@ -3203,7 +3267,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
 }
 // La entrega directa solo se habilita para archivos progresivos completos con
 // URL HTTPS y sin cabeceras, cookies ni manifiestos que el navegador no pueda reproducir.
-function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
+async function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     const context = providerContextByData.get(info);
     if (!context || !selected) return { url: null, reason: 'provider_context_missing' };
 
@@ -3214,6 +3278,8 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
+        try { await assertPublicHttpsUrl(providerFormat.url); }
+        catch { return { url: null, reason: 'gendownload_destination_not_public' }; }
         // GenDownload's /api/stream endpoint is sequential and has not proven
         // reliable as a browser navigation (the provider returned HTTP 502).
         // Keep it on the validated server-transfer path instead of redirecting
@@ -3231,10 +3297,18 @@ function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
     if (context.providerName === 'yt-dlp') {
         const rawFormats = Array.from(context.rawFormatsById?.values() || []);
         if (!rawFormats.length) return { url: null, reason: 'yt_dlp_raw_formats_missing' };
-        // Keep the requested resolution, but inspect every raw yt-dlp variant
-        // at that exact height. A video-only DASH selection must not hide a
-        // complete progressive alternative at the same quality.
-        return getBestProgressiveDirectFormat(rawFormats, selected);
+        // Direct delivery is permitted only for the exact analyzed winner.
+        // If that identity is segmented or needs private headers, use the
+        // server-side exact-format path; never substitute another same-height ID.
+        const decision = getBestProgressiveDirectFormat(rawFormats, selected);
+        if (!decision.url) return decision;
+        let parsed;
+        try { parsed = await assertPublicHttpsUrl(decision.url); }
+        catch { return { url: null, reason: 'yt_dlp_destination_not_public' }; }
+        if (!isAllowedGenDownloadMediaHost(parsed.hostname)) {
+            return { url: null, reason: 'yt_dlp_media_host_not_allowlisted' };
+        }
+        return decision;
     }
     return { url: null, reason: 'unsupported_provider:' + String(context.providerName || 'unknown') };
 }
@@ -3434,7 +3508,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 response = await fetch(current, {
                     redirect: 'manual', signal: connectTimeout.signal,
                     headers: {
-                        'User-Agent': 'MediaGrabPro/1.0',
+                        'User-Agent': GENDOWNLOAD_STREAM_USER_AGENT,
                         Accept: '*/*',
                         'Accept-Encoding': 'identity',
                         Range: 'bytes=' + offset + '-'
@@ -3606,7 +3680,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
     };
     const clearPhaseTimer = () => { clearTimeout(phaseTimer); phaseTimer = null; };
     const requestHeaders = {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
+        'User-Agent': GENDOWNLOAD_STREAM_USER_AGENT,
         Accept: 'video/mp4,video/webm,application/octet-stream;q=0.9,*/*;q=0.1',
         'Accept-Encoding': 'identity'
     };
@@ -3745,6 +3819,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
         if (status < 200 || status >= 300) {
             response.resume();
             const error = new Error('GenDownload no pudo entregar el vídeo (HTTP ' + status + ').');
+            error.status = status;
             error.code = 'GENDOWNLOAD_HTTP_' + status;
             error.phase = 'response_headers';
             throw error;
@@ -3974,17 +4049,35 @@ app.post('/api/download-audio', async (req, res) => {
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'esperando proveedor', percent: 25 });
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
-        let info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
-        const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
-        let selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
-            availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
+        // GenDownload: la selección cifrada ya conserva el enlace firmado obtenido
+        // durante /api/formats. No volver a extraer metadatos para una descarga normal.
+        // Solo se consulta de nuevo al proveedor si ese enlace fue rechazado/caducó.
+        const hasStoredGenDownloadSource = tokenEntry.providerName === 'gendownload' &&
+            typeof tokenEntry.providerUrl === 'string' &&
+            isAllowedGenDownloadStreamUrl(tokenEntry.providerUrl) &&
+            tokenEntry.audioMetadata && typeof tokenEntry.audioMetadata === 'object';
+        let info, selected;
+        if (hasStoredGenDownloadSource) {
+            selected = {
+                formatId: tokenEntry.formatId,
+                ...tokenEntry.audioMetadata
+            };
+            info = { title: tokenEntry.title || 'audio' };
+        } else {
+            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
+            const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
+            selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
+                availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
+        }
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
-        const audioProvider = String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
+        const audioProvider = hasStoredGenDownloadSource || String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
         res.setHeader('X-Audio-Provider', audioProvider);
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
         if (String(selected.formatId).startsWith('gendownload-audio-')) {
-            let providerFormat = providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
+            let providerFormat = hasStoredGenDownloadSource
+                ? { ...selected, url: tokenEntry.providerUrl }
+                : providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
             const downloadSelectedTrack = () => downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
                 platform, formatId: selected.formatId
@@ -4146,14 +4239,16 @@ app.post('/api/download-best', async (req, res) => {
     const requestedCategory = String(req.body?.category || '');
     let requestedFormatId = '';
     let requestedTokenEntry = null;
-    if (requestedPublicFormatId) {
-        const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
-        if (!tokenEntry || tokenEntry.sourceUrl !== url) {
-            return res.status(400).json({ error: 'La selección de calidad caducó. Analiza el enlace otra vez.' });
-        }
-        requestedFormatId = tokenEntry.formatId;
-        requestedTokenEntry = tokenEntry;
+    if (!requestedPublicFormatId) {
+        return res.status(400).json({ error: 'Selecciona una de las calidades ganadoras disponibles en el análisis.' });
     }
+    const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
+    if (!tokenEntry || tokenEntry.sourceUrl !== url ||
+        tokenEntry.category !== requestedCategory || Number(tokenEntry.height) !== height) {
+        return res.status(400).json({ error: 'La selección de calidad caducó o no coincide con la opción elegida. Analiza el enlace otra vez.' });
+    }
+    requestedFormatId = tokenEntry.formatId;
+    requestedTokenEntry = tokenEntry;
 
     if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
@@ -4217,7 +4312,7 @@ app.post('/api/download-best', async (req, res) => {
         if (platform === 'youtube' && currentProvider === 'gendownload' &&
             analysisJob?.url === url && analysisJob.cacheEntry?.providerName === 'gendownload') {
             const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])
-                .filter(format => format.metadataVerified === true && format.hasAudio === true)
+                .filter(format => format.metadataVerified === true)
                 .map(format => [String(format.formatId), format]));
             let attached = 0;
             info.formats = (info.formats || []).map(format => {
@@ -4234,8 +4329,11 @@ app.post('/api/download-best', async (req, res) => {
                     width: Number(verified.width), height: Number(verified.height),
                     detectedWidth: Number(verified.detectedWidth || verified.width),
                     detectedHeight: Number(verified.detectedHeight || verified.height),
-                    hasAudio: true, probeAudioAvailable: true,
-                    qualityUnverified: false, metadataVerified: true
+                    hasAudio: verified.hasAudio === true,
+                    acodec: verified.hasAudio === true ? format.acodec : 'none',
+                    probeAudioAvailable: verified.hasAudio === true,
+                    qualityUnverified: false, metadataVerified: true,
+                    metadataVerificationPending: false
                 };
             });
             console.info('[download verified format metadata attached]', JSON.stringify({
@@ -4252,8 +4350,11 @@ app.post('/api/download-best', async (req, res) => {
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
+    if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected)) {
+        return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
+    }
         if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
-            throw new Error('La pista seleccionada ya no está disponible o no contiene audio integrado. Vuelve a analizar el enlace.');
+            throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
         const matchingCategory = ['twoK', 'hd', 'standard'].find(category =>
             isFormatInQualityCategory(selected, category, info.formats)
@@ -4263,7 +4364,7 @@ app.post('/api/download-best', async (req, res) => {
         // Do not require it to remain the category winner after a fresh extraction:
         // the provider may expose a better format between analysis and download.
         if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
-            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no contiene audio integrado. Vuelve a analizar el enlace.');
+            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
 
         let selectedHeight = Number(selected.height);
@@ -4287,7 +4388,7 @@ app.post('/api/download-best', async (req, res) => {
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
         const directDecision = selected.hasAudio === false && selected.canCombineAudio === true
             ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
-            : getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
+            : await getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
         const browserDirectUrl = directDecision.url;
         if (browserDirectUrl) {
             const sourceHost = new URL(browserDirectUrl).hostname;
@@ -4313,9 +4414,9 @@ app.post('/api/download-best', async (req, res) => {
                 ? directDecision.candidateReasons.slice(0, 12) : undefined
         }));
 
-        // Solo se aceptan archivos completos con audio y vídeo integrados. Si el
-        // navegador no puede recibirlos directamente, el servidor valida el archivo,
-        // pero nunca combina pistas separadas.
+        // Los archivos muxed pueden ir directamente al navegador. Las pistas
+        // separadas solo llegan aquí si no existe ninguna calidad muxed en ningún
+        // proveedor; entonces el servidor las combina y valida antes de entregarlas.
         let providerDownloadResult = null;
         if (String(selected.formatId || '').startsWith('cobalt-direct')) {
             throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
@@ -4323,8 +4424,12 @@ app.post('/api/download-best', async (req, res) => {
 
         if (String(selected.formatId || '').startsWith('gendownload-')) {
             const providerContext = providerContextByData.get(info);
+            // Provider IDs are scoped to this exact fresh extraction. Match by
+            // identity rather than reported height: YouTube's background probe
+            // verifies dimensions on a disposable extraction and the live signed
+            // stream metadata intentionally keeps its unverified height at zero.
             let providerFormat = providerContext?.providerFormats?.find(item =>
-                item.formatId === selected.formatId && Number(item.height) === selectedHeight
+                item.formatId === selected.formatId
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
@@ -4362,11 +4467,11 @@ app.post('/api/download-best', async (req, res) => {
             // timeout, refresh the exact selected format once before yt-dlp.
             const refreshableStreamFailure = providerError &&
                 (/^GENDOWNLOAD_(?:HEADERS|FIRST_BYTE|SOCKET_IDLE|BODY_IDLE)_TIMEOUT$/.test(String(providerError.code || '')) ||
-                    /^GENDOWNLOAD_HTTP_5\d\d$/.test(String(providerError.code || '')));
-            if (!received && platform === 'youtube' && refreshableStreamFailure &&
+                    /^GENDOWNLOAD_HTTP_(?:404|410|5\d\d)$/.test(String(providerError.code || '')));
+            if (!received && refreshableStreamFailure &&
                 !downloadAbortController.signal.aborted && !clientDisconnected) {
                 try {
-                    console.warn('[youtube GenDownload signed URL refresh]', JSON.stringify({
+                    console.warn('[GenDownload signed URL refresh]', JSON.stringify({
                         formatId: selected.formatId, reason: providerError.code,
                         phase: providerError.phase || null
                     }));
@@ -4381,12 +4486,20 @@ app.post('/api/download-best', async (req, res) => {
                     const refreshedCandidate = refreshedProviderFormats.find(item =>
                         String(item.formatId) === String(selected.formatId)
                     );
+                    const expectedReportedHeight = Number(providerFormat.providerReportedHeight || providerFormat.height || 0);
+                    const refreshedReportedHeight = Number(refreshedCandidate?.providerReportedHeight || refreshedCandidate?.height || 0);
+                    const expectedReportedWidth = Number(providerFormat.providerReportedWidth || providerFormat.width || 0);
+                    const refreshedReportedWidth = Number(refreshedCandidate?.providerReportedWidth || refreshedCandidate?.width || 0);
+                    const sameReportedDimensions =
+                        (!expectedReportedHeight || !refreshedReportedHeight || expectedReportedHeight === refreshedReportedHeight) &&
+                        (!expectedReportedWidth || !refreshedReportedWidth || expectedReportedWidth === refreshedReportedWidth);
                     const refreshedFormat = refreshedCandidate &&
                         String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
                         String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
+                        sameReportedDimensions &&
                         isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
                         ? refreshedCandidate : null;
-                    console.info('[youtube GenDownload refreshed format match]', JSON.stringify({
+                    console.info('[GenDownload refreshed format match]', JSON.stringify({
                         freshProviderResponseAvailable: Boolean(refreshedExternal),
                         providerFormatCount: refreshedProviderFormats.length,
                         selectedFormatId: selected.formatId,
@@ -4406,13 +4519,13 @@ app.post('/api/download-best', async (req, res) => {
                         refreshedStat.size !== received.bytes || refreshedStat.size <= 0) {
                         throw new Error('El archivo renovado de GenDownload no superó la verificación de almacenamiento.');
                     }
-                    console.info('[youtube GenDownload signed URL refresh success]', JSON.stringify({
+                    console.info('[GenDownload signed URL refresh success]', JSON.stringify({
                         formatId: selected.formatId, sourceHost: received.sourceHost,
                         bytes: received.bytes, transferTimings: received.transferTimings
                     }));
                 } catch (refreshError) {
                     providerError = refreshError;
-                    console.warn('[youtube GenDownload signed URL refresh failed]', JSON.stringify({
+                    console.warn('[GenDownload signed URL refresh failed]', JSON.stringify({
                         formatId: selected.formatId, code: refreshError?.code || refreshError?.name || 'refresh_failed',
                         phase: refreshError?.phase || null, message: String(refreshError?.message || refreshError).slice(0, 220)
                     }));
@@ -4420,8 +4533,43 @@ app.post('/api/download-best', async (req, res) => {
             }
 
             if (received) {
+                let splitAudioPath = null;
+                if (selected.hasAudio === false && selected.canCombineAudio === true) {
+                    const audioCandidates = (providerContext?.providerAudioFormats || [])
+                        .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
+                        .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
+                    const initialAudioFormat = audioCandidates[0];
+                    if (!initialAudioFormat) {
+                        throw new Error('El proveedor indicó que había audio separado, pero no entregó una pista de audio verificable.');
+                    }
+                    const audioExt = String(initialAudioFormat.ext || 'm4a').toLowerCase().match(/^[a-z0-9]{1,8}$/)?.[0] || 'm4a';
+                    splitAudioPath = path.join(providerDir, id + '-audio.' + audioExt);
+                    updateDownloadJob(jobId, {
+                        status: 'active', phase: 'descargando pista de audio', percent: 75,
+                        message: 'Preparando el audio para combinarlo con el vídeo.'
+                    });
+                    const audioDownload = await downloadGenDownloadAudioWithRefresh({
+                        platform, selected: initialAudioFormat, initialFormat: initialAudioFormat,
+                        download: current => downloadGenDownloadAudio(current.url, splitAudioPath, downloadAbortController.signal, {
+                            platform, formatId: current.formatId
+                        }),
+                        refresh: () => getGenDownloadInfo(url, platform, downloadAbortController.signal, {
+                            timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
+                        }),
+                        isAllowed: isAllowedGenDownloadStreamUrl,
+                        canRetry: () => !downloadAbortController.signal.aborted && !clientDisconnected,
+                        onRefreshStart: error => console.warn('[video split audio URL refresh]', JSON.stringify({
+                            platform, formatId: initialAudioFormat.formatId,
+                            code: error?.code || error?.status || error?.name || 'refreshable_error'
+                        }))
+                    });
+                    console.info('[video split audio received]', JSON.stringify({
+                        platform, formatId: audioDownload.format.formatId,
+                        bytes: audioDownload.result.bytes, refreshed: audioDownload.refreshed
+                    }));
+                }
                 providerDownloadResult = { outputDir:providerDir, route:'gendownload-secure-server-download',
-                    selector:String(selected.formatId), elapsedMs:Date.now()-requestStartedAt };
+                    selector:String(selected.formatId), splitAudioPath, elapsedMs:Date.now()-requestStartedAt };
                 console.info('[provider video received]', JSON.stringify({
                     provider:'gendownload', platform, ext:extension, bytes:received.bytes, sourceHost:received.sourceHost,
                     contentType:received.contentType, declaredSize:received.declaredSize, contentRange:received.contentRange,
@@ -4485,7 +4633,6 @@ app.post('/api/download-best', async (req, res) => {
         }
         const videoFile = inspected.find(f => f.video);
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
-        if (!videoFile.audio) throw new Error('El formato seleccionado no contiene audio integrado. No se unirán pistas separadas.');
 
         let finalPath;
         let finalProbe;
@@ -4519,7 +4666,57 @@ app.post('/api/download-best', async (req, res) => {
                 }
             }
         } else {
-            throw new Error('El archivo descargado no contiene audio integrado. No se combinarán pistas separadas.');
+            const audioFile = inspected.find(file => file.audio && !file.video);
+            if (selected.hasAudio !== false || selected.canCombineAudio !== true || !audioFile) {
+                throw new Error('No existe una pista de audio separada verificable para la calidad seleccionada.');
+            }
+            updateDownloadJob(jobId, {
+                status: 'active', phase: 'combinando audio y vídeo', percent: 90,
+                message: 'Uniendo las pistas sin reducir la calidad.'
+            });
+            const videoCodec = String(videoFile.videoCodec || '').toLowerCase();
+            const audioCodec = String(audioFile.audioCodec || '').toLowerCase();
+            const mp4Compatible = ['h264', 'hevc', 'av1', 'mpeg4'].includes(videoCodec) &&
+                ['aac', 'mp3', 'alac'].includes(audioCodec);
+            const outputExtension = mp4Compatible ? 'mp4' : 'mkv';
+            const mergedPath = path.join(tempDir, id + '-merged.' + outputExtension);
+            const muxArgs = [
+                '-hide_banner', '-loglevel', 'error', '-y',
+                '-i', videoFile.path, '-i', audioFile.path,
+                '-map', '0:v:0', '-map', '1:a:0',
+                '-map_metadata', '0', '-sn', '-dn',
+                '-c', 'copy', '-shortest'
+            ];
+            if (outputExtension === 'mp4') muxArgs.push('-movflags', '+faststart');
+            muxArgs.push(mergedPath);
+            await runFfmpeg(muxArgs, {
+                timeoutMs: 4 * 60 * 1000,
+                signal: downloadAbortController.signal,
+                operation: 'video-audio-last-resort-mux'
+            });
+            finalProbe = await probeMedia(mergedPath, {
+                timeoutMs: 20000, signal: downloadAbortController.signal,
+                operation: 'video-audio-last-resort-mux-validation'
+            });
+            const sourceDuration = Number(videoFile.duration || 0);
+            const mergedDuration = Number(finalProbe.duration || 0);
+            const durationTolerance = Math.max(0.5, sourceDuration * 0.01);
+            if (!finalProbe.video || !finalProbe.audio ||
+                finalProbe.width !== videoFile.width || finalProbe.height !== videoFile.height ||
+                (sourceDuration > 0 && mergedDuration > 0 && mergedDuration < sourceDuration - durationTolerance)) {
+                await fs.promises.rm(mergedPath, { force: true }).catch(() => {});
+                throw new Error('La combinación no conservó las pistas, la duración ni la resolución original del vídeo.');
+            }
+            finalPath = mergedPath;
+            agentDecision = 'combinacion_ultima_instancia_stream_copy_sin_recodificar';
+            console.info('[video audio mux completed]', JSON.stringify({
+                platform, width: finalProbe.width, height: finalProbe.height,
+                videoCodec: finalProbe.videoCodec, audioCodec: finalProbe.audioCodec,
+                videoBytes: Number((await fs.promises.stat(videoFile.path)).size),
+                audioBytes: Number((await fs.promises.stat(audioFile.path)).size),
+                outputBytes: Number((await fs.promises.stat(mergedPath)).size),
+                container: outputExtension
+            }));
         }
 
         const phaseAfterFinalizeMs = Date.now() - requestStartedAt;
@@ -4562,7 +4759,7 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: 'completed', phase: 'descarga iniciada', percent: 100, message: 'La descarga ya se inició en el navegador.' });
 
         const deliveredAverageRateBps = Number(finalProbe.duration) > 0 ? Math.round((stat.size * 8) / Number(finalProbe.duration)) : 0;
-        console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: videoFile.videoCodec, audioCodec: videoFile.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), deliveredAverageRateBps, durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
+        console.log('[mini-agent decision]', JSON.stringify({ platform, requestedHeight: height, selectedHeight, selectedWidth: Number(selected.width || 0), selectedBitrateKbps: Number(selected.bitrateKbps || 0), decision: agentDecision, videoCodec: finalProbe.videoCodec, audioCodec: finalProbe.audioCodec, sourceWidth: videoFile.width, sourceHeight: videoFile.height, sourceBitrateKbps: Number(videoFile.bitrateKbps || 0), finalWidth: Number(finalProbe.width || 0), finalHeight: Number(finalProbe.height || 0), finalBitrateKbps: Number(finalProbe.bitrateKbps || 0), deliveredAverageRateBps, durationSeconds: Number(finalProbe.duration || 0), downloadMs: downloadResult.elapsedMs, preparationAndFinalizationMs: Math.max(0, phaseAfterFinalizeMs - downloadResult.elapsedMs), bytes: stat.size }));
         await pipelineAsync(fs.createReadStream(finalPath), res);
         console.log('[download delivered]', JSON.stringify({ platform, requestedHeight: height, actualWidth: finalProbe.width, actualHeight: finalProbe.height, bytes: stat.size, elapsedMs: Date.now() - requestStartedAt, clientDisconnected }));
     } catch (error) {

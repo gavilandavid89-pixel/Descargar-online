@@ -3,26 +3,42 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
-  ['xhamster', 'https://xhamster.com/videos/pmv-music-compilation-intense-a-cracker-xh0aBQP'], 
-  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015?viewkey=648719015'],
+  ['xhamster', 'https://xhamster.com/videos/femaleagent-shy-beauty-takes-the-bait-1509445'],
+  ['xhamster', 'https://xhamster.com/videos/britney-spears-sexy-booty-2221348'],
+  ['xhamster', 'http://xhamster.com/movies/5667973/.html'],
+  ['xhamster', 'https://xhamster.com/movies/2272726/amber_slayed_by_the_knight.html'],
+  ['xhamster', 'https://it.xhamster.com/movies/7263980/la_mia_vicina.html'],
+  ['xhamster', 'https://pt.xhamster.com/videos/euro-pedal-pumping-7937821'],
+  ['xhamster', 'https://de.xhamster.com/videos/skinny-girl-fucks-herself-hard-in-the-forest-xhnBJZx'],
+  ['xhamster', 'https://xhamster20.desi/videos/my-verification-video-scottishmistress23-11937369'],
+  ['pornhub', 'https://www.pornhub.com/view_video.php?viewkey=648719015'],
   ['xvideos', 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex'],
+  ['xvideos', 'https://www.xvideos.com/video65982001/what_s_her_name'],
+  ['xvideos', 'https://www.xvideos.com/video4588838/biker_takes_his_girl'],
   ['redgifs', 'https://www.redgifs.com/watch/squeakyhelplesswisent'],
-  ['redtube', 'https://www.redtube.com/38864951'], 
-  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'], 
-  ['tube8', 'http://www.tube8.com/teen/kasia-music-video/229795/'], 
-  ['spankbang', 'https://spankbang.com/56b3d/video/the+slut+maker+hmv'], 
-  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'], 
-  ['tnaflix', 'https://www.tnaflix.com/teen-porn/Educational-xxx-video/video6538'],
-  ['xnxx', 'https://www.xnxx.com/video-1czsl51a/example_video'], 
+  ['redtube', 'https://www.redtube.com/38864951'],
+  ['redtube', 'http://it.redtube.com/66418'],
+  ['redtube', 'https://www.redtube.com.br/103224331'],
+  ['youporn', 'https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/'],
+  ['youporn', 'https://www.youporn.com/watch/561726/big-tits-awesome-brunette-on-amazing-webcam-show/'],
+  ['youporn', 'https://www.youporn.com/watch/13922959/femdom-principal/'],
+  ['youporn', 'https://www.youporn.com/watch/16290308/tinderspecial-trailer1/'],
+  ['spankbang', 'https://spankbang.com/56b3d/video/the+slut+maker+hmv'],
+  ['spankbang', 'http://spankbang.com/1vt0/video/solvane+gangbang'],
+  ['spankbang', 'http://spankbang.com/lklg/video/sex+with+anyone+wedding+edition+2'],
+  ['spankbang', 'http://m.spankbang.com/1o2de/video/can+t+remember+her+name'],
+  ['spankbang', 'https://spankbang.com/1vwqx/video/jade+kush+solo+4k'],
+  ['eporner', 'https://www.eporner.com/embed/5dQMHuySsfb/'],
+  ['xnxx', 'http://www.xnxx.com/video-55awb78/skyrim_test_video'],
+  ['xnxx', 'http://video.xnxx.com/video1135332/lida_naked_funny_actress_5_']
 ];
 
-const ACTIVE_CASES = process.env.PLATFORM_AUDIT_CASE
-  ? CASES.filter(([platform]) => platform === String(process.env.PLATFORM_AUDIT_CASE).toLowerCase())
-  : CASES;
-if (process.env.PLATFORM_AUDIT_CASE && ACTIVE_CASES.length !== 1) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + process.env.PLATFORM_AUDIT_CASE);
+const PLATFORM_AUDIT_CASE = String(process.env.PLATFORM_AUDIT_CASE || '').toLowerCase();
+const EXCLUSIONS_PATH = process.env.PLATFORM_AUDIT_EXCLUSIONS_PATH || path.join(__dirname, 'platform-audit-exclusions.json');
 const OUT = process.env.PLATFORM_DOWNLOAD_AUDIT_OUT || '/tmp/platform-download-audit-' + (process.env.PLATFORM_AUDIT_CASE || 'all') + '.json';
 const GEN_TIMEOUT = Math.max(30000, Number(process.env.GEN_DOWNLOAD_AUDIT_TIMEOUT_MS) || 300000);
 const YTDLP_TIMEOUT = Math.max(30000, Number(process.env.YTDLP_DOWNLOAD_TIMEOUT_MS) || 180000);
@@ -103,10 +119,12 @@ function isRateOrAccessBlock(value) {
 async function tryYtDlp(url, dir) {
   const output = path.join(dir, '%(id)s.%(ext)s');
   const result = await spawnBounded(process.env.YTDLP_BINARY || 'yt-dlp', [
-    '--no-warnings', '--no-playlist', '--retries', '0', '--fragment-retries', '0',
-    '--extractor-retries', '0', '--socket-timeout', '30',
-    '--download-sections', '*0-' + CLIP_SECONDS, '--force-keyframes-at-cuts',
-    '-f', 'bestvideo*+bestaudio/best', '--merge-output-format', 'mp4', '--no-part', '--write-info-json',
+    '--no-warnings', '--no-playlist', '--retries', '1', '--fragment-retries', '1',
+    '--extractor-retries', '2', '--js-runtimes', 'deno', '--socket-timeout', '15',
+    '--download-sections', '*0-' + CLIP_SECONDS,
+    // Prefer a single muxed file; only combine separate tracks when no muxed
+    // format is available. Cutting uses stream copy without forced keyframes.
+    '-f', 'best/bestvideo+bestaudio', '--no-part', '--write-info-json',
     '-o', output, '--', url
   ], YTDLP_TIMEOUT);
   const files = (await fs.promises.readdir(dir)).filter(name => /\.(mp4|mkv|webm|mov)$/i.test(name));
@@ -184,6 +202,7 @@ async function tryGenDownload(url, dir) {
   const output = path.join(dir, 'gendownload-sample.mp4');
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
     '-nostdin', '-hide_banner', '-loglevel', 'error', '-y',
+    '-user_agent', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
     '-i', format.url, '-t', String(CLIP_SECONDS), '-c', 'copy', '-movflags', '+faststart', output
   ], GEN_MEDIA_TIMEOUT);
   if (media.code !== 0) {
@@ -202,49 +221,116 @@ async function tryGenDownload(url, dir) {
   };
 }
 (async () => {
+  const exclusions = JSON.parse(fs.readFileSync(EXCLUSIONS_PATH, 'utf8'));
+  const excludedPlatforms = new Set(Array.isArray(exclusions.unsupportedPlatforms) ? exclusions.unsupportedPlatforms : []);
+  let extraUrls = {};
+  try {
+    extraUrls = JSON.parse(process.env.PLATFORM_AUDIT_EXTRA_URLS_JSON || '{}');
+    if (!extraUrls || typeof extraUrls !== 'object' || Array.isArray(extraUrls)) extraUrls = {};
+  } catch {
+    throw new Error('PLATFORM_AUDIT_EXTRA_URLS_JSON debe ser un objeto JSON por plataforma.');
+  }
+
+  const grouped = new Map();
+  for (const [platform, url] of CASES) {
+    if (!grouped.has(platform)) grouped.set(platform, []);
+    grouped.get(platform).push(url);
+  }
+  for (const [platform, values] of Object.entries(extraUrls)) {
+    if (!grouped.has(platform)) grouped.set(platform, []);
+    grouped.get(platform).push(...(Array.isArray(values) ? values : [values]));
+  }
+  if (PLATFORM_AUDIT_CASE) {
+    if (!grouped.has(PLATFORM_AUDIT_CASE)) throw new Error('Unknown PLATFORM_AUDIT_CASE: ' + PLATFORM_AUDIT_CASE);
+    for (const platform of [...grouped.keys()]) if (platform !== PLATFORM_AUDIT_CASE) grouped.delete(platform);
+  }
+
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: new Date().toISOString(),
-    purpose: 'Sequential best-available-quality real-download probe: at most ' + CLIP_SECONDS + ' seconds of media per sample; temporary files are deleted and never uploaded.',
-    providerPolicy: 'yt-dlp bestvideo*+bestaudio/best first; GenDownload only after a non-blocking yt-dlp failure. For GenDownload choose the highest explicit numeric p-label, otherwise test the provider first/single unlabeled video option. Stop on 403/429 and never retry the same platform.',
+    purpose: 'Independent real-download probes for both providers. At most ' + CLIP_SECONDS + ' seconds per provider/link; temporary media is deleted after each sample.',
+    providerPolicy: 'yt-dlp and GenDownload are tested independently for every distinct public link. A platform is unsupported only after both explicitly reject two distinct links. Temporary, access-restricted, deleted-content and ambiguous failures are inconclusive.',
     timeouts: { ytDlpMs: YTDLP_TIMEOUT, genDownloadMs: GEN_TIMEOUT, genMediaMs: GEN_MEDIA_TIMEOUT },
-    total: ACTIVE_CASES.length,
-    caseIsolation: process.env.PLATFORM_AUDIT_CASE || 'all',
-    records: 'Retains yt-dlp sidecar metadata and stderr, complete sanitized GenDownload payload, FFmpeg stderr, FFprobe result, timeout and status. Credentials and signed URL query strings are redacted; media files are deleted after report creation.',
+    total: grouped.size,
+    caseIsolation: PLATFORM_AUDIT_CASE || 'all',
+    excludedPlatforms: [...excludedPlatforms],
     results: []
   };
-  for (const [platform, url] of ACTIVE_CASES) {
-    console.log('Testing ' + platform);
-    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'platform-' + platform + '-'));
-    const started = Date.now();
-    try {
-      const ytDlp = await tryYtDlp(url, dir);
-      const item = { platform, inputUrl: safeUrl(url), ytDlp: { ...ytDlp, elapsedMs: Date.now() - started } };
-      if (ytDlp.status === 'downloaded') {
-        item.result = 'downloaded_by_ytdlp';
-      } else {
-        // One GenDownload fallback is still tested after a yt-dlp access block:
-        // it is a separate provider, not a retry against the blocked origin.
-        item.genDownload = await tryGenDownload(url, dir);
-        item.result = item.genDownload.downloadStatus === 'downloaded'
-          ? 'downloaded_by_gendownload'
-          : (item.genDownload.extractionStatus === 'blocked'
-            ? 'stopped_after_gendownload_block'
-            : (ytDlp.status === 'blocked' ? 'primary_blocked_no_verified_download' : 'no_verified_download'));
-      }
-      report.results.push(item);
-      console.log(platform + ': ' + item.result);
-    } catch (error) {
-      report.results.push({ platform, inputUrl: safeUrl(url), result: 'harness_error', error: redact(error.message) });
-      console.log(platform + ': harness_error');
-    } finally {
-      await fs.promises.rm(dir, { recursive: true, force: true });
+
+  for (const [platform, inputUrls] of grouped) {
+    if (excludedPlatforms.has(platform)) {
+      console.log(platform + ': SKIPPED (confirmed unsupported)');
+      report.results.push({
+        platform, status: 'skipped_unsupported',
+        supportClassification: { status: 'unsupported', reason: 'confirmed_in_exclusion_registry' },
+        samples: []
+      });
+      continue;
     }
+
+    const seen = new Set();
+    const urls = inputUrls.filter(value => {
+      try {
+        const parsed = new URL(value);
+        const identity = fingerprintDistinctUrl(parsed.toString());
+        if (!identity || seen.has(identity)) return false;
+        seen.add(identity);
+        return true;
+      } catch { return false; }
+    });
+
+    const samples = [];
+    for (let index = 0; index < urls.length; index++) {
+      const url = urls[index];
+      const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'platform-' + platform + '-'));
+      const started = Date.now();
+      try {
+        console.log('Testing ' + platform + ' link ' + (index + 1) + '/' + urls.length);
+        const ytDlpDir = path.join(dir, 'yt-dlp');
+        const genDownloadDir = path.join(dir, 'gendownload');
+        await fs.promises.mkdir(ytDlpDir, { recursive: true });
+        await fs.promises.mkdir(genDownloadDir, { recursive: true });
+        const ytDlp = await tryYtDlp(url, ytDlpDir).catch(error => ({
+          status: 'unknown', error: redact(error.message)
+        }));
+        const genDownload = await tryGenDownload(url, genDownloadDir).catch(error => ({
+          extractionStatus: 'unknown', downloadStatus: 'unknown', error: redact(error.message)
+        }));
+        samples.push({
+          sample: index + 1,
+          inputUrl: safeUrl(url),
+          urlFingerprint: fingerprintDistinctUrl(url),
+          ytDlp: { ...ytDlp, elapsedMs: Number(ytDlp.elapsedMs || 0) },
+          genDownload: { ...genDownload, elapsedMs: Number(genDownload.elapsedMs || 0) },
+          totalElapsedMs: Date.now() - started
+        });
+      } catch (error) {
+        samples.push({
+          sample: index + 1, inputUrl: safeUrl(url),
+          urlFingerprint: fingerprintDistinctUrl(url),
+          ytDlp: { status: 'unknown', error: redact(error.message) },
+          genDownload: { status: 'unknown', error: redact(error.message) },
+          totalElapsedMs: Date.now() - started
+        });
+      } finally {
+        await fs.promises.rm(dir, { recursive: true, force: true });
+      }
+    }
+
+    const supportClassification = classifyPlatformSupport(samples);
+    report.results.push({
+      platform, status: supportClassification.status,
+      supportClassification, samples,
+      ytDlp: samples[0]?.ytDlp || null,
+      genDownload: samples[0]?.genDownload || null
+    });
+    console.log(platform + ': ' + supportClassification.status.toUpperCase() +
+      ' (' + supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
+      ' links explicitly rejected by both providers; minimum 2 and all must reject)');
   }
+
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2));
-  const successes = report.results.filter(item => item.result && item.result.startsWith('downloaded_')).length;
-  console.log('Verified downloads: ' + successes + '/' + report.total);
-  console.log('Redacted report: ' + OUT);
+  console.log('Redacted real-download report:', OUT);
 })().catch(error => {
   console.error(redact(error.message));
   process.exitCode = 1;

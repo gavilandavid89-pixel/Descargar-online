@@ -62,8 +62,9 @@ function compareFormats(a, b, platform = '') {
     return String(a.formatId || '').localeCompare(String(b.formatId || ''));
 }
 
-// Main ranges are preferred. Expansion is upward only and only when that
-// category has no muxed format in its main range. Ranges never overlap.
+// Every label uses its complete non-overlapping range. The selector publishes
+// only one highest verified winner per label and withholds it if unresolved
+// metadata could still reveal a higher candidate in that same range.
 function getCandidateQualityHeight(format) {
     const actual = getQualityHeight(format);
     if (actual) return actual;
@@ -100,9 +101,16 @@ function isMergeFallbackVideoFormat(format) {
 function getSelectableVideoFormats(formats) {
     const candidates = Array.isArray(formats) ? formats : [];
     const muxed = candidates.filter(isAdvertisableVideoFormat);
-    // Never create a merged alternative to fill a missing category. Separate
-    // tracks become selectable only when the entire provider result has no muxed file.
-    return muxed.length ? muxed : candidates.filter(isMergeFallbackVideoFormat);
+    const hasMuxedQualityInAnyCategory = muxed.some(format => {
+        const height = getQualityHeight(format);
+        return (height >= 144 && height <= 699) ||
+            (height >= 700 && height <= 1439) ||
+            (height >= 1440 && height <= 4320);
+    });
+    // Separate tracks are a global last resort: use them only if no muxed
+    // format can populate Standard, HD or Ultra. Never mix tracks to fill one
+    // missing category while another category already has a muxed quality.
+    return hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
 }
 function isSelectableVideoFormat(format, allFormats = [format]) {
     return getSelectableVideoFormats(allFormats).some(candidate =>
@@ -113,46 +121,33 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
     const available = getSelectableVideoFormats(formats);
     const unresolved = allCandidates.filter(mayContainMuxedVideo);
     const definitions = [
-        { key: 'standard', min: 144, max: 480, fallbackMin: 481, fallbackMax: 680 },
-        { key: 'hd', min: 720, max: 1080, fallbackMin: 1081, fallbackMax: 1260 },
+        { key: 'standard', min: 144, max: 699 },
+        { key: 'hd', min: 700, max: 1439 },
         { key: 'twoK', min: 1440, max: 4320 }
     ];
     const result = {};
     for (const definition of definitions) {
-        const main = available.filter(format => {
+        // Exactly one deterministic winner per label: the highest verified
+        // quality in the complete, non-overlapping range. No preferred subrange
+        // may hide a higher valid candidate in the same label.
+        const candidates = available.filter(format => {
             const height = getQualityHeight(format);
             return height >= definition.min && height <= definition.max;
         }).sort((a, b) => compareFormats(a, b, platform));
-        let selected = main[0] || null;
-        let expanded = false;
-        let selectedRange = selected ? 'main' : '';
-        if (!selected && Number.isInteger(definition.fallbackMin)) {
-            const fallback = available.filter(format => {
-                const height = getQualityHeight(format);
-                return height >= definition.fallbackMin && height <= definition.fallbackMax;
-            }).sort((a, b) => compareFormats(a, b, platform));
-            selected = fallback[0] || null;
-            expanded = Boolean(selected);
-            selectedRange = selected ? 'fallback' : '';
-        }
+        const selected = candidates[0] || null;
         if (!selected) continue;
 
         const selectedHeight = getQualityHeight(selected);
         const unresolvedCouldBeatSelection = unresolved.some(candidate => {
             const height = getCandidateQualityHeight(candidate);
             if (!height) return true;
-            if (definition.key === 'twoK') return height >= 1440 && height >= selectedHeight;
-            if (selectedRange === 'main') {
-                return height >= definition.min && height <= definition.max && height >= selectedHeight;
-            }
-            if (height >= definition.min && height <= definition.max) return true;
-            return height >= definition.fallbackMin && height <= definition.fallbackMax && height >= selectedHeight;
+            return height >= definition.min && height <= definition.max && height >= selectedHeight;
         });
         if (unresolvedCouldBeatSelection) continue;
 
         result[definition.key] = {
             ...selected, qualityHeight: selectedHeight,
-            category: definition.key, expanded
+            category: definition.key, expanded: false
         };
     }
     return result;
@@ -189,14 +184,14 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
 function isFormatInQualityCategory(format, category, allFormats = [format]) {
     if (!isSelectableVideoFormat(format, allFormats)) return false;
     const height = getQualityHeight(format);
-    if (category === 'standard') return height >= 144 && height <= 680;
-    if (category === 'hd') return height >= 720 && height <= 1260;
+    if (category === 'standard') return height >= 144 && height <= 699;
+    if (category === 'hd') return height >= 700 && height <= 1439;
     if (category === 'twoK') return height >= 1440 && height <= 4320;
     return false;
 }
 
 module.exports = {
     getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
-    isMergeFallbackVideoFormat, getSelectableVideoFormats, isSelectableVideoFormat,
+    isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat,
     selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
 };

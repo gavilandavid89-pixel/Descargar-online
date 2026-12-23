@@ -30,3 +30,20 @@ test('selection tokens require a strong secret and bounded payload fields', () =
     const oversized = createSelectionToken({ type: 'video', sourceUrl: 'https://example.com/video', formatId: 'x'.repeat(201), expiresAt: Date.now() + 10000 }, secret);
     assert.equal(readSelectionToken(oversized, secret, 'video'), null);
 });
+
+test('audio selection tokens keep provider stream references encrypted and reusable across instances', () => {
+    const payload = {
+        type: 'audio',
+        sourceUrl: 'https://youtube.com/watch?v=example',
+        formatId: 'gendownload-audio-7',
+        fingerprint: '{aac|128|44100|2}',
+        providerName: 'gendownload',
+        providerUrl: 'https://dl.gendownload.com/api/stream?token=signed-secret',
+        audioMetadata: { ext: 'm4a', audioCodec: 'aac', bitrateKbps: 128, sampleRateHz: 44100, channels: 2 },
+        title: 'Example video',
+        expiresAt: 5000
+    };
+    const token = createSelectionToken(payload, secret);
+    assert.equal(token.includes(payload.providerUrl), false);
+    assert.deepEqual(readSelectionToken(token, secret, 'audio', 1000), payload);
+});

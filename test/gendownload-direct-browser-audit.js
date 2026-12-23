@@ -1,6 +1,9 @@
 'use strict';
 
 const fs = require('node:fs');
+const dns = require('node:dns/promises');
+const net = require('node:net');
+const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
 
 const SOURCE_URL = 'https://youtube.com/shorts/XGDsI4Ky1Xg';
 const OUT = process.env.GENDOWNLOAD_DIRECT_AUDIT_OUT || '/tmp/gendownload-direct-audit.json';
@@ -13,6 +16,64 @@ function safeError(error) {
     .replace(/https?:\/\/[^\s'"<>]+/gi, '[url-redacted]')
     .replace(/(token|signature|authorization|cookie)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
     .slice(0, 500);
+}
+
+function isPublicAddress(address) {
+  const family = net.isIP(address);
+  if (family === 4) {
+    const parts = address.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && (b === 0 || b === 168)) return false;
+    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
+    if (a === 203 && b === 0) return false;
+    return true;
+  }
+  if (family === 6) {
+    const value = address.toLowerCase();
+    if (value === '::' || value === '::1' || value.startsWith('fc') || value.startsWith('fd') ||
+        /^fe[89ab]/.test(value) || value.startsWith('fec') || value.startsWith('ff') ||
+        value.startsWith('2001:db8')) return false;
+    if (value.startsWith('::ffff:')) {
+      const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+      return mapped ? isPublicAddress(mapped[1]) : false;
+    }
+    return true;
+  }
+  return false;
+}
+
+async function assertSafeProviderUrl(value) {
+  let parsed;
+  try { parsed = new URL(value); } catch { throw new Error('invalid_provider_url'); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+      !isAllowedGenDownloadStreamUrl(parsed.toString())) {
+    throw new Error('provider_url_not_allowlisted');
+  }
+  const records = await dns.lookup(parsed.hostname, { all: true, verbatim: true });
+  if (!records.length || records.some(record => !isPublicAddress(record.address))) {
+    throw new Error('provider_host_not_public');
+  }
+  return parsed;
+}
+
+async function fetchWithValidatedRedirects(value, options = {}) {
+  let current = value;
+  for (let redirects = 0; redirects <= 4; redirects++) {
+    await assertSafeProviderUrl(current);
+    const response = await fetch(current, { ...options, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) {
+      return { response, url: current };
+    }
+    const location = response.headers.get('location');
+    await response.body?.cancel().catch(() => {});
+    if (!location || redirects === 4) throw new Error('provider_redirect_limit');
+    current = new URL(location, current).toString();
+  }
+  throw new Error('provider_redirect_limit');
 }
 
 function selectVideoFormat(payload) {
@@ -63,7 +124,7 @@ async function main() {
       console.log(JSON.stringify(report));
       return;
     }
-    const target = new URL(selected.format.url);
+    const target = await assertSafeProviderUrl(selected.format.url);
     report.extraction = {
       status: 'ok',
       elapsedMs: Date.now() - startedAt,
@@ -78,9 +139,8 @@ async function main() {
     const transferController = new AbortController();
     const transferTimer = setTimeout(() => transferController.abort(), TRANSFER_TIMEOUT_MS);
     try {
-      const response = await fetch(target.toString(), {
+      const opened = await fetchWithValidatedRedirects(target.toString(), {
         method: 'GET',
-        redirect: 'follow',
         signal: transferController.signal,
         headers: {
           'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -93,7 +153,8 @@ async function main() {
           'referer': 'https://descargar-online.onrender.com/'
         }
       });
-      const finalUrl = new URL(response.url);
+      const response = opened.response;
+      const finalUrl = new URL(opened.url);
       const contentType = String(response.headers.get('content-type') || '').toLowerCase();
       const disposition = String(response.headers.get('content-disposition') || '').toLowerCase();
       const contentLength = Number(response.headers.get('content-length') || 0) || null;

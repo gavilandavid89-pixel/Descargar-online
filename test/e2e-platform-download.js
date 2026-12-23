@@ -138,8 +138,9 @@ function writeReport(){
    '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
    '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
    '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
-   '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME')+'; proveedor '+(p.audio?.provider||'N/D'),
+   '- /api/download-audio: '+(p.audio?.success?'TODAS LAS OPCIONES VERIFICADAS':p.audio?.partialSuccess?'ÉXITO PARCIAL':'no disponible / no verificado')+'; '+(p.audio?.passed||0)+'/'+(p.audio?.formatCount||0)+' opciones correctas; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; proveedores '+(p.audio?.provider||'N/D'),
    '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME')+'; proveedor '+(p.download?.selectedProvider||p.formats?.selectedProvider||'N/D'));
+  if(p.audio?.results?.length){out.push('- Detalle de cada opción de audio:');for(const a of p.audio.results)out.push('  - Opción '+a.index+' · '+(a.formatId||'sin ID')+' · '+(a.provider||'proveedor no identificado')+' · '+(a.success?'OK':'FALLÓ')+' · HTTP '+(a.httpStatus??'N/D')+' · '+(a.bytes||0)+' bytes · '+(a.codec||'sin codec')+' · '+(a.elapsedMs??'N/D')+' ms'+(a.error?' · '+a.error:''));}
   if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
   if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
   if(p.download?.concurrentDirectProbe)out.push('- Concurrencia de transferencias CDN (2 lecturas simultáneas): '+JSON.stringify(p.download.concurrentDirectProbe));
@@ -246,30 +247,66 @@ async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
 async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
  if(!audioFormats.length)return;
  p.audio.tested=true;
- report.summary.audioAvailable++;
+ p.audio.available=true;
+ p.audio.formatCount=audioFormats.length;
+ p.audio.results=[];
+ report.summary.audioAvailable+=audioFormats.length;
  const started=Date.now();
- try{
-  const audioSelected=audioFormats[0];
-  const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(600000),redirect:'follow'});
-  p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();p.audio.provider=audioResponse.headers.get('x-audio-provider')||null;
-  if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
-  if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
-  const reader=audioResponse.body?.getReader();if(!reader)throw new Error('Descarga MP3 sin cuerpo');
-  let bytes=0;const chunks=[];
-  try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
-  if(bytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+bytes+' bytes');
-  const audioPath=path.join(DOWNLOAD_DIR,platform+'-'+p.sampleNumber+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(chunks));
-  const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
-  const audioStream=audioProbe.streams?.find(stream=>stream.codec_type==='audio');
-  if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
-  p.audio.success=true;p.audio.bytes=bytes;p.audio.elapsedMs=Date.now()-started;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
-  report.summary.audioPassed++;
-  console.log('AUDIO_OK '+platform+' provider='+(p.audio.provider||'no-verificado')+' ms='+p.audio.elapsedMs+' bytes='+bytes);
- }catch(error){
-  p.audio.error=String(error?.message||error);p.audio.elapsedMs=Date.now()-started;
-  report.summary.audioFailed++;
-  console.error('AUDIO_FAILED '+platform+': '+p.audio.error);
+ let passed=0;
+ for(const [audioIndex,audioSelected] of audioFormats.entries()){
+  const item={index:audioIndex+1,formatId:String(audioSelected.formatId||''),quality:audioSelected.quality||null,ext:audioSelected.ext||null,provider:audioSelected.provider||audioSelected.sourceLabel||null,success:false};
+  const itemStarted=Date.now();
+  try{
+   if(!item.formatId)throw new Error('La opción de audio no contiene formatId');
+   const audioResponse=await fetch(BASE_URL+'/api/download-audio',{
+    method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({url:rawUrl,formatId:item.formatId}),
+    signal:AbortSignal.timeout(600000),redirect:'follow'
+   });
+   item.httpStatus=audioResponse.status;
+   item.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();
+   item.provider=audioResponse.headers.get('x-audio-provider')||item.provider||null;
+   if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,900));
+   if(!item.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+item.contentType);
+   const reader=audioResponse.body?.getReader();
+   if(!reader)throw new Error('Descarga MP3 sin cuerpo');
+   let bytes=0;const chunks=[];
+   try{
+    while(true){
+     const part=await reader.read();if(part.done)break;
+     const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;
+     if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}
+     chunks.push(chunk);
+    }
+   }finally{try{reader.releaseLock()}catch{}}
+   if(bytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+bytes+' bytes');
+   const audioPath=path.join(DOWNLOAD_DIR,platform+'-'+p.sampleNumber+'-audio-'+(audioIndex+1)+'.mp3');
+   fs.writeFileSync(audioPath,Buffer.concat(chunks));
+   const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size:stream=codec_type,codec_name,sample_rate,channels,bit_rate','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
+   const audioStream=audioProbe.streams?.find(stream=>stream.codec_type==='audio');
+   if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
+   item.success=true;item.bytes=bytes;item.codec=audioStream.codec_name;
+   item.sampleRate=Number(audioStream.sample_rate||0)||null;item.channels=Number(audioStream.channels||0)||null;
+   item.durationSeconds=Number(audioProbe.format?.duration||0)||null;
+   item.file=path.basename(audioPath);
+   passed++;report.summary.audioPassed++;
+   console.log('AUDIO_OK '+platform+' sample='+p.sampleNumber+' option='+(audioIndex+1)+'/'+audioFormats.length+' provider='+(item.provider||'no-verificado')+' ms='+(Date.now()-itemStarted)+' bytes='+bytes);
+  }catch(error){
+   item.error=String(error?.message||error).slice(0,1200);
+   report.summary.audioFailed++;
+   console.error('AUDIO_FAILED '+platform+' sample='+p.sampleNumber+' option='+(audioIndex+1)+'/'+audioFormats.length+': '+item.error);
+  }
+  item.elapsedMs=Date.now()-itemStarted;
+  p.audio.results.push(item);
  }
+ p.audio.success=passed===audioFormats.length;
+ p.audio.partialSuccess=passed>0&&passed<audioFormats.length;
+ p.audio.passed=passed;
+ p.audio.failed=audioFormats.length-passed;
+ p.audio.elapsedMs=Date.now()-started;
+ p.audio.bytes=p.audio.results.reduce((total,item)=>total+Number(item.bytes||0),0);
+ p.audio.provider=[...new Set(p.audio.results.map(item=>item.provider).filter(Boolean))].join(', ')||null;
+ p.audio.error=p.audio.failed?('Fallaron '+p.audio.failed+' de '+audioFormats.length+' opciones de audio'):null;
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
  const started=Date.now();
@@ -330,8 +367,8 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   const advertisedCategories=Object.entries(info.downloadOptions||{}).filter(([key,format])=>{
    const height=Number(format?.height),width=Number(format?.width);
    const tierHeight=Number(format?.qualityHeight)||(width>0&&height>0?Math.min(width,height):height);
-   const inCategory=key==='standard'?tierHeight>=144&&tierHeight<=680:
-    key==='hd'?tierHeight>=720&&tierHeight<=1260:
+   const inCategory=key==='standard'?tierHeight>=144&&tierHeight<=699:
+    key==='hd'?tierHeight>=700&&tierHeight<=1439:
     key==='twoK'&&tierHeight>=1440&&tierHeight<=4320;
    return Boolean(format&&['standard','hd','twoK'].includes(key)&&String(format.formatId||'')&&
     Number.isInteger(height)&&height>=1&&height<=4320&&Number.isInteger(tierHeight)&&inCategory);

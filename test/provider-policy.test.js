@@ -21,11 +21,11 @@ test('cada plataforma pública tiene un extractor principal explícito', () => {
     }
 });
 
-test('solo Facebook prueba GenDownload cuando yt-dlp no entrega un archivo combinado', () => {
-    assert.equal(shouldFallbackWhenNoMuxedFormats('facebook'), true);
-    for (const platform of ['tiktok', 'instagram', 'x', 'douyin', 'reddit', 'youtube', 'generic']) {
-        assert.equal(shouldFallbackWhenNoMuxedFormats(platform), false, platform);
+test('cada plataforma configurada prueba GenDownload si yt-dlp no ofrece calidad en ninguna etiqueta', () => {
+    for (const platform of ['facebook', 'tiktok', 'instagram', 'x', 'douyin', 'reddit', 'generic']) {
+        assert.equal(shouldFallbackWhenNoMuxedFormats(platform), true, platform);
     }
+    assert.equal(shouldFallbackWhenNoMuxedFormats('youtube'), false);
 });
 
 test('X y Reddit no consultan GenDownload cuando yt-dlp termina correctamente sin vídeo ni audio', () => {
@@ -67,17 +67,23 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
 });
 
-test('ningún fallback de GenDownload se considera éxito de vídeo si solo devuelve audio o pistas separadas', () => {
+test('GenDownload solo acepta pistas separadas verificables cuando no hay calidad muxed en ninguna etiqueta', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /platform !== 'youtube'[\s\S]*?data\.formats\.some\(isAdvertisableVideoFormat\)/);
-    assert.match(server, /GenDownload no devolvió un archivo de vídeo con audio integrado y calidad utilizable/);
+    assert.match(server, /const hasMergeableVideo = Array\.isArray\(data\?\.formats\)/);
+    assert.match(server, /data\.formats\.some\(isMergeFallbackVideoFormat\)/);
+    assert.match(server, /external\.providerAudioFormats/);
+    assert.match(server, /!formats\.some\(mayContainMuxedVideo\)/);
+    assert.match(server, /fallbackCategories = fallback\?\.formats/);
+    assert.match(server, /Object\.keys\(fallbackCategories\)\.length > 0/);
 });
 
-test('el fallback de Facebook exige que GenDownload entregue un archivo combinado', () => {
+test('el fallback solo se conserva si puede ofrecer una categoría de calidad', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /shouldFallbackWhenNoMuxedFormats\(platform\)/);
-    assert.match(server, /fallback\?\.formats\?\.some\(isAdvertisableVideoFormat\)/);
-    assert.match(server, /Preserve the primary provider's metadata\/audio result/);
+    assert.match(server, /fallbackCategories = fallback\?\.formats/);
+    assert.match(server, /const primaryCategories = selectQualityCategories\(formats, formats, platform\)/);
+    assert.match(server, /const fallbackHasMuxedQuality = Object\.values\(fallbackCategories\)[\s\S]*?if \(fallbackHasMuxedQuality \|\|[\s\S]*?return fallback;/);
+    assert.match(server, /Keep the primary provider when it already offers a split-track option/);
 });
 
 test('TikTok usa yt-dlp y activa GenDownload directamente si falla', () => {
@@ -284,12 +290,12 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     assert.match(source, /rawFormatsById/);
     assert.match(source, /getBestProgressiveDirectFormat\(rawFormats, selected\)/);
     assert.match(policy, /isBrowserManagedHeader/);
-    assert.match(policy, /no_eligible_progressive_format_at_selected_height/);
+    assert.match(policy, /selected_format_id_missing/);
     assert.match(policy, /requires_headers/);
-    assert.match(source, /raw yt-dlp variant/);
+    assert.match(source, /exact analyzed winner/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /merge_fallback_requires_server_delivery/);
-    assert.match(source, /: getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
+    assert.match(source, /: await getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
     assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
     assert.match(policy, /format\.fragments/);
     assert.match(policy, /format\.http_headers/);
@@ -352,7 +358,7 @@ test('la interfaz presenta solo Estándar, HD y 2K sin exponer detalles técnico
     assert.match(ui, /const categories = \[/);
     assert.match(ui, /\['standard', 'Estándar', 'Descargar'\]/);
     assert.match(ui, /\['hd', 'HD', 'Descargar HD'\]/);
-    assert.match(ui, /\['twoK', '2K', 'Descargar 2K'\]/);
+    assert.match(ui, /\['twoK', 'Ultra', 'Descargar Ultra'\]/);
     assert.doesNotMatch(ui, /const bitrateKbps = Number\(f\.bitrateKbps/);
 });
 
@@ -411,12 +417,13 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
     assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
-test('la interfaz solo ofrece categorías con audio y vídeo integrados', () => {
+test('la interfaz solo ofrece categorías muxed o pistas separadas verificadas como último recurso', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(ui, /downloadOptions/);
     assert.doesNotMatch(ui, /Sin audio/);
-    assert.match(server, /if \(!videoFile\.audio\)/);
+    assert.match(server, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
+    assert.match(server, /video-audio-last-resort-mux/);
     const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(formatPolicy, /hasEmbeddedAudio/);
     const youtubeInfoStart = server.indexOf('async function getInfo(');
@@ -496,7 +503,9 @@ test('el servidor solo une pistas separadas como último recurso', () => {
     assert.doesNotMatch(source, /finalizeOriginalStreams/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /formatId \+ '\+bestaudio'/);
-    assert.match(source, /if \(!videoFile\.audio\)/);
+    assert.match(source, /video-audio-last-resort-mux/);
+    assert.match(source, /-c', 'copy'/);
+    assert.match(source, /No existe una pista de audio separada verificable/);
 });
 test('la respuesta conserva el MIME y la extensión del archivo final', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
@@ -858,7 +867,9 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(server.includes('originalDownloadUrlsPreserved: true'));
     assert.ok(server.includes('[download verified format metadata attached]'));
     assert.ok(server.includes('analysisJob.cacheEntry.data.formats'));
-    assert.ok(server.includes('hasAudio: true, probeAudioAvailable: true'));
+    assert.ok(server.includes('hasAudio: verified.hasAudio === true'));
+    assert.ok(server.includes('probeAudioAvailable: verified.hasAudio === true'));
+    assert.ok(server.includes('hasAudio: false') || server.includes("acodec: verified.hasAudio === true ? format.acodec : 'none'"));
     assert.ok(server.includes('downloadOptions: buildPublicDownloadOptions('));
     assert.ok(server.includes("metadataVerificationIncomplete: job.status === 'partial'"));
     assert.ok(ui.includes('metadataVerificationIncomplete: status.metadataVerificationIncomplete'));
@@ -993,8 +1004,8 @@ test('la API no anuncia opciones de calidad sin archivo seleccionable y la UI om
     assert.match(ui, /const availableCategories = categories\.filter/);
     assert.match(ui, /Number\.isInteger\(height\) && height >= 1 && height <= 4320/);
     assert.match(ui, /const tierHeight = Number\(format\?\.qualityHeight\)/);
-    assert.match(ui, /tierHeight >= 144 && tierHeight <= 680/);
-    assert.match(ui, /tierHeight >= 720 && tierHeight <= 1260/);
+    assert.match(ui, /tierHeight >= 144 && tierHeight <= 699/);
+    assert.match(ui, /tierHeight >= 700 && tierHeight <= 1439/);
     assert.match(ui, /tierHeight >= 1440 && tierHeight <= 4320/);
     assert.match(ui, /availableCategories\.forEach/);
     assert.match(ui, /hasDownloadOptions = availableCategories\.length > 0/);
@@ -1016,7 +1027,10 @@ test('las opciones de audio de /api/formats reciben un token vinculado a la URL 
     const routeEnd = source.indexOf('function validHeight(', routeStart);
     assert.ok(routeStart >= 0 && routeEnd > routeStart);
     const route = source.slice(routeStart, routeEnd);
-    assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*toPublicAudioFormat\(format,\s*url\)\)/);
+    assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*\{/);
+    assert.match(route, /providerContext\?\.providerAudioFormats\?\.find/);
+    assert.match(route, /String\(item\.formatId\) === String\(format\.formatId\)/);
+    assert.match(route, /toPublicAudioFormat\(format, url, providerAudioFormat, data\.title\)/);
 });
 
 
@@ -1026,4 +1040,108 @@ test('un desafío de inicio de sesión no se clasifica como contenido privado o 
     assert.equal(classified.code, 'LOGIN_REQUIRED');
     assert.equal(classified.availability, 'unknown');
     assert.match(classified.message, /no confirma que la publicación sea privada o esté restringida/);
+});
+
+
+test('E2E descarga todas las opciones de audio devueltas después del análisis y conserva diagnóstico por opción', () => {
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    assert.match(e2e, /for\(const \[audioIndex,audioSelected\] of audioFormats\.entries\(\)\)/);
+    assert.match(e2e, /\/api\/download-audio/);
+    assert.match(e2e, /p\.audio\.results\.push\(item\)/);
+    assert.match(e2e, /audioProbe\.streams\?\.find\(stream=>stream\.codec_type==='audio'\)/);
+    assert.match(e2e, /p\.audio\.success=passed===audioFormats\.length/);
+    assert.match(e2e, /p\.audio\.partialSuccess=passed>0&&passed<audioFormats\.length/);
+    assert.match(e2e, /Detalle de cada opción de audio/);
+    assert.match(e2e, /tierHeight>=144&&tierHeight<=699/);
+    assert.match(e2e, /tierHeight>=700&&tierHeight<=1439/);
+});
+
+
+test('las auditorías consumen todos los enlaces distintos configurados, sin truncarlos a cuatro', () => {
+    for (const file of ['platform-download-audit.js', 'platform-metadata-audit.js']) {
+        const source = fs.readFileSync(path.join(__dirname, file), 'utf8');
+        assert.match(source, /PLATFORM_AUDIT_EXTRA_URLS_JSON/);
+        assert.match(source, /fingerprintDistinctUrl/);
+        assert.doesNotMatch(source, /\.slice\(0,\s*4\)/);
+    }
+});
+
+test('GenDownload refreshes stale video stream URLs after 404/410 and timeouts on every supported platform', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('const refreshableStreamFailure = providerError &&');
+    const end = source.indexOf('if (!received && refreshableStreamFailure &&', start);
+    assert.ok(start >= 0 && end > start, 'la decisión de renovar debe existir');
+    const decision = source.slice(start, end);
+    assert.match(decision, /GENDOWNLOAD_HTTP_\(\?:404\|410\|5\\d\\d\)/);
+    assert.match(decision, /GENDOWNLOAD_\(\?:HEADERS\|FIRST_BYTE\|SOCKET_IDLE\|BODY_IDLE\)_TIMEOUT/);
+    assert.doesNotMatch(decision, /platform === 'youtube'/);
+    assert.match(source, /error\.status = status/);
+});
+
+test('video download permissions are bound to the exact winning label and dimensions', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /categoryToken = createSelectionToken\(\{/);
+    assert.match(server, /category,\s*height: Number\(format\.height\),\s*qualityHeight: Number\(format\.qualityHeight\)/);
+    assert.match(server, /if \(!requestedPublicFormatId\)/);
+    assert.match(server, /tokenEntry\.category !== requestedCategory/);
+    assert.match(server, /Number\(tokenEntry\.height\) !== height/);
+    assert.match(server, /const selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(server, /Number\(requestedTokenEntry\.qualityHeight\) !== getQualityHeight\(selected\)/);
+});
+
+test('GenDownload stream refresh cannot change the selected format dimensions', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /refreshedCandidate = refreshedProviderFormats\.find\(item =>\s*String\(item\.formatId\) === String\(selected\.formatId\)\s*\)/);
+    assert.match(server, /const sameReportedDimensions =/);
+    assert.match(server, /expectedReportedHeight === refreshedReportedHeight/);
+    assert.match(server, /expectedReportedWidth === refreshedReportedWidth/);
+    assert.match(server, /sameReportedDimensions/);
+    assert.match(server, /refreshedCandidate\.label[\s\S]*?providerFormat\.label/);
+    assert.match(server, /refreshedCandidate\.ext[\s\S]*?providerFormat\.ext/);
+});
+
+test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const direct = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
+    assert.match(server, /await getBrowserDirectDecision\(/);
+    assert.match(server, /await assertPublicHttpsUrl\(decision\.url\)/);
+    assert.match(server, /isAllowedGenDownloadMediaHost\(parsed\.hostname\)/);
+    assert.match(direct, /formats\.find\(format =>[\s\S]*?=== selectedId/);
+    assert.match(direct, /usedAlternateFormat: false/);
+    assert.doesNotMatch(direct, /sameHeight\.sort/);
+});
+
+test('GenDownload browser probe validates allowlisted public hosts and every redirect', () => {
+    const probe = fs.readFileSync(path.join(__dirname, 'gendownload-direct-browser-audit.js'), 'utf8');
+    assert.match(probe, /isAllowedGenDownloadStreamUrl/);
+    assert.match(probe, /dns\.lookup\(parsed\.hostname, \{ all: true, verbatim: true \}\)/);
+    assert.match(probe, /fetchWithValidatedRedirects/);
+    assert.match(probe, /redirect: 'manual'/);
+    assert.doesNotMatch(probe, /redirect: 'follow'/);
+    assert.match(probe, /provider_redirect_limit/);
+});
+
+test('touching a quality button submits its existing winner token without calling the analysis endpoint again', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const start = ui.indexOf('function ejecutarDescargaDirecta(');
+    const end = ui.indexOf('let transcriptionJobId', start);
+    const handler = ui.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(handler, /form\.action = '\/api\/download-best'/);
+    assert.match(handler, /formatId: String\(formatId \|\| ''\)/);
+    assert.match(handler, /category: String\(category \|\| ''\)/);
+    assert.doesNotMatch(handler, /\/api\/formats/);
+});
+
+test('metadata audit records nested null, empty, zero, false and type differences without dropping fields', () => {
+    const audit = fs.readFileSync(path.join(__dirname, 'platform-metadata-audit.js'), 'utf8');
+    assert.match(audit, /emptyObjects/);
+    assert.match(audit, /falseValues/);
+    assert.match(audit, /typeDifferences/);
+    assert.match(audit, /valueStateDifferences/);
+    assert.match(audit, /path \+ '\[' \+ index \+ '\]'/);
+    assert.match(audit, /16 MiB per-provider safety limit/);
+    assert.match(audit, /stdoutOverflow/);
+    assert.match(audit, /async function readLimitedBody/);
+    assert.match(audit, /reader\.cancel\(\)/);
 });

@@ -52,7 +52,7 @@ RUN chmod 755 /usr/local/bin/whisper-cli /usr/local/whisper-generic/bin/whisper-
     fi && /usr/local/bin/whisper-cli --version
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh && test -x /usr/local/bin/deno && /usr/local/bin/deno --version
 RUN python3 -m venv /opt/yt-dlp-venv \
- && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]" \
+ && /opt/yt-dlp-venv/bin/pip install --no-cache-dir "yt-dlp[default,curl-cffi]==2026.12.12" \
  && /opt/yt-dlp-venv/bin/python -m yt_dlp --list-impersonate-targets | grep -qi chrome \
  && /opt/yt-dlp-venv/bin/python -c 'import yt_dlp, curl_cffi; print("yt-dlp", yt_dlp.version.__version__); print("curl_cffi", curl_cffi.__version__)'
 # Install the verified upstream TikTok caption extractor in an isolated Python environment.

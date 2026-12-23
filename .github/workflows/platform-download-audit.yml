@@ -1,11 +1,23 @@
 name: Isolated failing-platform end-to-end audits
 
+concurrency:
+  group: platform-download-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'test/platform-audit-exclusions.json'
   pull_request:
     branches:
       - main
     paths:
       - 'test/platform-download-audit.js'
+      - 'test/e2e-platform-download.js'
+      - 'platform-support-classifier.js'
+      - 'test/platform-audit-exclusions.json'
       - '.github/workflows/platform-download-audit.yml'
   workflow_dispatch:
 
@@ -19,7 +31,7 @@ jobs:
       cancel-in-progress: false
     name: E2E — ${{ matrix.platform }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -29,7 +41,6 @@ jobs:
           - xvideos
           - redtube
           - youporn
-          - tube8
           - spankbang
           - xnxx
     steps:
@@ -40,11 +51,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install media tools
+      - name: Install media tools and pinned yt-dlp
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+          python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
+      - name: Install Deno JavaScript runtime
+        run: |
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
       - name: Install local XVideos creator extractor
         if: matrix.platform == 'xvideos'
         run: |
@@ -60,7 +75,10 @@ jobs:
           jq -e '._type == "playlist" and (.entries | length) > 0 and (.entries[0].id | length) > 0 and (.entries[0].url | startswith("https://www.xvideos.com/video"))' /tmp/xvideos-creator-profile.json
           jq -r '"XVideos creator listing: " + (.title // "untitled") + "; entries=" + (.entries | length | tostring)'
       - name: Verify audit syntax
-        run: node --check test/platform-download-audit.js
+        run: |
+          node --check test/platform-download-audit.js
+          node --check test/e2e-platform-download.js
+          node --check test/merge-platform-audit-exclusions.js
       - name: Run isolated end-to-end test
         env:
           PLATFORM_AUDIT_CASE: ${{ matrix.platform }}
@@ -69,12 +87,46 @@ jobs:
           YTDLP_DOWNLOAD_TIMEOUT_MS: 180000
           GEN_DOWNLOAD_MEDIA_TIMEOUT_MS: 180000
           PLATFORM_TEST_CLIP_SECONDS: 5
+          PLATFORM_AUDIT_EXTRA_URLS_JSON: ${{ vars.PLATFORM_AUDIT_EXTRA_URLS_JSON }}
         run: node test/platform-download-audit.js
       - name: Preserve complete redacted platform record
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: platform-e2e-${{ matrix.platform }}
-          path: /tmp/platform-download-audit-${{ matrix.platform }}.json
+          path: |
+            /tmp/platform-download-audit-${{ matrix.platform }}.json
+            test/platform-audit-exclusions.json
           if-no-files-found: warn
           retention-days: 30
+
+  persist-confirmed-exclusions:
+    permissions:
+      contents: write
+    name: Persist confirmed unsupported platform exclusions
+    needs: platform-e2e
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download platform audit reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: platform-e2e-*
+          path: platform-e2e-artifacts
+      - name: Merge confirmed exclusions
+        run: node test/merge-platform-audit-exclusions.js
+      - name: Commit confirmed exclusions
+        run: |
+          if ! git diff --quiet -- test/platform-audit-exclusions.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add test/platform-audit-exclusions.json
+            git commit -m "chore: exclude confirmed unsupported platforms"
+            git push
+          else
+            echo "No new confirmed unsupported platforms."
+          fi

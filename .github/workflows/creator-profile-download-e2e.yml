@@ -37,12 +37,12 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
 
       - name: Set up Deno
         uses: denoland/setup-deno@v2
@@ -59,7 +59,7 @@ jobs:
       - name: Install application and TikTok metadata dependencies
         run: |
           npm install --no-audit --no-fund
-          python -m pip install --upgrade yt-dlp
+          python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
           python -m venv /tmp/tiktok-creator-venv
           /tmp/tiktok-creator-venv/bin/pip install --no-cache-dir \
             https://github.com/smnmxn/tiktok-transcript/archive/95e3985ee4ed08478af3de24fcf22f0c4aef7572.zip
