@@ -15,7 +15,7 @@ const { tryIndependentProviderFallback } = require('./provider-fallback');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
-const { getQualityHeight, getQualityCategory, getQualityLabel, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
@@ -4303,7 +4303,7 @@ app.post('/api/download-best', async (req, res) => {
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
     const tokenHasPartialDimension = height === 0 && Number(requestedTokenEntry?.qualityHeight || 0) >= 144;
-    const tokenHasTextQuality = height === 0 && ['standard', 'hd', 'twoK'].includes(String(requestedTokenEntry?.qualityClass || ''));
+    const tokenHasTextQuality = height === 0 && ['standard', 'hd', 'twoK', 'unverified'].includes(String(requestedTokenEntry?.qualityClass || ''));
     const tokenIsNullQuality = requestedCategory === 'null' && Number(requestedTokenEntry?.qualityHeight || 0) === 0;
     if (!validHeight(height) && !tokenHasPartialDimension && !tokenHasTextQuality && !tokenIsNullQuality) return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
@@ -4401,13 +4401,14 @@ app.post('/api/download-best', async (req, res) => {
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
     if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected) ||
-        (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !== (getQualityCategory(selected) || 'null'))) {
+        (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !==
+            (getQualityCategory(selected) || (isNullQualityVideoFormat(selected) ? 'null' : 'unverified')))) {
         return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
     }
         if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
             throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
-        const matchingCategory = ['null', 'twoK', 'hd', 'standard'].find(category =>
+        const matchingCategory = ['null', 'unverified', 'twoK', 'hd', 'standard'].find(category =>
             isFormatInQualityCategory(selected, category, info.formats)
         );
         const categoryToValidate = requestedCategory || matchingCategory || '';
@@ -4418,7 +4419,7 @@ app.post('/api/download-best', async (req, res) => {
             throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
 
-        let selectedHeight = Number(selected.height);
+        let selectedHeight = getQualityHeight(selected);
         const selectedProvider = String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'));
         res.setHeader('X-Download-Provider', selectedProvider);
         console.log('[download selection]', JSON.stringify({
@@ -4778,7 +4779,7 @@ app.post('/api/download-best', async (req, res) => {
         // entregamos como si fuera la resolución pedida.
         const reportedHeight = Number(selected.providerReportedHeight || getReportedQualityHeight(selected.quality || selected.label) || 0);
         const reportedWidth = Number(selected.providerReportedWidth || 0);
-        const qualityVerification = selected.qualityUnverified === true
+        const qualityVerification = selected.qualityUnverified === true || selectedHeight <= 0
             ? (reportedHeight > 0
                 ? assertDeliveredVideoHeight(reportedHeight, finalProbe.height, reportedWidth, finalProbe.width)
                 : assertDetectedVideoDimensions(finalProbe.height, finalProbe.width))
@@ -4803,7 +4804,7 @@ app.post('/api/download-best', async (req, res) => {
             'Content-Disposition',
             contentDisposition(info.title, finalProbe.height, finalExtension)
         );
-        res.setHeader('X-Requested-Height', selected.qualityUnverified === true ? 'unreported' : String(height));
+        res.setHeader('X-Requested-Height', selected.qualityUnverified === true || Number(selected.height) <= 0 ? 'unreported' : String(selectedHeight));
         res.setHeader('X-Actual-Height', String(finalProbe.height));
         res.setHeader('Content-Length', stat.size);
         res.setHeader('Cache-Control', 'no-store');
