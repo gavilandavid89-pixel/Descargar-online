@@ -2219,10 +2219,10 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        res.status(502).json({
-            ...buildPublicError(platform, detail),
-            platform, diagnosticId
-        });
+        const publicError = selectedProvider
+            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+            : buildPublicError(platform, detail);
+        res.status(502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
@@ -3184,7 +3184,9 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+        const publicError = selectedProvider
+            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+            : buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         res.status(502).json({ ...publicError, platform, diagnosticId });
     }
 });
