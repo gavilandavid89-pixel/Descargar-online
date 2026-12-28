@@ -297,5 +297,15 @@ test('partial quality metadata is unverified, not NULL', () => {
 test('real dimensions outrank contradictory textual quality labels', () => {
     const contradictory = { formatId: 'real-hd', width: 1920, height: 1080, quality: 'SD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
     assert.equal(getQualityCategory(contradictory), 'hd');
-    assert.equal(getQualityLabel(contradictory), 'HD');
+    assert.equal(getQualityLabel(contradictory), 'Full HD');
+});
+
+test('single dimensions produce honest SD HD Full HD 2K and 4K labels', () => {
+    assert.equal(getQualityLabel({ width: 640, height: 480 }), 'SD');
+    assert.equal(getQualityLabel({ width: 1280, height: 720 }), 'HD');
+    assert.equal(getQualityLabel({ width: 1920, height: 1080 }), 'Full HD');
+    assert.equal(getQualityLabel({ width: 2560, height: 1440 }), '2K');
+    assert.equal(getQualityLabel({ width: 3840, height: 2160 }), '4K');
+    assert.equal(getQualityLabel({ width: 3840, height: 0 }), '4K');
+    assert.equal(getQualityLabel({ width: 1440, height: 0 }), '2K');
 });
