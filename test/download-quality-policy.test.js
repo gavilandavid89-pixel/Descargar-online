@@ -257,6 +257,12 @@ test('NULL is selectable only when video is linked but all quality metadata is a
         quality: '0p', bitrateKbps: 0, hasAudio: null, qualityUnverified: true
     };
     assert.equal(isNullQualityVideoFormat(unknown), true);
+    const ytDlpUnknown = {
+        formatId: 'yt-null-18', ext: 'mp4', videoEvidenceVerified: true,
+        vcodec: 'unknown', hasAudio: null
+    };
+    assert.equal(isNullQualityVideoFormat(ytDlpUnknown), true);
+    assert.ok(getSelectableVideoFormats([ytDlpUnknown]).some(format => format.formatId === 'yt-null-18'));
     const options = selectQualityCategories([unknown]);
     assert.equal(options.null.formatId, 'gendownload-99');
     assert.equal(options.null.qualityLabel, 'NULL');
