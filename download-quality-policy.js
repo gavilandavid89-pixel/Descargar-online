@@ -51,6 +51,7 @@ function hasEmbeddedAudio(format) {
 }
 function hasVideoTrack(format) {
     if (format?.videoEvidenceVerified === false) return false;
+    if (format?.videoEvidenceVerified === true) return true;
     const codec = String(format?.vcodec || format?.videoCodec || '').trim().toLowerCase();
     if (codec === 'none') return false;
     if (Boolean(codec && codec !== 'unknown')) return true;
