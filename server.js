@@ -1067,11 +1067,15 @@ function normalizeFormats(output, platform = '') {
         // dimensiones por sí solas no bastan: también exigimos una URL/manifest.
         const mayInferVideoWithoutCodec = !['instagram', 'x'].includes(platform);
         const videoContainer = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ts', 'flv', '3gp'].includes(String(f.ext || '').toLowerCase());
-        const hasPotentialVideoUrl = hasPublicStreamReference && videoContainer &&
-            !(f.acodec && String(f.acodec).toLowerCase() !== 'none' && !hasExplicitVideoCodec);
+        const lacksExplicitVideoButHasAudio = Boolean(f.acodec && String(f.acodec).toLowerCase() !== 'none' && !hasExplicitVideoCodec);
+        const hasPotentialVideoUrl = hasPublicStreamReference && videoContainer && !lacksExplicitVideoButHasAudio;
+        const hasQualityVideoLabel = Boolean(getQualityCategory({
+            formatNote: String(f.format_note || ''), resolution: String(f.resolution || '')
+        }));
+        const hasLabeledVideoUrl = hasPublicStreamReference && hasQualityVideoLabel && !lacksExplicitVideoButHasAudio;
         const hasVideoEvidence = vcodec === 'none'
             ? false
-            : (hasExplicitVideoCodec || hasPotentialVideoUrl ||
+            : (hasExplicitVideoCodec || hasPotentialVideoUrl || hasLabeledVideoUrl ||
                 (hasDimensions && (mayInferVideoWithoutCodec || hasPublicStreamReference)));
         return {
             ...f, _providerIndex: providerIndex,
