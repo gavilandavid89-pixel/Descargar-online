@@ -12,7 +12,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, canUseFallback, shouldFallbackWhenNoMuxedFormats, shouldFallbackOnEmptyResult } = require('./platform-provider-policy');
 const { tryIndependentProviderFallback } = require('./provider-fallback');
-const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight } = require('./media-quality');
+const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
 const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
@@ -4786,6 +4786,9 @@ app.post('/api/download-best', async (req, res) => {
                 ? assertDeliveredVideoHeight(reportedHeight, finalProbe.height, reportedWidth, finalProbe.width)
                 : assertDetectedVideoDimensions(finalProbe.height, finalProbe.width))
             : assertDeliveredVideoHeight(selectedHeight, finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
+        if (selected.qualityUnverified === true && reportedHeight <= 0) {
+            assertQualityLabelCompatible(selected.qualityLabel || selected.quality || selected.formatNote, finalProbe.width, finalProbe.height);
+        }
         console.info('[download quality verified]', JSON.stringify({
             platform, requestedHeight: height, selectedHeight,
             actualHeight: qualityVerification.actualHeight, verified: qualityVerification.verified,
