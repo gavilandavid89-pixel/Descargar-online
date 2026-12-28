@@ -151,9 +151,11 @@ function isNullQualityVideoFormat(format) {
         .map(value => String(value || '').trim().toLowerCase())
         .some(value => value && !['none', 'unknown', 'null'].includes(value));
     const dynamicRange = String(format.dynamicRange || format.dynamic_range || '').trim();
+    const formatQuality = Number(format.formatQuality || format.qualityScore || 0);
     const hasQualityLabel = Boolean(label && !/^(?:0p|unknown|n\/a|null|not reported|undefined)$/i.test(label));
     return !hasDimensions && !hasBitrate && !(Number.isFinite(fps) && fps > 0) &&
-        !(Number.isFinite(filesize) && filesize > 0) && !codec && !dynamicRange && !hasQualityLabel;
+        !(Number.isFinite(filesize) && filesize > 0) && !(Number.isFinite(formatQuality) && formatQuality > 0) &&
+        !codec && !dynamicRange && !hasQualityLabel;
 }
 function isUnclassifiedQualityFormat(format) {
     if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
