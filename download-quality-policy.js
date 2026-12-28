@@ -67,10 +67,21 @@ function isAdvertisableVideoFormat(format) {
         hasVideoTrack(format) &&
         hasEmbeddedAudio(format);
 }
+function getQualitySortValue(format) {
+    const dimension = getQualityHeight(format);
+    if (dimension) return dimension;
+    const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.label].filter(Boolean).join(' ').toLowerCase();
+    if (/\b(?:uhd|4k)\b/.test(label)) return 2160;
+    if (/\b(?:qhd|2k)\b/.test(label)) return 1440;
+    if (/\b(?:full\s*hd|fhd)\b/.test(label)) return 1080;
+    if (/\b(?:hd|720p)\b/.test(label)) return 720;
+    if (/\bsd\b/.test(label)) return 480;
+    return 0;
+}
 function compareFormats(a, b, platform = '') {
     // La resolución siempre define la categoría; la plataforma solo decide
     // cómo desempatar variantes de la misma resolución.
-    const heightDifference = getQualityHeight(b) - getQualityHeight(a);
+    const heightDifference = getQualitySortValue(b) - getQualitySortValue(a);
     if (heightDifference) return heightDifference;
     const policy = getPlatformProviderPolicy(platform);
     const bitrateOf = format => {
@@ -188,7 +199,11 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
         const selectedHeight = getQualityHeight(selected);
         const unresolvedCouldBeatSelection = !definition.nullQuality && unresolved.some(candidate => {
             const candidateCategory = getQualityCategory(candidate);
-            if (candidateCategory) return candidateCategory === definition.key;
+            if (candidateCategory) {
+                const candidateHeight = getCandidateQualityHeight(candidate);
+                return candidateCategory === definition.key &&
+                    (!candidateHeight || candidateHeight >= selectedHeight);
+            }
             const height = getCandidateQualityHeight(candidate);
             if (!height) return true;
             return height >= definition.min && height <= definition.max && height >= selectedHeight;
