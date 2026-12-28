@@ -26,7 +26,7 @@ function getQualityCategory(format) {
     if (metric >= 1440 && metric <= 4320) return 'twoK';
     if (!validHeight && validWidth) {
         if (width >= 2560) return 'twoK';
-        if (width >= 1280) return 'hd';
+        if (width >= 1080) return 'hd';
         if (width >= 144) return 'standard';
     }
     const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
@@ -50,7 +50,7 @@ function getQualityLabel(format, category = getQualityCategory(format)) {
         if (hasHeight) return height >= 2160 ? '4K' : height >= 1440 ? '2K' : height >= 1080 ? 'Full HD' : height >= 700 ? 'HD' : height >= 144 ? 'SD' : 'Calidad no verificada';
         // Width-only is intentionally conservative to avoid treating a landscape
         // width as if it were the video's short edge.
-        return width >= 3840 ? '4K' : width >= 2560 ? '2K' : width >= 1920 ? 'Full HD' : width >= 1280 ? 'HD' : width >= 854 ? 'SD' : width >= 144 ? 'SD' : 'Calidad no verificada';
+        return width >= 3840 ? '4K' : width >= 2560 ? '2K' : width >= 1920 ? 'Full HD' : width >= 1080 ? 'HD' : width >= 854 ? 'SD' : width >= 144 ? 'SD' : 'Calidad no verificada';
     }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim();
@@ -95,7 +95,7 @@ function getQualitySortValue(format) {
         if (width >= 3840) return 2160;
         if (width >= 2560) return 1440;
         if (width >= 1920) return 1080;
-        if (width >= 1280) return 720;
+        if (width >= 1080) return 720;
         return 480;
     }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.label].filter(Boolean).join(' ').toLowerCase();
