@@ -1055,6 +1055,7 @@
                     ['standard', 'Estándar', 'Descargar'],
                     ['hd', 'HD', 'Descargar HD'],
                     ['twoK', 'Ultra', 'Descargar Ultra'],
+                    ['unverified', 'Calidad no verificada', 'Descargar'],
                     ['null', 'NULL', 'Descargar']
                 ];
                 const availableCategories = categories.filter(([key]) => {
@@ -1065,11 +1066,13 @@
                         (width > 0 && height > 0 ? Math.min(width, height) : height);
                     const inCategory = key === 'null'
                         ? format?.qualityClass === 'null' && tierHeight === 0
-                        : (format?.qualityClass === key) || (key === 'standard'
-                            ? tierHeight >= 144 && tierHeight <= 699
-                            : key === 'hd'
-                                ? tierHeight >= 700 && tierHeight <= 1439
-                                : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320);
+                        : key === 'unverified'
+                            ? format?.qualityClass === 'unverified'
+                            : (format?.qualityClass === key) || (key === 'standard'
+                                ? tierHeight >= 144 && tierHeight <= 699
+                                : key === 'hd'
+                                    ? tierHeight >= 700 && tierHeight <= 1439
+                                    : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320);
                     return Boolean(format && (data.cacheMode || format.formatId) &&
                         Number.isInteger(height) && height >= 0 && height <= 4320 &&
                         Number.isInteger(tierHeight) && inCategory);
