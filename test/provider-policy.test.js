@@ -1145,3 +1145,25 @@ test('metadata audit records nested null, empty, zero, false and type difference
     assert.match(audit, /async function readLimitedBody/);
     assert.match(audit, /reader\.cancel\(\)/);
 });
+
+
+test('the interface exposes numbered options above the URL field without naming providers', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const options = ui.indexOf('id="providerOptions"');
+    const form = ui.indexOf('<form id="fetchForm"');
+    assert.ok(options >= 0 && form > options);
+    assert.match(ui, /id="providerOption1"[^>]*>Opción 1/);
+    assert.match(ui, /id="providerOption2"[^>]*>Opción 2/);
+    assert.match(ui, /providerOption: selectedProviderOption/);
+    assert.doesNotMatch(ui, /GenDownload|yt-dlp/);
+});
+
+test('the chosen numbered option locks both extraction and subsequent download to the same provider', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /function getProviderForOption\(platform, optionValue\)/);
+    assert.match(server, /getProviderForOption\(platform, providerOption\)/);
+    assert.match(server, /selectedProvider === 'gendownload'/);
+    assert.match(server, /selectedProvider === 'yt-dlp'/);
+    assert.match(server, /requestedTokenEntry\?\.providerName/);
+    assert.match(server, /providerName, expiresAt: permissionExpiresAt/);
+});
