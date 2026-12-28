@@ -63,7 +63,7 @@ function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
     return Boolean(String(format.formatId || '')) &&
         Boolean(getQualityCategory(format)) &&
-        format.qualityUnverified !== true &&
+        (format.qualityUnverified !== true || (getQualityHeight(format) === 0 && Boolean(getQualityCategory(format)))) &&
         format.metadataVerificationPending !== true &&
         hasVideoTrack(format) &&
         hasEmbeddedAudio(format);
@@ -126,9 +126,16 @@ function getCandidateQualityHeight(format) {
     }
     return width > 0 ? Math.min(width, height) : height;
 }
+function isUnverifiedAudioVideoFormat(format) {
+    if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
+        !hasVideoTrack(format) || format.hasAudio === true || format.hasAudio === false ||
+        format.canCombineAudio === true || format.metadataVerificationPending === true) return false;
+    const audioCodec = String(format.acodec || format.audioCodec || '').trim().toLowerCase();
+    return !audioCodec || audioCodec === 'unknown';
+}
 function isNullQualityVideoFormat(format) {
     if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
-        !hasVideoTrack(format) || format.hasAudio === false ||
+        !hasVideoTrack(format) || format.hasAudio === false || format.canCombineAudio === true ||
         String(format.acodec || format.audioCodec || '').trim().toLowerCase() === 'none' ||
         format.metadataVerificationPending === true || getQualityCategory(format)) return false;
     const width = Number(format.width || format.providerReportedWidth || format.reportedWidth || 0);
@@ -167,8 +174,9 @@ function getSelectableVideoFormats(formats) {
     // format can populate Standard, HD or Ultra. Never mix tracks to fill one
     // missing category while another category already has a muxed quality.
     const nullQuality = candidates.filter(isNullQualityVideoFormat);
+    const unverifiedAudio = candidates.filter(isUnverifiedAudioVideoFormat);
     const selectable = hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
-    const byId = new Map([...selectable, ...nullQuality].map(format => [String(format.formatId), format]));
+    const byId = new Map([...selectable, ...unverifiedAudio, ...nullQuality].map(format => [String(format.formatId), format]));
     return [...byId.values()];
 }
 function isSelectableVideoFormat(format, allFormats = [format]) {
@@ -178,7 +186,8 @@ function isSelectableVideoFormat(format, allFormats = [format]) {
 function selectQualityCategories(formats, unresolvedCandidates = formats, platform = '') {
     const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
     const available = getSelectableVideoFormats(formats);
-    const unresolved = allCandidates.filter(format => !isNullQualityVideoFormat(format) && mayContainMuxedVideo(format));
+    const unresolved = allCandidates.filter(format =>
+        !isNullQualityVideoFormat(format) && !isUnverifiedAudioVideoFormat(format) && mayContainMuxedVideo(format));
     const definitions = [
         { key: 'standard', min: 144, max: 699 },
         { key: 'hd', min: 700, max: 1439 },
@@ -258,7 +267,7 @@ function isFormatInQualityCategory(format, category, allFormats = [format]) {
 }
 
 module.exports = {
-    getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat,
+    getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat,
     hasEmbeddedAudio, isAdvertisableVideoFormat,
     isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat,
     selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
