@@ -225,10 +225,10 @@ test('last-resort merge requires an explicitly available separate audio track', 
 
 
 test('a single reported dimension is enough to classify quality without inventing the missing side', () => {
-    assert.equal(getQualityHeight({ width: 720, height: 0 }), 720);
+    assert.equal(getQualityHeight({ width: 720, height: 0 }), 0);
     assert.equal(getQualityHeight({ width: 0, height: 480 }), 480);
     assert.equal(getQualityHeight({ width: 720, height: 1280 }), 720);
-    assert.equal(getQualityCategory({ width: 720, height: 0 }), 'hd');
+    assert.equal(getQualityCategory({ width: 720, height: 0 }), 'standard');
 });
 
 test('text-only SD, HD, Full HD, 2K and 4K labels reuse existing category keys', () => {
@@ -306,8 +306,11 @@ test('single dimensions produce honest SD HD Full HD 2K and 4K labels', () => {
     assert.equal(getQualityLabel({ width: 1920, height: 1080 }), 'Full HD');
     assert.equal(getQualityLabel({ width: 2560, height: 1440 }), '2K');
     assert.equal(getQualityLabel({ width: 3840, height: 2160 }), '4K');
+    assert.equal(getQualityLabel({ width: 1280, height: 0 }), 'HD');
+    assert.equal(getQualityLabel({ width: 1920, height: 0 }), 'Full HD');
+    assert.equal(getQualityLabel({ width: 2560, height: 0 }), '2K');
     assert.equal(getQualityLabel({ width: 3840, height: 0 }), '4K');
-    assert.equal(getQualityLabel({ width: 1440, height: 0 }), '2K');
+    assert.equal(getQualityLabel({ width: 720, height: 0 }), 'SD');
     assert.equal(getQualityLabel({ quality: '480p' }), 'SD');
     assert.equal(getQualityLabel({ quality: '720p' }), 'HD');
     assert.equal(getQualityLabel({ quality: '1080p' }), 'Full HD');
