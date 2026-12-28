@@ -308,4 +308,9 @@ test('single dimensions produce honest SD HD Full HD 2K and 4K labels', () => {
     assert.equal(getQualityLabel({ width: 3840, height: 2160 }), '4K');
     assert.equal(getQualityLabel({ width: 3840, height: 0 }), '4K');
     assert.equal(getQualityLabel({ width: 1440, height: 0 }), '2K');
+    assert.equal(getQualityLabel({ quality: '480p' }), 'SD');
+    assert.equal(getQualityLabel({ quality: '720p' }), 'HD');
+    assert.equal(getQualityLabel({ quality: '1080p' }), 'Full HD');
+    assert.equal(getQualityLabel({ quality: '1440p' }), '2K');
+    assert.equal(getQualityLabel({ quality: '2160p' }), '4K');
 });
