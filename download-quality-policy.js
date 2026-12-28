@@ -186,8 +186,9 @@ function isSelectableVideoFormat(format, allFormats = [format]) {
 function selectQualityCategories(formats, unresolvedCandidates = formats, platform = '') {
     const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
     const available = getSelectableVideoFormats(formats);
+    const availableIds = new Set(available.map(format => String(format.formatId)));
     const unresolved = allCandidates.filter(format =>
-        !isNullQualityVideoFormat(format) && !isUnverifiedAudioVideoFormat(format) && mayContainMuxedVideo(format));
+        !availableIds.has(String(format.formatId)) && mayContainMuxedVideo(format));
     const definitions = [
         { key: 'standard', min: 144, max: 699 },
         { key: 'hd', min: 700, max: 1439 },
