@@ -163,6 +163,10 @@
 
         <!-- Formularo de Inserción de URL -->
         <div class="bg-slate-800 p-3 sm:p-4 rounded-2xl border border-slate-700 shadow-2xl mb-8">
+            <div id="providerOptions" class="flex items-center gap-2 mb-3" role="group" aria-label="Elige una opción de descarga">
+                <button type="button" id="providerOption1" data-provider-option="1" aria-pressed="true" class="provider-option bg-indigo-600 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 1</button>
+                <button type="button" id="providerOption2" data-provider-option="2" aria-pressed="false" class="provider-option bg-slate-900/80 border border-slate-700 text-slate-300 font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 2</button>
+            </div>
             <form id="fetchForm" onsubmit="analizarVideo(event)" class="flex flex-col sm:flex-row gap-3">
                 <div class="relative flex-grow">
                     <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
@@ -613,6 +617,32 @@
             }
         };
 
+        let selectedProviderOption = 1;
+        function setProviderOption(option) {
+            selectedProviderOption = Number(option) === 2 ? 2 : 1;
+            document.querySelectorAll('[data-provider-option]').forEach(button => {
+                const selected = Number(button.dataset.providerOption) === selectedProviderOption;
+                button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                button.classList.toggle('bg-indigo-600', selected);
+                button.classList.toggle('text-white', selected);
+                button.classList.toggle('bg-slate-900/80', !selected);
+                button.classList.toggle('text-slate-300', !selected);
+            });
+        }
+        function refreshProviderOptionVisibility() {
+            const value = document.getElementById('videoUrl')?.value || '';
+            let host = '';
+            try { host = new URL(value).hostname.toLowerCase().replace(/^www\\./, ''); } catch {}
+            const option2 = document.getElementById('providerOption2');
+            const youtubeOnly = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com');
+            if (option2) option2.hidden = youtubeOnly;
+            if (youtubeOnly && selectedProviderOption === 2) setProviderOption(1);
+        }
+        document.getElementById('providerOption1')?.addEventListener('click', () => setProviderOption(1));
+        document.getElementById('providerOption2')?.addEventListener('click', () => setProviderOption(2));
+        document.getElementById('videoUrl')?.addEventListener('input', refreshProviderOptionVisibility);
+        refreshProviderOptionVisibility();
+
         async function analizarVideo(e) {
             e.preventDefault();
             const urlInput = document.getElementById('videoUrl').value.trim();
@@ -654,7 +684,8 @@
             document.getElementById('errorMessage').classList.add('hidden');
 
             try {
-                localCachedResult = await window.MediaGrabLocalCache?.get(currentUrl) || null;
+                const cachedResult = await window.MediaGrabLocalCache?.get(currentUrl) || null;
+                localCachedResult = cachedResult?.providerOption === selectedProviderOption ? cachedResult : null;
                 if (controller.signal.aborted) return;
                 if (localCachedResult) {
                     mostrarResultados(localCachedResult);
@@ -663,7 +694,7 @@
                 const response = await fetch('/api/info', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: currentUrl }),
+                    body: JSON.stringify({ url: currentUrl, providerOption: selectedProviderOption }),
                     signal: controller.signal
                 });
 
@@ -693,7 +724,7 @@
                     fetch('/api/formats', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId }),
+                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId, providerOption: selectedProviderOption }),
                         signal: formatsController.signal,
                         cache: 'no-store'
                     }).then(async formatsResponse => {
@@ -1023,7 +1054,8 @@
                 const categories = [
                     ['standard', 'Estándar', 'Descargar'],
                     ['hd', 'HD', 'Descargar HD'],
-                    ['twoK', 'Ultra', 'Descargar Ultra']
+                    ['twoK', 'Ultra', 'Descargar Ultra'],
+                    ['null', 'NULL', 'Descargar']
                 ];
                 const availableCategories = categories.filter(([key]) => {
                     const format = options[key];
@@ -1031,13 +1063,15 @@
                     const width = Number(format?.width);
                     const tierHeight = Number(format?.qualityHeight) ||
                         (width > 0 && height > 0 ? Math.min(width, height) : height);
-                    const inCategory = key === 'standard'
-                        ? tierHeight >= 144 && tierHeight <= 699
-                        : key === 'hd'
-                            ? tierHeight >= 700 && tierHeight <= 1439
-                            : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320;
+                    const inCategory = key === 'null'
+                        ? format?.qualityClass === 'null' && tierHeight === 0
+                        : (format?.qualityClass === key) || (key === 'standard'
+                            ? tierHeight >= 144 && tierHeight <= 699
+                            : key === 'hd'
+                                ? tierHeight >= 700 && tierHeight <= 1439
+                                : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320);
                     return Boolean(format && (data.cacheMode || format.formatId) &&
-                        Number.isInteger(height) && height >= 1 && height <= 4320 &&
+                        Number.isInteger(height) && height >= 0 && height <= 4320 &&
                         Number.isInteger(tierHeight) && inCategory);
                 });
                 hasDownloadOptions = availableCategories.length > 0;
@@ -1047,7 +1081,7 @@
                     row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
                     const label = document.createElement('span');
                     label.className = 'quality-row-label font-semibold text-slate-200';
-                    label.textContent = title;
+                    label.textContent = format.qualityLabel || title;
                     const action = document.createElement('button');
                     action.type = 'button';
                     action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
