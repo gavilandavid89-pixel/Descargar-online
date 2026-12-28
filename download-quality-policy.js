@@ -112,6 +112,7 @@ function getCandidateQualityHeight(format) {
 function isNullQualityVideoFormat(format) {
     if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
         !hasVideoTrack(format) || format.hasAudio === false ||
+        String(format.acodec || format.audioCodec || '').trim().toLowerCase() === 'none' ||
         format.metadataVerificationPending === true || getQualityCategory(format)) return false;
     const width = Number(format.width || format.providerReportedWidth || format.reportedWidth || 0);
     const height = Number(format.height || format.providerReportedHeight || format.reportedHeight || 0);
@@ -144,12 +145,7 @@ function isMergeFallbackVideoFormat(format) {
 function getSelectableVideoFormats(formats) {
     const candidates = Array.isArray(formats) ? formats : [];
     const muxed = candidates.filter(isAdvertisableVideoFormat);
-    const hasMuxedQualityInAnyCategory = muxed.some(format => {
-        const height = getQualityHeight(format);
-        return (height >= 144 && height <= 699) ||
-            (height >= 700 && height <= 1439) ||
-            (height >= 1440 && height <= 4320);
-    });
+    const hasMuxedQualityInAnyCategory = muxed.some(format => Boolean(getQualityCategory(format)));
     // Separate tracks are a global last resort: use them only if no muxed
     // format can populate Standard, HD or Ultra. Never mix tracks to fill one
     // missing category while another category already has a muxed quality.
@@ -186,6 +182,8 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
 
         const selectedHeight = getQualityHeight(selected);
         const unresolvedCouldBeatSelection = !definition.nullQuality && unresolved.some(candidate => {
+            const candidateCategory = getQualityCategory(candidate);
+            if (candidateCategory) return candidateCategory === definition.key;
             const height = getCandidateQualityHeight(candidate);
             if (!height) return true;
             return height >= definition.min && height <= definition.max && height >= selectedHeight;
