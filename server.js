@@ -148,7 +148,7 @@ function applyGenDownloadProbeSnapshot(cacheEntry, probedFormats) {
         format.providerReportedWidth = metadata.providerReportedWidth || format.providerReportedWidth || null;
         format.providerReportedHeight = metadata.providerReportedHeight || format.providerReportedHeight || null;
         format.qualityUnverified = metadata.qualityUnverified === true &&
-            !(format.providerReportedWidth || format.providerReportedHeight || metadata.width || metadata.height);
+            !(format.providerReportedHeight || metadata.height);
         format.metadataVerified = metadata.metadataVerified === true;
         format.metadataVerificationPending = false;
         if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
@@ -1109,7 +1109,7 @@ function normalizeFormats(output, platform = '') {
         dynamicRange: String(f.dynamic_range || ''),
         formatNote: String(f.format_note || ''),
         formatQuality: Number(f.quality || 0),
-        qualityUnverified: !(Number(f._normalizedWidth || 0) || Number(f._normalizedHeight || 0)),
+        qualityUnverified: !(Number(f._normalizedHeight || 0)),
         qualityClass: getQualityCategory({ formatNote: String(f.format_note || ''), resolution: String(f.resolution || '') }),
         qualityLabel: getQualityLabel({ formatNote: String(f.format_note || ''), resolution: String(f.resolution || '') }),
         sizeVerified: false
@@ -1436,7 +1436,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             providerFormats.push({
                 formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
-                qualityUnverified: !(height || width),
+                qualityUnverified: !height,
                 qualityClass: getQualityCategory({ quality: label }),
                 qualityLabel: getQualityLabel({ quality: label }),
                 filesize, reportedFilesize: filesize, probedFilesize: null,
@@ -1448,7 +1448,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             return {
                 quality: label,
                 height: height || 0,
-                qualityUnverified: !(height || width),
+                qualityUnverified: !height,
                 qualityClass: getQualityCategory({ quality: label }),
                 qualityLabel: getQualityLabel({ quality: label }),
                 width,
@@ -1478,7 +1478,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 format.providerReportedHeight = Number(format.height || 0) || null;
                 format.width = 0;
                 format.height = 0;
-                format.qualityUnverified = !(format.providerReportedWidth || format.providerReportedHeight);
+                format.qualityUnverified = !(format.providerReportedHeight);
                 format.metadataVerified = false;
             }
             for (const format of formats) {
@@ -1487,7 +1487,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 format.providerReportedHeight = providerFormat?.providerReportedHeight || null;
                 format.width = 0;
                 format.height = 0;
-                format.qualityUnverified = !(format.providerReportedWidth || format.providerReportedHeight);
+                format.qualityUnverified = !(format.providerReportedHeight);
                 format.metadataVerified = false;
                 format.metadataVerificationPending = true;
             }
@@ -4425,6 +4425,8 @@ app.post('/api/download-best', async (req, res) => {
             throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
         }
 
+        selected.qualityClass = requestedCategory || getQualityCategory(selected) || 'unverified';
+        selected.qualityLabel = getQualityLabel(selected, selected.qualityClass);
         let selectedHeight = getQualityHeight(selected);
         const selectedProvider = String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'));
         res.setHeader('X-Download-Provider', selectedProvider);
