@@ -27,6 +27,30 @@ function getReportedQualityHeight(label) {
     return 0;
 }
 
+function assertQualityLabelCompatible(label, actualWidth, actualHeight) {
+    const text = String(label || '').trim().toLowerCase().replace(/[._-]+/g, ' ');
+    const width = Number(actualWidth);
+    const height = Number(actualHeight);
+    if (!Number.isInteger(width) || width < 1 || width > 7680 ||
+        !Number.isInteger(height) || height < 1 || height > 4320) {
+        throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
+    }
+    const qualityHeight = Math.min(width, height);
+    const minimum = /\b(?:full\s*hd|fhd)\b/.test(text) ? 1080
+        : /\b(?:4k|uhd)\b/.test(text) ? 2160
+            : /\b(?:2k|qhd)\b/.test(text) ? 1440
+                : /\bhd\b/.test(text) ? 700
+                    : /\bsd\b/.test(text) ? 144 : 0;
+    if (minimum && qualityHeight < minimum) {
+        const error = new Error('La etiqueta declarada no coincide con las dimensiones detectadas. Se canceló la entrega para no mostrar una calidad superior a la real.');
+        error.code = 'PROVIDER_QUALITY_LABEL_MISMATCH';
+        error.expectedMinimumHeight = minimum;
+        error.actualHeight = qualityHeight;
+        throw error;
+    }
+    return { qualityHeight, verified: true, verificationMode: minimum ? 'provider-label-minimum' : 'detected-after-download' };
+}
+
 function assertDetectedVideoDimensions(actualHeight, actualWidth) {
     const height = Number(actualHeight);
     const width = Number(actualWidth);
@@ -44,4 +68,4 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth) {
     };
 }
 
-module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight };
+module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight };
