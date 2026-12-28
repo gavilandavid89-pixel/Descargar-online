@@ -5,11 +5,38 @@ const { getPlatformProviderPolicy } = require('./platform-provider-policy');
 // Only advertise complete, already-muxed files. Unknown audio metadata is not
 // enough to claim that a video format contains an audio stream.
 function getQualityHeight(format) {
-    const width = Number(format?.width || 0);
-    const height = Number(format?.height || 0);
-    if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
-    if (Number.isInteger(width) && width > 0 && width <= 7680) return Math.min(width, height);
-    return height;
+    const width = Number(format?.width || format?.providerReportedWidth || format?.reportedWidth || 0);
+    const height = Number(format?.height || format?.providerReportedHeight || format?.reportedHeight || 0);
+    const validWidth = Number.isInteger(width) && width >= 1 && width <= 7680;
+    const validHeight = Number.isInteger(height) && height >= 1 && height <= 4320;
+    // When only one dimension is supplied, use that actual metric. Never
+    // manufacture the missing side or assume portrait/landscape orientation.
+    if (validWidth && validHeight) return Math.min(width, height);
+    if (validHeight) return height;
+    if (validWidth && width <= 4320) return width;
+    return 0;
+}
+function getQualityCategory(format) {
+    const height = getQualityHeight(format);
+    if (height >= 144 && height <= 699) return 'standard';
+    if (height >= 700 && height <= 1439) return 'hd';
+    if (height >= 1440 && height <= 4320) return 'twoK';
+    const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
+        .filter(Boolean).join(' ').trim().toLowerCase().replace(/[._-]+/g, ' ');
+    if (/\b(?:sd|standard definition)\b/.test(label)) return 'standard';
+    if (/\b(?:full\s*hd|fhd|1080p|hd|720p)\b/.test(label)) return 'hd';
+    if (/\b(?:2k|qhd|1440p|4k|uhd|2160p)\b/.test(label)) return 'twoK';
+    return null;
+}
+function getQualityLabel(format, category = getQualityCategory(format)) {
+    const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
+        .filter(Boolean).join(' ').trim();
+    if (/\b(?:full\s*hd|fhd)\b/i.test(label)) return 'Full HD';
+    if (/\b(?:uhd|4k)\b/i.test(label)) return '4K';
+    if (/\b(?:qhd|2k)\b/i.test(label)) return '2K';
+    if (/\bsd\b/i.test(label)) return 'SD';
+    if (/\bhd\b/i.test(label)) return 'HD';
+    return category === 'standard' ? 'Estándar' : category === 'hd' ? 'HD' : category === 'twoK' ? 'Ultra' : 'NULL';
 }
 function hasEmbeddedAudio(format) {
     const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
@@ -29,7 +56,7 @@ function hasVideoTrack(format) {
 function isAdvertisableVideoFormat(format) {
     if (!format || typeof format !== 'object') return false;
     return Boolean(String(format.formatId || '')) &&
-        getQualityHeight(format) >= 144 &&
+        Boolean(getQualityCategory(format)) &&
         format.qualityUnverified !== true &&
         format.metadataVerificationPending !== true &&
         hasVideoTrack(format) &&
@@ -68,8 +95,8 @@ function compareFormats(a, b, platform = '') {
 function getCandidateQualityHeight(format) {
     const actual = getQualityHeight(format);
     if (actual) return actual;
-    const width = Number(format?.providerReportedWidth || format?.reportedWidth || 0);
-    let height = Number(format?.providerReportedHeight || format?.reportedHeight || 0);
+    const width = Number(format?.providerReportedWidth || format?.reportedWidth || format?.width || 0);
+    let height = Number(format?.providerReportedHeight || format?.reportedHeight || format?.height || 0);
     if (!height) {
         const label = String(format?.quality || format?.resolution || format?.formatNote || '');
         const match = label.match(/(\d{3,4})p/i);
@@ -77,8 +104,24 @@ function getCandidateQualityHeight(format) {
         if (match) height = Number(match[1]);
         else if (dimensions) height = Math.min(Number(dimensions[1]), Number(dimensions[2]));
     }
-    if (!Number.isInteger(height) || height < 1 || height > 4320) return 0;
+    if (!Number.isInteger(height) || height < 1 || height > 4320) {
+        return Number.isInteger(width) && width >= 1 && width <= 4320 ? width : 0;
+    }
     return width > 0 ? Math.min(width, height) : height;
+}
+function isNullQualityVideoFormat(format) {
+    if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
+        !hasVideoTrack(format) || format.hasAudio === false ||
+        format.metadataVerificationPending === true || getQualityCategory(format)) return false;
+    const width = Number(format.width || format.providerReportedWidth || format.reportedWidth || 0);
+    const height = Number(format.height || format.providerReportedHeight || format.reportedHeight || 0);
+    const bitrate = Number(format.bitrateKbps || format.videoBitrateKbps || format.totalBitrateKbps || format.rateBps || 0);
+    const label = [format.quality, format.qualityLabel, format.resolution, format.formatNote, format.format_note, format.label]
+        .filter(Boolean).join(' ').trim();
+    const hasDimensions = (Number.isFinite(width) && width > 0) || (Number.isFinite(height) && height > 0);
+    const hasBitrate = Number.isFinite(bitrate) && bitrate > 0;
+    const hasQualityLabel = /(?:\d{3,4}\s*p\b|\d{3,4}\s*[x×]\s*\d{3,4}|\b(?:sd|hd|fhd|full\s*hd|2k|qhd|4k|uhd)\b)/i.test(label);
+    return !hasDimensions && !hasBitrate && !hasQualityLabel;
 }
 function isKnownVideoOnly(format) {
     const codec = String(format?.acodec || format?.audioCodec || '').trim().toLowerCase();
@@ -110,7 +153,10 @@ function getSelectableVideoFormats(formats) {
     // Separate tracks are a global last resort: use them only if no muxed
     // format can populate Standard, HD or Ultra. Never mix tracks to fill one
     // missing category while another category already has a muxed quality.
-    return hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
+    const nullQuality = candidates.filter(isNullQualityVideoFormat);
+    const selectable = hasMuxedQualityInAnyCategory ? muxed : candidates.filter(isMergeFallbackVideoFormat);
+    const byId = new Map([...selectable, ...nullQuality].map(format => [String(format.formatId), format]));
+    return [...byId.values()];
 }
 function isSelectableVideoFormat(format, allFormats = [format]) {
     return getSelectableVideoFormats(allFormats).some(candidate =>
@@ -119,26 +165,27 @@ function isSelectableVideoFormat(format, allFormats = [format]) {
 function selectQualityCategories(formats, unresolvedCandidates = formats, platform = '') {
     const allCandidates = Array.isArray(unresolvedCandidates) ? unresolvedCandidates : [];
     const available = getSelectableVideoFormats(formats);
-    const unresolved = allCandidates.filter(mayContainMuxedVideo);
+    const unresolved = allCandidates.filter(format => !isNullQualityVideoFormat(format) && mayContainMuxedVideo(format));
     const definitions = [
         { key: 'standard', min: 144, max: 699 },
         { key: 'hd', min: 700, max: 1439 },
-        { key: 'twoK', min: 1440, max: 4320 }
+        { key: 'twoK', min: 1440, max: 4320 },
+        { key: 'null', nullQuality: true }
     ];
     const result = {};
     for (const definition of definitions) {
         // Exactly one deterministic winner per label: the highest verified
         // quality in the complete, non-overlapping range. No preferred subrange
         // may hide a higher valid candidate in the same label.
-        const candidates = available.filter(format => {
-            const height = getQualityHeight(format);
-            return height >= definition.min && height <= definition.max;
-        }).sort((a, b) => compareFormats(a, b, platform));
+        const candidates = available.filter(format => definition.nullQuality
+            ? isNullQualityVideoFormat(format)
+            : getQualityCategory(format) === definition.key
+        ).sort((a, b) => compareFormats(a, b, platform));
         const selected = candidates[0] || null;
         if (!selected) continue;
 
         const selectedHeight = getQualityHeight(selected);
-        const unresolvedCouldBeatSelection = unresolved.some(candidate => {
+        const unresolvedCouldBeatSelection = !definition.nullQuality && unresolved.some(candidate => {
             const height = getCandidateQualityHeight(candidate);
             if (!height) return true;
             return height >= definition.min && height <= definition.max && height >= selectedHeight;
@@ -147,6 +194,8 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
 
         result[definition.key] = {
             ...selected, qualityHeight: selectedHeight,
+            qualityClass: definition.key,
+            qualityLabel: getQualityLabel(selected, definition.key),
             category: definition.key, expanded: false
         };
     }
@@ -155,7 +204,7 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
 function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = '', platform = '') {
     const height = Number(requestedHeight);
     const token = String(requestedFormatId || '');
-    if (!Number.isInteger(height) || height < 1 || height > 4320) {
+    if (!Number.isInteger(height) || height < 0 || height > 4320 || (height === 0 && !token)) {
         const error = new TypeError('La resolución solicitada no es válida.');
         error.code = 'INVALID_REQUESTED_QUALITY';
         throw error;
@@ -184,14 +233,14 @@ function selectExactVideoFormat(formats, requestedHeight, requestedFormatId = ''
 function isFormatInQualityCategory(format, category, allFormats = [format]) {
     if (!isSelectableVideoFormat(format, allFormats)) return false;
     const height = getQualityHeight(format);
-    if (category === 'standard') return height >= 144 && height <= 699;
-    if (category === 'hd') return height >= 700 && height <= 1439;
-    if (category === 'twoK') return height >= 1440 && height <= 4320;
+    if (category === 'null') return isNullQualityVideoFormat(format);
+    if (category === 'standard' || category === 'hd' || category === 'twoK') return getQualityCategory(format) === category;
     return false;
 }
 
 module.exports = {
-    getQualityHeight, hasEmbeddedAudio, isAdvertisableVideoFormat,
+    getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat,
+    hasEmbeddedAudio, isAdvertisableVideoFormat,
     isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat,
     selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory
 };
