@@ -398,6 +398,8 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
                 ...publicFormat,
                 formatId: categoryToken,
                 qualityHeight: format.qualityHeight,
+                qualityClass: String(format.qualityClass || category),
+                qualityLabel: format.qualityLabel || getQualityLabel(format, category),
                 category: format.category,
                 expanded: format.expanded
             }];
