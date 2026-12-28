@@ -1063,9 +1063,12 @@ function normalizeFormats(output, platform = '') {
         // Instagram y X pueden omitir vcodec. En esas plataformas las
         // dimensiones por sí solas no bastan: también exigimos una URL/manifest.
         const mayInferVideoWithoutCodec = !['instagram', 'x'].includes(platform);
+        const videoContainer = ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'ts', 'flv', '3gp'].includes(String(f.ext || '').toLowerCase());
+        const hasPotentialVideoUrl = hasPublicStreamReference && videoContainer &&
+            !(f.acodec && String(f.acodec).toLowerCase() !== 'none' && !hasExplicitVideoCodec);
         const hasVideoEvidence = vcodec === 'none'
             ? false
-            : (hasExplicitVideoCodec ||
+            : (hasExplicitVideoCodec || hasPotentialVideoUrl ||
                 (hasDimensions && (mayInferVideoWithoutCodec || hasPublicStreamReference)));
         return {
             ...f, _providerIndex: providerIndex,
@@ -1074,7 +1077,7 @@ function normalizeFormats(output, platform = '') {
         };
     }).filter(f =>
         f.format_id !== undefined && f.format_id !== null && String(f.format_id).length > 0 &&
-        f._hasVideoEvidence && (f._normalizedWidth > 0 || f._normalizedHeight > 0)
+        f._hasVideoEvidence
     ).map(f => ({
         formatId: String(f.format_id),
         providerIndex: Number(f._providerIndex),
