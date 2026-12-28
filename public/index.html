@@ -394,7 +394,7 @@
             </div>
             <div id="transcriptionSourcePanel" class="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
                 <h3 class="text-sm font-semibold text-slate-100">Audio del enlace</h3>
-                <p class="mt-1 text-xs text-slate-400">La transcripción extrae el audio directamente desde la plataforma con yt-dlp, de forma independiente del proveedor de descarga.</p>
+                <p class="mt-1 text-xs text-slate-400">La transcripción extrae el audio directamente desde la plataforma, de forma independiente del método de descarga.</p>
                 <label for="transcriptionAudioFormat" class="mt-4 mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Formato y parámetros disponibles</label>
                 <select id="transcriptionAudioFormat" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm text-slate-100"></select>
             </div>
@@ -944,7 +944,7 @@
                 ? currentAudioFormats
                 : (currentTranscriptionSourceToken ? [{
                     formatId: currentTranscriptionSourceToken,
-                    label: 'Extraer audio directamente con yt-dlp'
+                    label: 'Extraer audio directamente'
                 }] : []);
             transcriptionChoices.forEach(format => {
                 const option = document.createElement('option');
