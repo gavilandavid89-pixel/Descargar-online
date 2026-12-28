@@ -1780,11 +1780,28 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     }));
 
     if (selectedProvider === 'gendownload') {
-        const external = await getGenDownloadInfo(url, platform, signal, { timeoutMs: 120000, diagnosticId });
-        if (!external?.data || !Array.isArray(external.providerFormats)) throw new Error('Esta opción no entregó enlaces de descarga utilizables.');
+        const startedAt = Date.now();
+        let external;
+        try {
+            external = await getGenDownloadInfo(url, platform, signal, { timeoutMs: 120000, diagnosticId });
+        } catch (error) {
+            if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
+                status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+            });
+            throw error;
+        }
+        if (!external?.data || !Array.isArray(external.providerFormats)) {
+            if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
+                status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+            });
+            throw new Error('Esta opción no entregó enlaces de descarga utilizables.');
+        }
         const data = external.data;
         providerContextByData.set(data, { time: Date.now(), data, providerFormats: external.providerFormats,
             providerAudioFormats: external.providerAudioFormats || [], providerName: 'gendownload', diagnosticId });
+        if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
+            status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+        });
         return data;
     }
     let genDownloadAttempted = false;
