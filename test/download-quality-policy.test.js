@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
+const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -221,4 +221,55 @@ test('last-resort merge requires an explicitly available separate audio track', 
     assert.deepEqual(selectQualityCategories([silent, unknown]), {});
     assert.throws(() => selectExactVideoFormat([silent, unknown], 720, 'silent-720'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE');
+});
+
+
+test('a single reported dimension is enough to classify quality without inventing the missing side', () => {
+    assert.equal(getQualityHeight({ width: 720, height: 0 }), 720);
+    assert.equal(getQualityHeight({ width: 0, height: 480 }), 480);
+    assert.equal(getQualityHeight({ width: 720, height: 1280 }), 720);
+    assert.equal(getQualityCategory({ width: 720, height: 0 }), 'hd');
+});
+
+test('text-only SD, HD, Full HD, 2K and 4K labels reuse existing category keys', () => {
+    const sd = { formatId: 'sd', quality: 'SD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const hd = { formatId: 'hd', quality: 'HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const fullHd = { formatId: 'fhd', quality: 'Full HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const twoK = { formatId: '2k', quality: '2K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const fourK = { formatId: '4k', quality: '4K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    assert.equal(getQualityCategory(sd), 'standard');
+    assert.equal(getQualityCategory(hd), 'hd');
+    assert.equal(getQualityCategory(fullHd), 'hd');
+    assert.equal(getQualityCategory(twoK), 'twoK');
+    assert.equal(getQualityCategory(fourK), 'twoK');
+    const options = selectQualityCategories([sd, hd, fullHd, twoK, fourK]);
+    assert.equal(options.standard.formatId, 'sd');
+    assert.equal(options.hd.formatId, 'fhd');
+    assert.equal(options.hd.qualityLabel, 'Full HD');
+    assert.equal(options.twoK.formatId, '4k');
+    assert.equal(options.twoK.qualityLabel, '4K');
+    assert.equal(Object.keys(options).filter(key => key === 'hd').length, 1);
+});
+
+test('NULL is selectable only when video is linked but all quality metadata is absent', () => {
+    const unknown = {
+        formatId: 'gendownload-99', type: 'video', height: 0, width: 0,
+        quality: '0p', bitrateKbps: 0, hasAudio: null, qualityUnverified: true
+    };
+    assert.equal(isNullQualityVideoFormat(unknown), true);
+    const options = selectQualityCategories([unknown]);
+    assert.equal(options.null.formatId, 'gendownload-99');
+    assert.equal(options.null.qualityLabel, 'NULL');
+    assert.equal(isFormatInQualityCategory(unknown, 'null', [unknown]), true);
+    assert.equal(selectExactVideoFormat([unknown], 0, 'gendownload-99').formatId, 'gendownload-99');
+    assert.equal(isNullQualityVideoFormat({ ...unknown, width: 720 }), false);
+    assert.equal(isNullQualityVideoFormat({ ...unknown, bitrateKbps: 450 }), false);
+    assert.equal(isNullQualityVideoFormat({ ...unknown, quality: 'HD' }), false);
+    assert.equal(isNullQualityVideoFormat({ ...unknown, hasAudio: false, acodec: 'none' }), false);
+});
+
+test('real dimensions outrank contradictory textual quality labels', () => {
+    const contradictory = { formatId: 'real-hd', width: 1920, height: 1080, quality: 'SD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    assert.equal(getQualityCategory(contradictory), 'hd');
+    assert.equal(getQualityLabel(contradictory), 'HD');
 });
