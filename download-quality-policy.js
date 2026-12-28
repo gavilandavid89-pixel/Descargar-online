@@ -254,8 +254,8 @@ function selectQualityCategories(formats, unresolvedCandidates = formats, platfo
         const selected = candidates[0] || null;
         if (!selected) continue;
 
-        const selectedHeight = getQualityHeight(selected);
-        const unresolvedCouldBeatSelection = !definition.nullQuality && unresolved.some(candidate => {
+        const selectedHeight = getCandidateQualityHeight(selected);
+        const unresolvedCouldBeatSelection = !definition.nullQuality && !definition.unverified && unresolved.some(candidate => {
             const candidateCategory = getQualityCategory(candidate);
             if (candidateCategory) {
                 const candidateHeight = getCandidateQualityHeight(candidate);
