@@ -4296,8 +4296,9 @@ app.post('/api/download-best', async (req, res) => {
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
     const tokenHasPartialDimension = height === 0 && Number(requestedTokenEntry?.qualityHeight || 0) >= 144;
+    const tokenHasTextQuality = height === 0 && ['standard', 'hd', 'twoK'].includes(String(requestedTokenEntry?.qualityClass || ''));
     const tokenIsNullQuality = requestedCategory === 'null' && Number(requestedTokenEntry?.qualityHeight || 0) === 0;
-    if (!validHeight(height) && !tokenHasPartialDimension && !tokenIsNullQuality) return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
+    if (!validHeight(height) && !tokenHasPartialDimension && !tokenHasTextQuality && !tokenIsNullQuality) return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
         return res.status(400).json({ error: 'La pista seleccionada no es válida. Vuelve a analizar el vídeo.' });
     }
@@ -4393,7 +4394,7 @@ app.post('/api/download-best', async (req, res) => {
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
         const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
     if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected) ||
-        (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !== getQualityCategory(selected))) {
+        (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !== (getQualityCategory(selected) || 'null'))) {
         return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
     }
         if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
