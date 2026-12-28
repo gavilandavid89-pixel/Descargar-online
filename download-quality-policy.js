@@ -40,11 +40,11 @@ function getQualityLabel(format, category = getQualityCategory(format)) {
     }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim();
-    if (/\b(?:full\s*hd|fhd)\b/i.test(label)) return 'Full HD';
-    if (/\b(?:uhd|4k)\b/i.test(label)) return '4K';
-    if (/\b(?:qhd|2k)\b/i.test(label)) return '2K';
-    if (/\bsd\b/i.test(label)) return 'SD';
-    if (/\bhd\b/i.test(label)) return 'HD';
+    if (/\b(?:full\s*hd|fhd|1080p)\b/i.test(label)) return 'Full HD';
+    if (/\b(?:uhd|4k|2160p)\b/i.test(label)) return '4K';
+    if (/\b(?:qhd|2k|1440p)\b/i.test(label)) return '2K';
+    if (/\b(?:sd|480p|360p|240p)\b/i.test(label)) return 'SD';
+    if (/\b(?:hd|720p)\b/i.test(label)) return 'HD';
     return category === 'standard' ? 'Estándar' : category === 'hd' ? 'HD' : category === 'twoK' ? 'Ultra' : category === 'unverified' ? 'Calidad no verificada' : 'NULL';
 }
 function hasEmbeddedAudio(format) {
