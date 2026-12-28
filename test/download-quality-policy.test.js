@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
+const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat, isUnclassifiedQualityFormat, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -279,6 +279,19 @@ test('NULL is selectable only when video is linked but all quality metadata is a
     };
     assert.equal(isUnverifiedAudioVideoFormat(unknownAudio), true);
     assert.ok(getSelectableVideoFormats([unknownAudio]).some(format => format.formatId === 'gendownload-100'));
+});
+
+test('partial quality metadata is unverified, not NULL', () => {
+    const bitrateOnly = {
+        formatId: 'yt-bitrate-only', videoEvidenceVerified: true, vcodec: 'h264',
+        hasAudio: true, bitrateKbps: 650, height: 0, width: 0
+    };
+    assert.equal(isNullQualityVideoFormat(bitrateOnly), false);
+    assert.equal(isUnclassifiedQualityFormat(bitrateOnly), true);
+    const options = selectQualityCategories([bitrateOnly]);
+    assert.equal(options.unverified.formatId, 'yt-bitrate-only');
+    assert.equal(options.unverified.qualityLabel, 'Calidad no verificada');
+    assert.equal(isFormatInQualityCategory(bitrateOnly, 'unverified', [bitrateOnly]), true);
 });
 
 test('real dimensions outrank contradictory textual quality labels', () => {
