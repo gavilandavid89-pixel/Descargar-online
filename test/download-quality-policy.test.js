@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
+const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat, isAdvertisableVideoFormat, getSelectableVideoFormats, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('../download-quality-policy');
 const muxed = (formatId, height, extra = {}) => ({
     formatId, height, width: Math.round(height * 16 / 9),
     hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: height * 3, ...extra
@@ -232,11 +232,11 @@ test('a single reported dimension is enough to classify quality without inventin
 });
 
 test('text-only SD, HD, Full HD, 2K and 4K labels reuse existing category keys', () => {
-    const sd = { formatId: 'sd', quality: 'SD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
-    const hd = { formatId: 'hd', quality: 'HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
-    const fullHd = { formatId: 'fhd', quality: 'Full HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
-    const twoK = { formatId: '2k', quality: '2K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
-    const fourK = { formatId: '4k', quality: '4K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const sd = { formatId: 'sd', qualityUnverified: true, quality: 'SD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const hd = { formatId: 'hd', qualityUnverified: true, quality: 'HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const fullHd = { formatId: 'fhd', qualityUnverified: true, quality: 'Full HD', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const twoK = { formatId: '2k', qualityUnverified: true, quality: '2K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+    const fourK = { formatId: '4k', qualityUnverified: true, quality: '4K', hasAudio: true, vcodec: 'h264', acodec: 'aac' };
     assert.equal(getQualityCategory(sd), 'standard');
     assert.equal(getQualityCategory(hd), 'hd');
     assert.equal(getQualityCategory(fullHd), 'hd');
@@ -272,6 +272,13 @@ test('NULL is selectable only when video is linked but all quality metadata is a
     assert.equal(isNullQualityVideoFormat({ ...unknown, bitrateKbps: 450 }), false);
     assert.equal(isNullQualityVideoFormat({ ...unknown, quality: 'HD' }), false);
     assert.equal(isNullQualityVideoFormat({ ...unknown, hasAudio: false, acodec: 'none' }), false);
+    assert.equal(isNullQualityVideoFormat({ ...unknown, canCombineAudio: true }), false);
+    const unknownAudio = {
+        formatId: 'gendownload-100', quality: 'Full HD', qualityUnverified: true,
+        hasAudio: null, canCombineAudio: false, vcodec: 'h264'
+    };
+    assert.equal(isUnverifiedAudioVideoFormat(unknownAudio), true);
+    assert.ok(getSelectableVideoFormats([unknownAudio]).some(format => format.formatId === 'gendownload-100'));
 });
 
 test('real dimensions outrank contradictory textual quality labels', () => {
