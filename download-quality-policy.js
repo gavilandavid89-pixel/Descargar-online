@@ -29,6 +29,11 @@ function getQualityCategory(format) {
     return null;
 }
 function getQualityLabel(format, category = getQualityCategory(format)) {
+    // Real dimensions outrank descriptive provider labels; never show SD for
+    // a format whose supplied dimension places it in the HD tier.
+    if (getQualityHeight(format) > 0) {
+        return category === 'standard' ? 'Estándar' : category === 'hd' ? 'HD' : category === 'twoK' ? 'Ultra' : 'NULL';
+    }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim();
     if (/\b(?:full\s*hd|fhd)\b/i.test(label)) return 'Full HD';
