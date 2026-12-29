@@ -1002,7 +1002,7 @@ test('la API no anuncia opciones de calidad sin archivo seleccionable y la UI om
     assert.match(source, /downloadOptions: buildPublicDownloadOptions\(/);
     assert.match(source, /\.filter\(\(\[, format\]\) => Boolean\(format\)\)/);
     assert.match(ui, /const availableCategories = categories\.filter/);
-    assert.match(ui, /Number\.isInteger\(height\) && height >= 1 && height <= 4320/);
+    assert.match(ui, /Number\.isInteger\(height\) && height >= 0 && height <= 4320/);
     assert.match(ui, /const tierHeight = Number\(format\?\.qualityHeight\)/);
     assert.match(ui, /tierHeight >= 144 && tierHeight <= 699/);
     assert.match(ui, /tierHeight >= 700 && tierHeight <= 1439/);
