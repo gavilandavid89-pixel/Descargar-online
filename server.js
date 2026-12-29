@@ -3250,8 +3250,37 @@ app.post('/api/formats', async (req, res) => {
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
         };
+        const providerOptions = providerOption === 2 && selectedProvider === 'gendownload'
+            ? (providerContext?.providerFormats || []).map(providerFormat => {
+                const internalFormat = data.formats.find(format =>
+                    String(format.formatId) === String(providerFormat.formatId)
+                );
+                if (!internalFormat || providerFormat.rawType !== 'video' ||
+                    !isAllowedGenDownloadStreamUrl(providerFormat.url)) return null;
+                const label = String(providerFormat.label || internalFormat.quality || '').trim().slice(0, 80);
+                if (!label) return null;
+                const ext = String(providerFormat.ext || internalFormat.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+                const permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
+                const formatToken = createSelectionToken({
+                    type: 'video', sourceUrl: url, formatId: String(providerFormat.formatId),
+                    diagnosticId, providerName: 'gendownload',
+                    selectionMode: 'provider-format', category: 'provider', height: 0,
+                    qualityHeight: 0, qualityClass: 'provider',
+                    rawLabel: label, rawExt: ext, rawType: 'video',
+                    expiresAt: permissionExpiresAt
+                }, getSelectionTokenSecret());
+                return {
+                    formatId: formatToken, label, quality: label,
+                    ...(ext ? { ext } : {}),
+                    ...(Number(providerFormat.filesize) > 0 ? { filesize: Number(providerFormat.filesize) } : {}),
+                    permissionExpiresAt,
+                    providerUrlExpiresAt: providerFormat.providerUrlExpiresAt || null
+                };
+            }).filter(Boolean)
+            : [];
         res.json({
             ...publicData,
+            ...(providerOptions.length ? { providerOptions } : {}),
             diagnosticId, providerOption,
             ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
@@ -3380,6 +3409,9 @@ async function getBrowserDirectDecision(_url, _platform, selected, _signal, info
             Number(item.height || 0) === Number(selected.height || 0)
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
+        if (selected.hasAudio !== true && !String(selected.acodec || selected.audioCodec || '').trim()) {
+            return { url: null, reason: 'audio_presence_unverified' };
+        }
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
         try { await assertPublicHttpsUrl(providerFormat.url); }
         catch { return { url: null, reason: 'gendownload_destination_not_public' }; }
@@ -4350,6 +4382,9 @@ app.post('/api/download-best', async (req, res) => {
         tokenEntry.category !== requestedCategory || Number(tokenEntry.height) !== height) {
         return res.status(400).json({ error: 'La selección de calidad caducó o no coincide con la opción elegida. Analiza el enlace otra vez.' });
     }
+    const isProviderFormatSelection = tokenEntry.selectionMode === 'provider-format' &&
+        tokenEntry.providerName === 'gendownload' && tokenEntry.category === 'provider' &&
+        requestedCategory === 'provider' && height === 0;
     requestedFormatId = tokenEntry.formatId;
     requestedTokenEntry = tokenEntry;
 
@@ -4357,7 +4392,10 @@ app.post('/api/download-best', async (req, res) => {
     try { await assertPublicHttpUrl(url); }
     catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
     const tokenHasPartialDimension = height === 0 && Number(requestedTokenEntry?.qualityHeight || 0) >= 144;
-    const tokenHasTextQuality = height === 0 && ['standard', 'hd', 'twoK', 'unverified'].includes(String(requestedTokenEntry?.qualityClass || ''));
+    const tokenHasTextQuality = height === 0 && (
+        ['standard', 'hd', 'twoK', 'unverified'].includes(String(requestedTokenEntry?.qualityClass || '')) ||
+        isProviderFormatSelection
+    );
     const tokenIsNullQuality = requestedCategory === 'null' && Number(requestedTokenEntry?.qualityHeight || 0) === 0;
     if (!validHeight(height) && !tokenHasPartialDimension && !tokenHasTextQuality && !tokenIsNullQuality) return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
     if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
@@ -4453,28 +4491,50 @@ app.post('/api/download-best', async (req, res) => {
         // Si el usuario eligió una pista mientras FFprobe aún no había terminado,
         // el análisis puede finalizar justo antes de que llegue esta petición. El ID
         // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
-        const selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-    if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected) ||
-        (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !==
-            (getQualityCategory(selected) || (isNullQualityVideoFormat(selected) ? 'null' : 'unverified')))) {
-        return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
-    }
-        if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
-            throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
+        let selected;
+        if (isProviderFormatSelection) {
+            const currentProviderContext = providerContextByData.get(info);
+            const currentProviderFormat = currentProviderContext?.providerFormats?.find(item =>
+                String(item.formatId) === requestedFormatId
+            );
+            selected = (info.formats || []).find(format =>
+                String(format.formatId) === requestedFormatId
+            ) || null;
+            const currentLabel = String(currentProviderFormat?.label || selected?.quality || '').trim().slice(0, 80);
+            const currentExt = String(currentProviderFormat?.ext || selected?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+            if (currentProviderContext?.providerName !== 'gendownload' ||
+                !currentProviderFormat || currentProviderFormat.rawType !== 'video' ||
+                !isAllowedGenDownloadStreamUrl(currentProviderFormat.url) ||
+                currentLabel !== String(requestedTokenEntry.rawLabel || '') ||
+                currentExt !== String(requestedTokenEntry.rawExt || '')) {
+                return res.status(409).json({ error: 'El formato original de GenDownload cambió o ya no está disponible. Analiza el enlace otra vez.' });
+            }
+            if (!selected) {
+                return res.status(409).json({ error: 'El formato elegido ya no está disponible. No se sustituirá por otro.' });
+            }
+            selected.providerRawSelection = true;
+            selected.qualityClass = 'provider';
+            selected.qualityLabel = String(requestedTokenEntry.rawLabel || '');
+        } else {
+            selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
+            if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected) ||
+                (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !==
+                    (getQualityCategory(selected) || (isNullQualityVideoFormat(selected) ? 'null' : 'unverified')))) {
+                return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
+            }
+            if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
+                throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
+            }
+            const matchingCategory = ['null', 'unverified', 'twoK', 'hd', 'standard'].find(category =>
+                isFormatInQualityCategory(selected, category, info.formats)
+            );
+            const categoryToValidate = requestedCategory || matchingCategory || '';
+            if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
+                throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
+            }
+            selected.qualityClass = requestedCategory || getQualityCategory(selected) || 'unverified';
+            selected.qualityLabel = getQualityLabel(selected, selected.qualityClass);
         }
-        const matchingCategory = ['null', 'unverified', 'twoK', 'hd', 'standard'].find(category =>
-            isFormatInQualityCategory(selected, category, info.formats)
-        );
-        const categoryToValidate = requestedCategory || matchingCategory || '';
-        // Validate the exact selected file (muxed, or last-resort merge) against its category range.
-        // Do not require it to remain the category winner after a fresh extraction:
-        // the provider may expose a better format between analysis and download.
-        if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
-            throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
-        }
-
-        selected.qualityClass = requestedCategory || getQualityCategory(selected) || 'unverified';
-        selected.qualityLabel = getQualityLabel(selected, selected.qualityClass);
         let selectedHeight = getQualityHeight(selected);
         const selectedProvider = String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'));
         res.setHeader('X-Download-Provider', selectedProvider);
@@ -4775,7 +4835,8 @@ app.post('/api/download-best', async (req, res) => {
             }
         } else {
             const audioFile = inspected.find(file => file.audio && !file.video);
-            if (selected.hasAudio !== false || selected.canCombineAudio !== true || !audioFile) {
+            if ((selected.hasAudio !== false && selected.providerRawSelection !== true) ||
+                selected.canCombineAudio !== true || !audioFile) {
                 throw new Error('No existe una pista de audio separada verificable para la calidad seleccionada.');
             }
             updateDownloadJob(jobId, {
