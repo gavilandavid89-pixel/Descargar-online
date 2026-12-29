@@ -1030,7 +1030,7 @@ test('las opciones de audio de /api/formats reciben un token vinculado a la URL 
     assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*\{/);
     assert.match(route, /providerContext\?\.providerAudioFormats\?\.find/);
     assert.match(route, /String\(item\.formatId\) === String\(format\.formatId\)/);
-    assert.match(route, /toPublicAudioFormat\(format, url, providerAudioFormat, data\.title\)/);
+    assert.match(route, /toPublicAudioFormat\(format, url, providerAudioFormat, data\.title, selectedProvider, diagnosticId\)/);
 });
 
 
