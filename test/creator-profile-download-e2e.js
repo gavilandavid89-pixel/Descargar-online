@@ -242,11 +242,13 @@ async function runOne(rawUrl, index) {
         }
         const formats = Array.isArray(formatResult.data.formats) ? formatResult.data.formats : [];
         const providerOptions = Array.isArray(formatResult.data.providerOptions) ? formatResult.data.providerOptions : [];
+        const useProviderOptions = PROVIDER_OPTION === 2 && Array.isArray(formatResult.data.providerOptions);
+        if (useProviderOptions && !providerOptions.length) throw new Error('/api/formats no devolvió formatos originales descargables de GenDownload.');
         if (!formats.length && !providerOptions.length) throw new Error('/api/formats no devolvió opciones descargables.');
         const ordered = sortQuality(formats);
         item.formats = {
-            count: PROVIDER_OPTION === 2 && providerOptions.length ? providerOptions.length : formats.length,
-            items: (PROVIDER_OPTION === 2 && providerOptions.length ? providerOptions : ordered).map(format => ({
+            count: useProviderOptions ? providerOptions.length : formats.length,
+            items: (useProviderOptions ? providerOptions : ordered).map(format => ({
                 ...formatSummary(format),
                 quality: format.label || format.quality || null,
                 ext: format.ext || null
@@ -272,7 +274,7 @@ async function runOne(rawUrl, index) {
         ]));
         let selected = null;
         let selectedCategory = null;
-        if (PROVIDER_OPTION === 2 && providerOptions.length) {
+        if (useProviderOptions) {
             // Test the first original provider choice without relabeling or ranking it.
             selected = { ...providerOptions[0], height: 0, width: 0, category: 'provider' };
             selectedCategory = 'provider';
