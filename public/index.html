@@ -1114,7 +1114,8 @@
                             details.push(totalBitrate >= 1000 ? 'Total ' + (totalBitrate / 1000).toFixed(1) + ' Mbps' : 'Total ' + Math.round(totalBitrate) + ' kbps');
                         }
                         if (format.hasAudio === false) details.push('Sin audio');
-                        else if (format.audioCodec) details.push(String(format.audioCodec).split('.')[0].toUpperCase());
+                        else if (format.hasAudio === true) details.push('Con audio');
+                        if (format.audioCodec) details.push(String(format.audioCodec).split('.')[0].toUpperCase());
                         if (Number(format.audioBitrateKbps) > 0) details.push('Audio ' + Math.round(Number(format.audioBitrateKbps)) + ' kbps');
                         if (Number(format.sampleRateHz) > 0) details.push((Number(format.sampleRateHz) / 1000).toFixed(1) + ' kHz');
                         if (Number(format.audioChannels) > 0) details.push(Number(format.audioChannels) + (Number(format.audioChannels) === 1 ? ' canal' : ' canales'));
