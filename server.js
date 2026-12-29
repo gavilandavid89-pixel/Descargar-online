@@ -3283,11 +3283,25 @@ app.post('/api/formats', async (req, res) => {
                 const dynamicRange = String(raw.dynamicRange || raw.dynamic_range || raw.dynamic_range_name || '').trim().slice(0, 32);
                 const formatNote = String(raw.formatNote || raw.format_note || raw.note || '').trim().slice(0, 60);
                 const filesize = Number(providerFormat.filesize || internalFormat.filesize || 0) || 0;
-                const rawFingerprint = audioFormatFingerprint({
-                    label, ext, width, height, fps, bitrateKbps, videoCodec, audioCodec, hasAudio,
-                    audioBitrateKbps, totalBitrateKbps, sampleRateHz, audioChannels,
-                    dynamicRange, formatNote, filesize, rawMetadata: raw
-                });
+                const technicalExtraLabels = [
+                    ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
+                    ['pixel_format', 'Pixel'], ['pixelFormat', 'Pixel'],
+                    ['color_space', 'Color'], ['colorspace', 'Color'],
+                    ['dynamic_range', 'Rango'], ['dynamicRange', 'Rango'],
+                    ['container', 'Contenedor'], ['protocol', 'Protocolo'],
+                    ['format_note', 'Nota'], ['formatNote', 'Nota'], ['note', 'Nota']
+                ];
+                const technicalExtras = [...new Map(technicalExtraLabels
+                    .map(([key, title]) => {
+                        const value = raw[key];
+                        if (!['string', 'number'].includes(typeof value) || !String(value).trim()) return null;
+                        return [key, title + ': ' + String(value).trim().slice(0, 48)];
+                    })
+                    .filter(Boolean)).values()];
+                // Hash only the provider's immutable original metadata. Remote
+                // FFprobe enrichment can update normalized width/height later;
+                // it must not invalidate an otherwise exact selection token.
+                const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
                 const formatToken = createSelectionToken({
                     type: 'video', sourceUrl: url, formatId: String(providerFormat.formatId),
@@ -3313,6 +3327,7 @@ app.post('/api/formats', async (req, res) => {
                     ...(audioChannels > 0 ? { audioChannels } : {}),
                     ...(dynamicRange ? { dynamicRange } : {}),
                     ...(formatNote ? { formatNote } : {}),
+                    ...(technicalExtras.length ? { technicalExtras } : {}),
                     ...(filesize > 0 ? { filesize } : {}),
                     rawFingerprint,
                     permissionExpiresAt,
@@ -4566,7 +4581,6 @@ app.post('/api/download-best', async (req, res) => {
                 audioChannels: Number(currentRaw.audioChannels || currentRaw.audio_channels || currentRaw.channels || 0) || 0,
                 dynamicRange: String(currentRaw.dynamicRange || currentRaw.dynamic_range || currentRaw.dynamic_range_name || '').trim().slice(0, 32),
                 formatNote: String(currentRaw.formatNote || currentRaw.format_note || currentRaw.note || '').trim().slice(0, 60),
-                filesize: Number(currentProviderFormat?.filesize || selected?.filesize || 0) || 0,
                 rawMetadata: currentRaw
             });
             if (currentProviderContext?.providerName !== 'gendownload' ||
