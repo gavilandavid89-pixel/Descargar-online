@@ -338,9 +338,9 @@ test('FFmpeg y FFprobe tienen cancelación, terminación forzada y límites de s
 test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function normalizeFormats(');
-    const end = source.indexOf('\\nfunction isAllowedGenDownloadStreamUrl', start);
+    const end = source.indexOf('\\nfunction normalizeAudioFormats', start);
     const block = source.slice(start, end);
-    assert.match(block, /_hasVideoEvidence && \(f\._normalizedWidth > 0 \|\| f\._normalizedHeight > 0\)/);
+    assert.match(block, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
     assert.match(block, /_normalizedWidth: width/);
     assert.match(block, /vcodec: String\(f\._normalizedVcodec \|\| 'unknown'\)/);
 });
@@ -530,7 +530,7 @@ test('YouTube mantiene el estado de análisis sin ejecutar proveedores en parale
 test('la interfaz no muestra códecs, tamaños ni resoluciones exactas en las opciones de vídeo', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const categories = \[/);
-    assert.match(ui, /label\.textContent = title/);
+    assert.match(ui, /label\.textContent = format\.qualityLabel \|\| title/);
     assert.match(ui, /expirationNotice\(format\)/);
     assert.match(ui, /downloadOptions/);
     assert.match(ui, /formatsController\.signal/);
