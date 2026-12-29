@@ -2279,7 +2279,7 @@ app.post('/api/info', async (req, res) => {
                 const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
                     String(item.formatId) === String(format.formatId)
                 ) || null;
-                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title, selectedProvider, diagnosticId);
             }),
                 ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                     ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -3009,7 +3009,7 @@ function deduplicateAudioFormats(formats) {
     return unique;
 }
 
-function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '') {
+function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '', providerName = 'yt-dlp', diagnosticId = null) {
     const result = { ...format };
     const internalId = String(result.formatId || '');
     delete result.formatId;
@@ -3032,8 +3032,9 @@ function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '
     const token = permissionExpiresAt ? createSelectionToken({
         type: 'audio', sourceUrl, formatId: internalId,
         fingerprint: audioFormatFingerprint(result), expiresAt: permissionExpiresAt,
+        providerName: canUseProviderUrl ? 'gendownload' : String(providerName || 'yt-dlp'),
+        ...(diagnosticId ? { diagnosticId: String(diagnosticId).slice(0, 32) } : {}),
         ...(canUseProviderUrl ? {
-            providerName: 'gendownload',
             providerUrl,
             audioMetadata,
             title: String(title || 'audio').slice(0, 300)
@@ -3243,7 +3244,7 @@ app.post('/api/formats', async (req, res) => {
                 const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
                     String(item.formatId) === String(format.formatId)
                 ) || null;
-                return toPublicAudioFormat(format, url, providerAudioFormat, data.title);
+                return toPublicAudioFormat(format, url, providerAudioFormat, data.title, selectedProvider, diagnosticId);
             }),
             ...(data.mediaType !== 'image' && (data.formats.length || (data.audioFormats || []).length)
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
@@ -4166,7 +4167,7 @@ app.post('/api/download-audio', async (req, res) => {
             };
             info = { title: tokenEntry.title || 'audio' };
         } else {
-            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId);
+            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || getPlatformProviderPolicy(platform).primary);
             const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
             selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
                 availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
@@ -4255,7 +4256,7 @@ app.post('/api/download-audio', async (req, res) => {
                     await runBinary(attemptArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
                 },
                 refreshInfo: async () => {
-                    const refreshed = await getInfo(url, platform, true, controller.signal);
+                    const refreshed = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || getPlatformProviderPolicy(platform).primary);
                     return { ...refreshed, audioFormats: deduplicateAudioFormats(refreshed.audioFormats) };
                 },
                 onRetry: primaryError => console.warn('[instagram audio refresh retry]', JSON.stringify({
