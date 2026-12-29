@@ -4584,7 +4584,6 @@ app.post('/api/download-best', async (req, res) => {
             // Opción 2 preserves the exact original video stream, including
             // intentionally muted/video-only formats. Never auto-merge a
             // different audio track into the provider's selected raw option.
-            selected.providerRawCanMerge = false;
             selected.qualityClass = 'provider';
             selected.qualityLabel = String(requestedTokenEntry.rawLabel || '');
         } else {
@@ -4875,50 +4874,6 @@ app.post('/api/download-best', async (req, res) => {
         if (!videoFile) throw new Error('La plataforma no entregó una pista de vídeo válida para esta calidad.');
         let audioFile = inspected.find(file => file.audio && !file.video);
 
-        // Para formatos originales cuyo proveedor no informó si el audio venía
-        // integrado, FFprobe decide primero. Solo si confirma que falta audio y
-        // no hay otra opción muxed se descarga la pista separada del mismo resultado.
-        if (!videoFile.audio && !audioFile &&
-            selected.providerRawCanMerge === true && selected.canCombineAudio === true) {
-            const providerContext = providerContextByData.get(info);
-            const audioCandidates = (providerContext?.providerAudioFormats || [])
-                .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
-                .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
-            const initialAudioFormat = audioCandidates[0];
-            if (!initialAudioFormat) {
-                throw new Error('GenDownload no entregó una pista de audio separada verificable para completar este formato.');
-            }
-            const audioExt = String(initialAudioFormat.ext || 'm4a').toLowerCase().match(/^[a-z0-9]{1,8}$/)?.[0] || 'm4a';
-            const audioPath = path.join(downloadResult.outputDir, id + '-audio.' + audioExt);
-            const audioDownload = await downloadGenDownloadAudioWithRefresh({
-                platform, selected: initialAudioFormat, initialFormat: initialAudioFormat,
-                download: current => downloadGenDownloadAudio(current.url, audioPath, downloadAbortController.signal, {
-                    platform, formatId: current.formatId
-                }),
-                refresh: () => getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                    timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
-                }),
-                isAllowed: isAllowedGenDownloadStreamUrl,
-                canRetry: () => !downloadAbortController.signal.aborted && !clientDisconnected,
-                onRefreshStart: error => console.warn('[video split audio URL refresh]', JSON.stringify({
-                    platform, formatId: initialAudioFormat.formatId,
-                    code: error?.code || error?.status || error?.name || 'refreshable_error'
-                }))
-            });
-            const audioFacts = await probeMedia(audioPath, {
-                timeoutMs: 20000, signal: downloadAbortController.signal,
-                operation: 'provider-raw-audio-validation'
-            });
-            if (!audioFacts.audio || audioFacts.video) {
-                throw new Error('La pista separada de GenDownload no superó la validación de audio.');
-            }
-            audioFile = { ...audioFacts, path: audioPath, bytes: audioDownload.result.bytes };
-            inspected.push(audioFile);
-            console.info('[provider raw split audio received]', JSON.stringify({
-                platform, formatId: audioDownload.format.formatId,
-                bytes: audioDownload.result.bytes, refreshed: audioDownload.refreshed
-            }));
-        }
 
         let finalPath;
         let finalProbe;
