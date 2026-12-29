@@ -237,19 +237,38 @@ async function runOne(rawUrl, index) {
         // Use the same category-specific winning token as the browser UI.
         const options = formatResult.data.downloadOptions && typeof formatResult.data.downloadOptions === 'object'
             ? formatResult.data.downloadOptions : {};
-        const categoryOrder = ['twoK', 'hd', 'standard'];
+        // Preserve the exact public option metadata in the artifact (never the opaque token).
+        item.downloadOptions = Object.fromEntries(Object.entries(options).map(([category, option]) => [
+            category, {
+                formatIdPresent: Boolean(option?.formatId),
+                width: Number(option?.width) || 0,
+                height: Number(option?.height) || 0,
+                qualityHeight: Number(option?.qualityHeight) || 0,
+                qualityClass: option?.qualityClass || null,
+                qualityLabel: option?.qualityLabel || null,
+                category: option?.category || null,
+                hasAudio: typeof option?.hasAudio === 'boolean' ? option.hasAudio : null,
+                qualityUnverified: option?.qualityUnverified === true
+            }
+        ]));
+        // Match the browser's eligibility rules, including partial and unknown quality.
+        const categoryOrder = ['twoK', 'hd', 'standard', 'unverified', 'null'];
         const selectedCategory = categoryOrder.find(category => {
             const option = options[category];
             const height = Number(option?.height);
             const width = Number(option?.width);
             const qualityHeight = Number(option?.qualityHeight) ||
                 (width > 0 && height > 0 ? Math.min(width, height) : height);
-            const inCategory = category === 'standard'
-                ? qualityHeight >= 144 && qualityHeight <= 699
-                : category === 'hd'
-                    ? qualityHeight >= 700 && qualityHeight <= 1439
-                    : qualityHeight >= 1440 && qualityHeight <= 4320;
-            return Boolean(option?.formatId) && Number.isInteger(height) && height >= 1 &&
+            const inCategory = category === 'null'
+                ? option?.qualityClass === 'null' && qualityHeight === 0
+                : category === 'unverified'
+                    ? option?.qualityClass === 'unverified'
+                    : (option?.qualityClass === category) || (category === 'standard'
+                        ? qualityHeight >= 144 && qualityHeight <= 699
+                        : category === 'hd'
+                            ? qualityHeight >= 700 && qualityHeight <= 1439
+                            : qualityHeight >= 1440 && qualityHeight <= 4320);
+            return Boolean(option?.formatId) && Number.isInteger(height) && height >= 0 &&
                 height <= 4320 && Number.isInteger(qualityHeight) && inCategory;
         });
         const selected = selectedCategory ? { ...options[selectedCategory], category: selectedCategory } : null;
