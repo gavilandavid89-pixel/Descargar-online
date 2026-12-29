@@ -49,7 +49,8 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
     assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
     assert.match(server, /audio_presence_unverified/);
     assert.match(server, /selected\.hasAudio !== true/);
-    assert.match(server, /selected\.providerRawSelection !== true/);
+    assert.match(server, /selected\.providerRawCanMerge !== true/);
+    assert.match(server, /selected\.providerRawSelection = true/);
 });
 
 test('la entrega directa de GenDownload solo se habilita para formatos con audio declarado', () => {
