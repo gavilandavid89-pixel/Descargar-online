@@ -281,6 +281,29 @@ test('NULL is selectable only when video is linked but all quality metadata is a
     assert.ok(getSelectableVideoFormats([unknownAudio]).some(format => format.formatId === 'gendownload-100'));
 });
 
+test('muxed unknown-quality formats are not blocked by an unrelated separate audio track', () => {
+    const standard = muxed('standard-576', 576);
+    const hd = muxed('hd-720', 720);
+    const download = {
+        formatId: 'download', width: 0, height: 0,
+        videoEvidenceVerified: true, vcodec: 'h264', acodec: 'aac',
+        hasAudio: true, canCombineAudio: true
+    };
+    const formats = [standard, hd, download];
+    assert.equal(isAdvertisableVideoFormat(download), false);
+    assert.equal(isUnclassifiedQualityFormat(download), true);
+    assert.ok(getSelectableVideoFormats(formats).some(format => format.formatId === 'download'));
+    const options = selectQualityCategories(formats, formats);
+    assert.equal(options.standard.formatId, 'standard-576');
+    assert.equal(options.hd.formatId, 'hd-720');
+    assert.equal(options.unverified.formatId, 'download');
+
+    const splitOnly = {
+        ...download, formatId: 'split-only', hasAudio: false, acodec: 'none'
+    };
+    assert.equal(isUnclassifiedQualityFormat(splitOnly), false);
+    assert.equal(getSelectableVideoFormats([splitOnly]).some(format => format.formatId === 'split-only'), false);
+});
 test('partial quality metadata is unverified, not NULL', () => {
     const bitrateOnly = {
         formatId: 'yt-bitrate-only', videoEvidenceVerified: true, vcodec: 'h264',
