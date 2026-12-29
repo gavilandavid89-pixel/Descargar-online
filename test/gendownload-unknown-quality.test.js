@@ -10,10 +10,7 @@ test('a GenDownload format with unknown dimensions or audio stays hidden until v
         quality: 'Video', qualityUnverified: true, hasAudio: null
     };
     assert.equal(isAdvertisableVideoFormat(unknown), false);
-    assert.throws(
-        () => selectExactVideoFormat([unknown], 0, 'gendownload-4'),
-        error => error.code === 'INVALID_REQUESTED_QUALITY'
-    );
+    assert.equal(selectExactVideoFormat([unknown], 0, 'gendownload-4'), unknown, 'un enlace válido con calidad desconocida sigue siendo seleccionable');
     assert.throws(
         () => selectExactVideoFormat([unknown], 1080, 'gendownload-4'),
         error => error.code === 'SELECTED_FORMAT_UNAVAILABLE'
