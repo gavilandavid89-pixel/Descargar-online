@@ -232,11 +232,19 @@ async function runOne(rawUrl, index) {
             throw new Error('/api/formats HTTP ' + formatResult.response.status + ': ' + (formatResult.data.error || 'sin detalle'));
         }
         const formats = Array.isArray(formatResult.data.formats) ? formatResult.data.formats : [];
-        if (!formats.length) throw new Error('/api/formats no devolvió calidades.');
+        const providerOptions = Array.isArray(formatResult.data.providerOptions) ? formatResult.data.providerOptions : [];
+        if (!formats.length && !providerOptions.length) throw new Error('/api/formats no devolvió opciones descargables.');
         const ordered = sortQuality(formats);
-        item.formats = { count: formats.length, items: ordered.map(formatSummary) };
+        item.formats = {
+            count: PROVIDER_OPTION === 2 && providerOptions.length ? providerOptions.length : formats.length,
+            items: (PROVIDER_OPTION === 2 && providerOptions.length ? providerOptions : ordered).map(format => ({
+                ...formatSummary(format),
+                quality: format.label || format.quality || null,
+                ext: format.ext || null
+            }))
+        };
 
-        // Use the same category-specific winning token as the browser UI.
+        // Option 2 uses the provider's original ordered list; Option 1 keeps the category winners.
         const options = formatResult.data.downloadOptions && typeof formatResult.data.downloadOptions === 'object'
             ? formatResult.data.downloadOptions : {};
         // Preserve the exact public option metadata in the artifact (never the opaque token).
@@ -253,28 +261,41 @@ async function runOne(rawUrl, index) {
                 qualityUnverified: option?.qualityUnverified === true
             }
         ]));
-        // Match the browser's eligibility rules, including partial and unknown quality.
-        const categoryOrder = ['twoK', 'hd', 'standard', 'unverified', 'null'];
-        const selectedCategory = categoryOrder.find(category => {
-            const option = options[category];
-            const height = Number(option?.height);
-            const width = Number(option?.width);
-            const qualityHeight = Number(option?.qualityHeight) ||
-                (width > 0 && height > 0 ? Math.min(width, height) : height);
-            const inCategory = category === 'null'
-                ? option?.qualityClass === 'null' && qualityHeight === 0
-                : category === 'unverified'
-                    ? option?.qualityClass === 'unverified'
-                    : (option?.qualityClass === category) || (category === 'standard'
-                        ? qualityHeight >= 144 && qualityHeight <= 699
-                        : category === 'hd'
-                            ? qualityHeight >= 700 && qualityHeight <= 1439
-                            : qualityHeight >= 1440 && qualityHeight <= 4320);
-            return Boolean(option?.formatId) && Number.isInteger(height) && height >= 0 &&
-                height <= 4320 && Number.isInteger(qualityHeight) && inCategory;
-        });
-        const selected = selectedCategory ? { ...options[selectedCategory], category: selectedCategory } : null;
-        if (!selected) throw new Error('No hay una opción ganadora categorizada con token de descarga vigente.');
+        let selected = null;
+        let selectedCategory = null;
+        if (PROVIDER_OPTION === 2 && providerOptions.length) {
+            // Test the first original provider choice without relabeling or ranking it.
+            selected = { ...providerOptions[0], height: 0, width: 0, category: 'provider' };
+            selectedCategory = 'provider';
+            item.providerOptions = providerOptions.map(option => ({
+                label: option.label || option.quality || null,
+                ext: option.ext || null,
+                filesize: Number(option.filesize || 0) || null,
+                formatIdPresent: Boolean(option.formatId)
+            }));
+        } else {
+            const categoryOrder = ['twoK', 'hd', 'standard', 'unverified', 'null'];
+            selectedCategory = categoryOrder.find(category => {
+                const option = options[category];
+                const height = Number(option?.height);
+                const width = Number(option?.width);
+                const qualityHeight = Number(option?.qualityHeight) ||
+                    (width > 0 && height > 0 ? Math.min(width, height) : height);
+                const inCategory = category === 'null'
+                    ? option?.qualityClass === 'null' && qualityHeight === 0
+                    : category === 'unverified'
+                        ? option?.qualityClass === 'unverified'
+                        : (option?.qualityClass === category) || (category === 'standard'
+                            ? qualityHeight >= 144 && qualityHeight <= 699
+                            : category === 'hd'
+                                ? qualityHeight >= 700 && qualityHeight <= 1439
+                                : qualityHeight >= 1440 && qualityHeight <= 4320);
+                return Boolean(option?.formatId) && Number.isInteger(height) && height >= 0 &&
+                    height <= 4320 && Number.isInteger(qualityHeight) && inCategory;
+            });
+            selected = selectedCategory ? { ...options[selectedCategory], category: selectedCategory } : null;
+        }
+        if (!selected) throw new Error('No hay una opción de descarga vigente para la opción seleccionada.');
         item.selectedCategory = selectedCategory;
         item.selectedFormat = formatSummary(selected);
         const downloaded = await downloadVideo(targetUrl, selected, String(index + 1).padStart(2, '0') + '-' + id);
