@@ -46,7 +46,7 @@ test('la caché solo persiste metadatos seguros, nunca permisos ni URLs de desca
 });
 
 test('la interfaz muestra primero datos locales y bloquea descargas con permisos ausentes', () => {
-  assert.match(htmlSource, /localCachedResult = await window\.MediaGrabLocalCache\?\.get\(currentUrl\)/);
+  assert.match(htmlSource, /localCachedResult = await window.MediaGrabLocalCache?.get(currentUrl)/);
   assert.match(htmlSource, /if \(localCachedResult\) \{\s*mostrarResultados\(localCachedResult\)/);
   assert.match(htmlSource, /if \(data\.cacheMode\) \{\s*action\.disabled = true/);
   assert.match(htmlSource, /data\.cacheMode \|\| format\.formatId/);
