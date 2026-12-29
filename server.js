@@ -4975,7 +4975,7 @@ app.post('/api/download-best', async (req, res) => {
             ? (reportedHeight > 0
                 ? assertDeliveredVideoHeight(reportedHeight, finalProbe.height, reportedWidth, finalProbe.width)
                 : assertDetectedVideoDimensions(finalProbe.height, finalProbe.width))
-            : assertDeliveredVideoHeight(Number(selected.height || selectedHeight), finalProbe.height, Number(selected.width || 0), Number(selected.width || 0) > 0 ? Number(finalProbe.width || 0) : 0);
+            : assertDeliveredVideoHeight(Number(selected.height || selectedHeight), finalProbe.height, Number(selected.width || 0), Number(finalProbe.width || 0));
         if (selected.qualityUnverified === true && reportedHeight <= 0) {
             assertQualityLabelCompatible(selected.qualityLabel || selected.quality || selected.formatNote, finalProbe.width, finalProbe.height);
         }
