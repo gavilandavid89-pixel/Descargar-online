@@ -7,6 +7,7 @@ const { execFileSync } = require('node:child_process');
 const { resolveTikTokVideoUrl } = require('../transcription/tiktok_creator');
 
 const BASE_URL = process.env.DOWNLOADER_BASE_URL || 'http://127.0.0.1:3000';
+const PROVIDER_OPTION = Number(process.env.TIKTOK_PROVIDER_OPTION) === 2 ? 2 : 1;
 const INPUT_URLS = String(process.env.TIKTOK_PROFILE_TEST_URLS || '')
     .split(/\r?\n/).map(value => value.trim()).filter(Boolean);
 const OUTPUT_DIR = path.join(process.cwd(), 'artifacts', 'creator-profile-downloads');
@@ -126,6 +127,7 @@ async function downloadVideo(url, format, filename) {
 const report = {
     generatedAt: new Date().toISOString(),
     baseUrl: BASE_URL,
+    providerOption: PROVIDER_OPTION,
     summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsFailed: 0 },
     videos: []
 };
@@ -225,7 +227,7 @@ async function runOne(rawUrl, index) {
 
     const targetUrl = item.qualityTestUrl || rawUrl;
     try {
-        const formatResult = await postJson('/api/formats', { url: targetUrl }, 180000);
+        const formatResult = await postJson('/api/formats', { url: targetUrl, providerOption: PROVIDER_OPTION }, 180000);
         if (!formatResult.response.ok) {
             throw new Error('/api/formats HTTP ' + formatResult.response.status + ': ' + (formatResult.data.error || 'sin detalle'));
         }
