@@ -378,7 +378,7 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
     const publicByInternalId = new Map(internalFormats.map((format, index) =>
         [String(format.formatId), publicFormats[index]]
     ));
-    return Object.fromEntries(Object.entries(selected)
+    const options = Object.fromEntries(Object.entries(selected)
         .map(([category, format]) => {
             const publicFormat = publicByInternalId.get(String(format.formatId));
             if (!publicFormat?.formatId) return [category, null];
@@ -405,6 +405,53 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
             }];
         })
         .filter(([, format]) => Boolean(format)));
+
+    if (!Object.keys(options).length && Array.isArray(unresolvedCandidates) && unresolvedCandidates.length) {
+        const selectableIds = new Set(internalFormats.map(format => String(format.formatId)));
+        const selectedSummary = Object.entries(selected).map(([category, format]) => ({
+            category, formatId: String(format.formatId || ''),
+            width: Number(format.width || 0), height: Number(format.height || 0),
+            qualityHeight: Number(format.qualityHeight || 0)
+        }));
+        const candidateSummary = unresolvedCandidates.slice(0, 24).map(format => {
+            const id = String(format?.formatId || '');
+            return {
+                formatId: id.slice(0, 100),
+                width: Number(format?.width || 0),
+                height: Number(format?.height || 0),
+                quality: String(format?.quality || '').slice(0, 40) || null,
+                qualityCategory: getQualityCategory(format),
+                qualityHeight: getQualityHeight(format),
+                hasAudio: typeof format?.hasAudio === 'boolean' ? format.hasAudio : null,
+                audioCodec: String(format?.acodec || '').slice(0, 40) || null,
+                videoCodec: String(format?.vcodec || '').slice(0, 40) || null,
+                qualityUnverified: format?.qualityUnverified === true,
+                metadataVerificationPending: format?.metadataVerificationPending === true,
+                selectable: selectableIds.has(id),
+                advertisable: isAdvertisableVideoFormat(format),
+                mayContainMuxedVideo: mayContainMuxedVideo(format)
+            };
+        });
+        const tokenSummary = selectedSummary.map(item => {
+            const publicFormat = publicByInternalId.get(item.formatId);
+            return {
+                category: item.category,
+                publicFormatPresent: Boolean(publicFormat?.formatId),
+                tokenReadable: Boolean(publicFormat?.formatId &&
+                    readSelectionToken(publicFormat.formatId, getSelectionTokenSecret(), 'video'))
+            };
+        });
+        console.warn('[quality options empty]', JSON.stringify({
+            platform,
+            internalFormatCount: internalFormats.length,
+            publicFormatCount: publicFormats.length,
+            candidateCount: unresolvedCandidates.length,
+            selectedCategories: selectedSummary,
+            selectedTokenStatus: tokenSummary,
+            candidates: candidateSummary
+        }));
+    }
+    return options;
 }
 
 function getGenDownloadAnalysisPayload(job) {
