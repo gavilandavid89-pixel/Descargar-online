@@ -58,10 +58,14 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
     assert.match(server, /provider-raw-audio-validation/);
 });
 
-test('la entrega directa de GenDownload solo se habilita para formatos con audio declarado', () => {
+test('GenDownload puede entregar directamente un vídeo mudo si el enlace es seguro y progresivo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /selected\.hasAudio !== true && \(!audioCodec \|\| audioCodec === 'none'\)/);
-    assert.match(server, /sequential_stream_endpoint_requires_server_delivery/);
+    const directStart = server.indexOf('async function getBrowserDirectDecision(');
+    const directEnd = server.indexOf('if (context.providerName === \'yt-dlp\')', directStart);
+    const directBlock = server.slice(directStart, directEnd);
+    assert.doesNotMatch(directBlock, /audio_presence_unverified/);
+    assert.match(directBlock, /providerFormat\.rawType|providerFormat\.url/);
+    assert.match(directBlock, /sequential_stream_endpoint_requires_server_delivery/);
     assert.match(server, /res\.redirect\(302, browserDirectUrl\)/);
 });
 
@@ -71,4 +75,17 @@ test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos origi
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /providerOptions,[\s\S]*?Esta opción no entregó enlaces de descarga\. Por favor, prueba otra opción\./);
     assert.match(ui, /if \(Array\.isArray\(data\.providerOptions\)\)/);
+});
+
+
+test('Opción 2 conserva variantes con la misma etiqueta si difieren sus metadatos', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /rawFingerprint/);
+    assert.match(server, /currentFingerprint !== String\(requestedTokenEntry\.rawFingerprint/);
+    assert.match(ui, /filter\(key => !\['formatId', 'permissionExpiresAt', 'providerUrlExpiresAt'\]\.includes\(key\)\)/);
+    assert.match(ui, /details\.push\(width \+ '×' \+ height \+ ' px'\)/);
+    assert.match(ui, /details\.push\(Number\(format\.fps\) \+ ' fps'\)/);
+    assert.match(ui, /format\.videoCodec/);
+    assert.match(ui, /format\.audioBitrateKbps/);
 });
