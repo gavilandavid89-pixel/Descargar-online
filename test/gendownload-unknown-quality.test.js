@@ -51,8 +51,9 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
     assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
     assert.match(server, /audio_presence_unverified/);
     assert.match(server, /selected\.hasAudio !== true/);
-    assert.match(server, /selected\.providerRawCanMerge !== true/);
+    assert.match(server, /selected\.providerRawCanMerge = false/);
     assert.match(server, /selected\.providerRawSelection = true/);
+    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
     assert.match(server, /!videoFile\.audio && !audioFile &&[\s\S]*?selected\.providerRawCanMerge === true/);
     assert.match(server, /provider-raw-audio-validation/);
 });
