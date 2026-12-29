@@ -186,7 +186,7 @@ test('la descarga valida con FFprobe la calidad anunciada o las dimensiones desc
     const headers = source.indexOf("res.setHeader('X-Actual-Height', String(finalProbe.height))");
     const send = source.indexOf('await pipelineAsync(fs.createReadStream(finalPath), res)', validation);
     assert.ok(validation >= 0, 'la calidad o las dimensiones se verifican con FFprobe');
-    assert.match(source, /assertDeliveredVideoHeight\(selectedHeight, finalProbe\.height/);
+    assert.match(source, /assertDeliveredVideoHeight\(Number\(selected\.height \|\| selectedHeight\), finalProbe\.height/);
     assert.match(source, /assertDetectedVideoDimensions\(finalProbe\.height, finalProbe\.width\)/);
     assert.ok(headers > validation, 'las cabeceras se publican después de validar');
     assert.ok(send > validation, 'el archivo no se envía antes de validar la calidad');
@@ -893,7 +893,7 @@ test('GenDownload verifica audio y dimensiones con enlaces de inspección separa
     assert.ok(probe.includes('const remoteProbeSemaphore = createSemaphore(4)'));
     assert.ok(probe.includes('remoteProbeSemaphore.setPaused(Boolean(paused))'));
     assert.ok(server.includes('setRemoteProbeAdmissionPaused(event.paused)'));
-    assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
+    assert.ok(server.includes('assertDeliveredVideoHeight(Number(selected.height || selectedHeight), finalProbe.height'));
     assert.ok(server.includes("analysisController.abort(new Error('El cliente cerró la solicitud.'))"));
     assert.ok(server.includes('analysisController.signal, diagnosticId'));
     assert.ok(ui.includes('downloadOptions: status.downloadOptions || {}'));
@@ -937,7 +937,7 @@ test('YouTube muestra skeleton y usa dimensiones detectadas por FFprobe para eti
     assert.doesNotMatch(server.slice(server.indexOf('async function getGenDownloadInfo('), server.indexOf('async function getCobaltDirectInfo(')), /await probeGenDownloadFormats/);
     assert.ok(server.includes('format.detectedWidth = metadata.detectedWidth || null'));
     assert.ok(server.includes('format.detectedHeight = metadata.detectedHeight || null'));
-    assert.ok(server.includes('assertDeliveredVideoHeight(selectedHeight, finalProbe.height'));
+    assert.ok(server.includes('assertDeliveredVideoHeight(Number(selected.height || selectedHeight), finalProbe.height'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult)'));
     assert.ok(ui.includes('startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData)'));
     assert.ok(ui.includes('quality-loading-track'));
