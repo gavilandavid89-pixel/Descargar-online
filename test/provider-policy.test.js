@@ -1176,3 +1176,8 @@ test('audio selections preserve the user-chosen provider on download and refresh
     assert.equal((server.match(/toPublicAudioFormat\(format, url, providerAudioFormat, data\.title, selectedProvider, diagnosticId\)/g) || []).length, 2);
     assert.match(server, /getInfo\(url, platform, true, controller\.signal, tokenEntry\.diagnosticId, tokenEntry\.providerName \|\| getPlatformProviderPolicy\(platform\)\.primary\)/);
 });
+
+test('portrait downloads validate exact selected width and height, not short-edge against vertical height', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /assertDeliveredVideoHeight\(Number\(selected\.height \|\| selectedHeight\), finalProbe\.height, Number\(selected\.width \|\| 0\), Number\(selected\.width \|\| 0\) > 0 \? Number\(finalProbe\.width \|\| 0\) : 0\)/);
+});
