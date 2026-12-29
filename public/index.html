@@ -1052,8 +1052,30 @@
             } else {
                 const providerOptions = Array.isArray(data.providerOptions) ? data.providerOptions : [];
                 if (Array.isArray(data.providerOptions)) {
+                    // Deduplicate only exact metadata matches. Format IDs are
+                    // opaque download tokens, not quality attributes; differences
+                    // in codecs, rates, dimensions, FPS, size or audio remain visible.
+                    const canonicalizeProviderOption = value => {
+                        if (Array.isArray(value)) return '[' + value.map(canonicalizeProviderOption).join(',') + ']';
+                        if (value && typeof value === 'object') {
+                            return '{' + Object.keys(value)
+                                .filter(key => !['formatId', 'permissionExpiresAt', 'providerUrlExpiresAt'].includes(key))
+                                .sort()
+                                .map(key => JSON.stringify(key) + ':' + canonicalizeProviderOption(value[key]))
+                                .join(',') + '}';
+                        }
+                        const serialized = JSON.stringify(value);
+                        return serialized === undefined ? 'null' : serialized;
+                    };
+                    const seenProviderVariants = new Set();
+                    const distinctProviderOptions = providerOptions.filter(format => {
+                        const key = canonicalizeProviderOption(format);
+                        if (seenProviderVariants.has(key)) return false;
+                        seenProviderVariants.add(key);
+                        return true;
+                    });
                     hasDownloadOptions = true;
-                    providerOptions.forEach(format => {
+                    distinctProviderOptions.forEach(format => {
                         const row = document.createElement('div');
                         row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
                         const label = document.createElement('span');
@@ -1076,8 +1098,32 @@
                         content.className = 'min-w-0 flex-1';
                         const meta = document.createElement('span');
                         meta.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
-                        meta.textContent = format.ext ? String(format.ext).toUpperCase() : '';
-                        meta.hidden = !format.ext;
+                        const details = [];
+                        const width = Number(format.width) || 0;
+                        const height = Number(format.height) || 0;
+                        if (width > 0 && height > 0) details.push(width + '×' + height + ' px');
+                        else if (width > 0) details.push('Ancho ' + width + ' px');
+                        else if (height > 0) details.push('Alto ' + height + ' px');
+                        if (Number(format.fps) > 0) details.push(Number(format.fps) + ' fps');
+                        const videoCodec = String(format.videoCodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+                        if (videoCodec) details.push(videoCodec);
+                        const bitrate = Number(format.bitrateKbps) || 0;
+                        if (bitrate > 0) details.push(bitrate >= 1000 ? (bitrate / 1000).toFixed(1) + ' Mbps' : Math.round(bitrate) + ' kbps');
+                        const totalBitrate = Number(format.totalBitrateKbps) || 0;
+                        if (totalBitrate > 0 && Math.abs(totalBitrate - bitrate) > 1) {
+                            details.push(totalBitrate >= 1000 ? 'Total ' + (totalBitrate / 1000).toFixed(1) + ' Mbps' : 'Total ' + Math.round(totalBitrate) + ' kbps');
+                        }
+                        if (format.hasAudio === false) details.push('Sin audio');
+                        else if (format.audioCodec) details.push(String(format.audioCodec).split('.')[0].toUpperCase());
+                        if (Number(format.audioBitrateKbps) > 0) details.push('Audio ' + Math.round(Number(format.audioBitrateKbps)) + ' kbps');
+                        if (Number(format.sampleRateHz) > 0) details.push((Number(format.sampleRateHz) / 1000).toFixed(1) + ' kHz');
+                        if (Number(format.audioChannels) > 0) details.push(Number(format.audioChannels) + (Number(format.audioChannels) === 1 ? ' canal' : ' canales'));
+                        if (format.dynamicRange) details.push(String(format.dynamicRange));
+                        if (format.formatNote && String(format.formatNote) !== String(format.label || format.quality || '')) details.push(String(format.formatNote));
+                        if (Number(format.filesize) > 0) details.push(formatBytes(Number(format.filesize)));
+                        if (format.ext) details.push(String(format.ext).toUpperCase());
+                        meta.textContent = details.join(' · ');
+                        meta.hidden = details.length === 0;
                         const expiry = document.createElement('span');
                         expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
                         expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
