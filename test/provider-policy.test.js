@@ -423,7 +423,7 @@ test('Opción 1 conserva categorías completas y Opción 2 permite vídeos mudos
     assert.match(ui, /downloadOptions/);
     assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawSelection = true/);
-    assert.match(server, /selected\.providerRawCanMerge = false/);
+    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
     assert.match(server, /video-audio-last-resort-mux/);
     const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(formatPolicy, /hasEmbeddedAudio/);
@@ -471,7 +471,7 @@ test('Opción 1 conserva su política de pistas y Opción 2 permite vídeos mudo
     assert.match(server, /formatId \+ '\+bestaudio'/);
     assert.match(server, /downloadOptions: buildPublicDownloadOptions\(/);
     assert.match(server, /selected\.providerRawSelection = true/);
-    assert.match(server, /selected\.providerRawCanMerge = false/);
+    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
     assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
 });
 
