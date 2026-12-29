@@ -9,6 +9,7 @@ const {
     getPlatformProviderPolicy,
     canUseFallback
 } = require('../platform-provider-policy');
+const { getQualityCategory, getQualityLabel } = require('../download-quality-policy');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
@@ -31,7 +32,7 @@ const normalizers = [
 
 function normalize(input, platform) {
     const { getProviderUrlExpiresAt } = require('../download-expiration');
-    const context = { input, platform, Number, String, Boolean, Array, Object, getProviderUrlExpiresAt };
+    const context = { input, platform, Number, String, Boolean, Array, Object, getProviderUrlExpiresAt, getQualityCategory, getQualityLabel };
     vm.runInNewContext(
         normalizers + '\nresult = normalizeFormats(input, platform); audio = normalizeAudioFormats(input);',
         context
