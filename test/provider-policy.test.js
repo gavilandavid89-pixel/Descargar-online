@@ -463,15 +463,16 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
 });
 
 
-test('las pistas separadas solo pueden generar una opción cuando no existe ningún archivo muxed', () => {
+test('Opción 1 conserva su política de pistas y Opción 2 permite vídeos mudos originales', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.doesNotMatch(server, /finalizeOriginalStreams/);
     assert.match(server, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(server, /formatId \+ '\+bestaudio'/);
     assert.match(server, /downloadOptions: buildPublicDownloadOptions\(/);
-    assert.match(server, /const internalFormats = data\.mediaType === 'image'\s*\? \[\]\s*: getSelectableVideoFormats\(data\.formats\)/);
-    assert.doesNotMatch(ui, /Sin audio \(se combina al descargar\)|Sin audio/);
+    assert.match(server, /selected\.providerRawSelection = true/);
+    assert.match(server, /selected\.providerRawCanMerge = false/);
+    assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
 });
 
 test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', () => {
@@ -494,7 +495,7 @@ test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', ()
 test('las descargas con audio integrado conservan el archivo original sin transcodificar', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /agentDecision = 'archivo_original_passthrough_sin_conversion'/);
-    assert.match(source, /if \(videoFile\.audio\) \{[\s\S]*?finalPath = videoFile\.path;/);
+    assert.match(source, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\) \{[\s\S]*?finalPath = videoFile\.path;/);
     assert.doesNotMatch(source, /libx264|libx265|videoNeedsTranscode|audioNeedsTranscode|shouldDownscale/);
     assert.doesNotMatch(source, /scale=-2:/);
 });
@@ -528,7 +529,7 @@ test('YouTube mantiene el estado de análisis sin ejecutar proveedores en parale
     assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
 });
 
-test('la interfaz no muestra códecs, tamaños ni resoluciones exactas en las opciones de vídeo', () => {
+test('Opción 1 conserva las categorías y Opción 2 muestra metadatos originales de GenDownload', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const categories = \[/);
     assert.match(ui, /label\.textContent = format\.qualityLabel \|\| title/);
@@ -538,7 +539,9 @@ test('la interfaz no muestra códecs, tamaños ni resoluciones exactas en las op
     assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
     assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
-    assert.doesNotMatch(ui, /const details = \[\]|if \(extLabel\) details\.push|if \(rateLabel\) details\.push/);
+    assert.match(ui, /const details = \[\]/);
+    assert.match(ui, /distinctProviderOptions\.forEach/);
+    assert.match(ui, /format\.technicalExtras/);
 });
 
 test('normalizar formatos no inventa resolución, códec ni extensión cuando faltan', () => {
