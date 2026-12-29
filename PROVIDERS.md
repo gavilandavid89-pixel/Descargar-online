@@ -62,6 +62,14 @@ Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma
 5. **Opciones por plataforma:** Opción 2 solo existe cuando la plataforma declara un proveedor alternativo. YouTube solo ofrece Opción 1 (GenDownload).
 6. **Trazabilidad interna:** los diagnósticos registran qué proveedor se eligió y el motivo del fallo cuando corresponda. Los detalles técnicos y URLs internas no se exponen al cliente.
 
+### Presentación de formatos y entrega directa
+
+- **Opción 1:** conserva el selector categorizado existente (Estándar/SD, HD, 2K/Ultra y las opciones no verificadas que correspondan). Solo publica los ganadores que cumplan la política de calidad y audio.
+- **Opción 2 cuando corresponde a GenDownload:** muestra cada formato de vídeo que el proveedor entregó, en su orden original y con su etiqueta original. No lo fuerza a las categorías de Opción 1 ni inventa resolución, tamaño, extensión o presencia de audio cuando esos datos no fueron informados.
+- Cada formato de Opción 2 tiene un permiso cifrado ligado al ID exacto del formato, a la URL analizada y a su etiqueta/extensión reportadas. Al descargar, se vuelve a consultar el mismo proveedor y se rechaza la selección si cambió o desapareció; nunca se sustituye por otra opción.
+- **Entrega directa:** cuando el formato exacto ofrece un archivo HTTPS apto, un host/CDN permitido, un contenedor admitido y evidencia de audio integrado, el servidor redirige el navegador al proveedor. El archivo no atraviesa Render.
+- Los streams secuenciales `/api/stream`, enlaces que requieren cabeceras privadas, formatos sin extensión admitida o audio no confirmado no se redirigen directamente. Se usa la ruta segura del servidor y FFprobe valida el archivo recibido. Si FFprobe confirma que el vídeo no tiene audio, solo se combina una pista separada explícita del mismo resultado de GenDownload y como último recurso; si no puede confirmarse un archivo completo, la descarga se rechaza.
+- La entrega directa no significa saltarse la validación del destino: se mantienen la lista de hosts permitidos, comprobación HTTPS/DNS/IP pública y validación de redirecciones. La selección explícita del usuario no activa un proveedor alternativo automáticamente.
 ### YouTube: enlaces firmados y verificación de calidad
 
 GenDownload entrega YouTube mediante enlaces firmados del endpoint secuencial `/api/stream`, que no admite rangos de bytes. No se debe ejecutar FFprobe remoto sobre esos enlaces antes de la descarga: la inspección consume un prefijo del stream y puede invalidar el enlace que después necesita la descarga. La calidad se verifica sobre el archivo recibido, antes de entregarlo; si el proveedor declaró una etiqueta como 720p, las dimensiones reales deben coincidir con ese nivel. Mientras no se descargue el archivo, la calidad se presenta como no verificada.
