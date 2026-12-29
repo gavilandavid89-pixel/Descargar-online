@@ -1183,7 +1183,13 @@ test('audio selections preserve the user-chosen provider on download and refresh
     assert.match(server, /getInfo\(url, platform, true, controller\.signal, tokenEntry\.diagnosticId, tokenEntry\.providerName \|\| getPlatformProviderPolicy\(platform\)\.primary\)/);
 });
 
-test('portrait downloads validate exact selected width and height, not short-edge against vertical height', () => {
+test('raw provider quality verification uses the short edge for portrait and landscape videos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /assertDeliveredVideoHeight\(Number\(selected\.height \|\| selectedHeight\), finalProbe\.height, Number\(selected\.width \|\| 0\), Number\(selected\.width \|\| 0\) > 0 \? Number\(finalProbe\.width \|\| 0\) : 0\)/);
+    assert.match(server, /assertDeliveredVideoHeight\(Number\(selected\.height \|\| selectedHeight\), finalProbe\.height, Number\(selected\.width \|\| 0\), Number\(finalProbe\.width \|\| 0\)\)/);
+    const { assertDeliveredVideoHeight } = require('../media-quality');
+    // Provider labels such as 720p describe the short edge in either orientation.
+    assert.equal(assertDeliveredVideoHeight(720, 1280, 0, 720).qualityHeight, 720); // portrait 720x1280
+    assert.equal(assertDeliveredVideoHeight(720, 720, 0, 1280).qualityHeight, 720); // landscape 1280x720
+    assert.equal(assertDeliveredVideoHeight(1080, 1920, 0, 1080).qualityHeight, 1080); // portrait 1080x1920
+    assert.equal(assertDeliveredVideoHeight(1080, 1080, 0, 1920).qualityHeight, 1080); // landscape 1920x1080
 });
