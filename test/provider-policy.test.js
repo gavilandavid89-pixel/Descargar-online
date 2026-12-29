@@ -1168,3 +1168,11 @@ test('the chosen numbered option locks both extraction and subsequent download t
     assert.match(server, /requestedTokenEntry\?\.providerName/);
     assert.match(server, /providerName, expiresAt: permissionExpiresAt/);
 });
+
+test('audio selections preserve the user-chosen provider on download and refresh', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /function toPublicAudioFormat\([\s\S]*?providerName = 'yt-dlp', diagnosticId = null/);
+    assert.match(server, /providerName: canUseProviderUrl \? 'gendownload' : String\(providerName \|\| 'yt-dlp'\)/);
+    assert.equal((server.match(/toPublicAudioFormat\(format, url, providerAudioFormat, data\.title, selectedProvider, diagnosticId\)/g) || []).length, 2);
+    assert.match(server, /getInfo\(url, platform, true, controller\.signal, tokenEntry\.diagnosticId, tokenEntry\.providerName \|\| getPlatformProviderPolicy\(platform\)\.primary\)/);
+});
