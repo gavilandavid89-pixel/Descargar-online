@@ -417,12 +417,13 @@ test('TikTok audience-gated posts receive a restricted classification', () => {
     assert.match(classified.message, /TikTok indica que esta publicación está limitada a determinadas audiencias/);
 });
 
-test('la interfaz solo ofrece categorías muxed o pistas separadas verificadas como último recurso', () => {
+test('Opción 1 conserva categorías completas y Opción 2 permite vídeos mudos originales', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(ui, /downloadOptions/);
-    assert.doesNotMatch(ui, /Sin audio/);
-    assert.match(server, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
+    assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
+    assert.match(server, /selected\.providerRawSelection = true/);
+    assert.match(server, /selected\.providerRawCanMerge = false/);
     assert.match(server, /video-audio-last-resort-mux/);
     const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(formatPolicy, /hasEmbeddedAudio/);
@@ -433,10 +434,10 @@ test('la interfaz solo ofrece categorías muxed o pistas separadas verificadas c
     assert.doesNotMatch(youtubeInfo, /youtube:player_client=ios,web_safari|YouTube bloqueó yt-dlp/);
 });
 
-test('la interfaz oculta estados de audio desconocidos en lugar de mostrarlos como opciones', () => {
+test('Opción 2 solo marca Sin audio cuando el proveedor lo declara explícitamente', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(ui, /downloadOptions/);
-    assert.doesNotMatch(ui, /hasAudio|Sin audio/);
+    assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
+    assert.doesNotMatch(ui, /if \(!format\.hasAudio\).*Sin audio/);
     const policy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(policy, /hasEmbeddedAudio/);
     assert.match(policy, /format\?\.hasAudio === false/);
