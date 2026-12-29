@@ -3287,7 +3287,14 @@ app.post('/api/formats', async (req, res) => {
             : [];
         res.json({
             ...publicData,
-            ...(providerOption === 2 && selectedProvider === 'gendownload' ? { providerOptions } : {}),
+            ...(providerOption === 2 && selectedProvider === 'gendownload'
+                ? {
+                    providerOptions,
+                    ...(!providerOptions.length
+                        ? { notice: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+                        : {})
+                }
+                : {}),
             diagnosticId, providerOption,
             ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
