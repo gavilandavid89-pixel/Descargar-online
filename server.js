@@ -1474,9 +1474,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const height = getFormatHeight(format);
             const width = getFormatWidth(format);
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
-            const ext = String(format?.ext || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'mp4';
+            const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label || format?.quality || format?.resolution || (height + 'p')).slice(0, 80);
+            const label = String(format?.label || format?.quality || format?.resolution || (height > 0 ? (height + 'p') : 'Formato del proveedor')).slice(0, 80);
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
@@ -3409,7 +3409,8 @@ async function getBrowserDirectDecision(_url, _platform, selected, _signal, info
             Number(item.height || 0) === Number(selected.height || 0)
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
-        if (selected.hasAudio !== true && !String(selected.acodec || selected.audioCodec || '').trim()) {
+        const audioCodec = String(selected.acodec || selected.audioCodec || '').trim().toLowerCase();
+        if (selected.hasAudio !== true && (!audioCodec || audioCodec === 'none')) {
             return { url: null, reason: 'audio_presence_unverified' };
         }
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
