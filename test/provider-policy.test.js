@@ -217,7 +217,7 @@ test('la matriz ejecuta un proveedor por plataforma y no habilita fallback de Yo
     const providerAttemptStart = source.indexOf('const tryGenDownloadProvider = async');
     const providerAttemptEnd = source.indexOf('// YouTube tiene un único proveedor', providerAttemptStart);
     const providerAttempt = source.slice(providerAttemptStart, providerAttemptEnd);
-    assert.match(providerAttempt, /if \(genDownloadAttempted \|\|/);
+    assert.match(providerAttempt, /if \(selectedProvider === 'yt-dlp' \|\| genDownloadAttempted \|\|/);
     assert.match(providerAttempt, /providerPolicy\.primary !== 'gendownload'/);
     assert.match(providerAttempt, /!canUseFallback\(platform, 'gendownload'\)/);
     assert.match(providerAttempt, /return null;/);
@@ -260,7 +260,7 @@ test('los bloqueos de yt-dlp no impiden probar GenDownload como proveedor indepe
 test('los permisos de vídeo conservan solo la identidad de selección y fuerzan una extracción fresca al descargar', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 \* 60 \* 1000/);
-    assert.match(server, /type: 'video', sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.match(server, /type: 'video', sourceUrl, formatId: internalId, diagnosticId, providerName, expiresAt: permissionExpiresAt/);
     assert.match(server, /readSelectionToken\(requestedPublicFormatId, getSelectionTokenSecret\(\), 'video'\)/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(server, /const info = await getInfo\(url, platform, true, downloadAbortController\.signal/);
