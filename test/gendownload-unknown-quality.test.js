@@ -49,8 +49,8 @@ test('Opción 2 publica las etiquetas originales de GenDownload como opciones in
 test('Opción 2 no inventa resolución ni audio para formatos originales incompletos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
-    assert.match(server, /audio_presence_unverified/);
-    assert.match(server, /selected\.hasAudio !== true/);
+    assert.match(server, /const hasAudio = typeof internalFormat\.hasAudio === 'boolean'/);
+    assert.match(server, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawCanMerge = false/);
     assert.match(server, /selected\.providerRawSelection = true/);
     assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
