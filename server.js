@@ -3287,7 +3287,7 @@ app.post('/api/formats', async (req, res) => {
             : [];
         res.json({
             ...publicData,
-            ...(providerOptions.length ? { providerOptions } : {}),
+            ...(providerOption === 2 && selectedProvider === 'gendownload' ? { providerOptions } : {}),
             diagnosticId, providerOption,
             ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
