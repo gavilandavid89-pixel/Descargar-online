@@ -24,6 +24,7 @@ jobs:
       PORT: '3000'
       YTDLP_BINARY: yt-dlp
       MAX_ACTIVE_DOWNLOADS: '1'
+      TIKTOK_PROVIDER_OPTION: '2'
       TIKTOK_PROFILE_TEST_URLS: |
         https://vt.tiktok.com/ZSsob5rcc/
         https://vt.tiktok.com/ZSGFawrxh/
@@ -90,14 +91,14 @@ jobs:
           echo "Downloader did not become healthy"
           exit 1
 
-      - name: Test creator profiles, download the five supplied videos and inspect media
+      - name: Test creator profiles and download the five supplied videos with Option 2; inspect media
         run: node test/creator-profile-download-e2e.js
 
       - name: Upload videos and FFprobe reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tiktok-creator-profile-quality
+          name: tiktok-creator-profile-quality-option-2
           path: |
             artifacts/creator-profile-downloads/
             /tmp/creator-profile-server.log
