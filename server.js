@@ -4567,21 +4567,7 @@ app.post('/api/download-best', async (req, res) => {
             const currentRaw = currentProviderFormat?.rawMetadata && typeof currentProviderFormat.rawMetadata === 'object'
                 ? currentProviderFormat.rawMetadata : {};
             const currentFingerprint = audioFormatFingerprint({
-                label: currentLabel, ext: currentExt,
-                width: Number(currentProviderFormat?.width || selected?.width || 0) || 0,
-                height: Number(currentProviderFormat?.height || selected?.height || 0) || 0,
-                fps: Number(currentProviderFormat?.fps || selected?.fps || 0) || 0,
-                bitrateKbps: Number(currentProviderFormat?.bitrateKbps || selected?.bitrateKbps || 0) || 0,
-                videoCodec: String(currentRaw.vcodec || currentRaw.videoCodec || currentRaw.video_codec || selected?.vcodec || selected?.videoCodec || '').trim().slice(0, 40),
-                audioCodec: String(currentRaw.acodec || currentRaw.audioCodec || currentRaw.audio_codec || selected?.acodec || selected?.audioCodec || '').trim().slice(0, 40),
-                hasAudio: typeof selected?.hasAudio === 'boolean' ? selected.hasAudio : null,
-                audioBitrateKbps: Number(currentRaw.abr || currentRaw.audioBitrateKbps || currentRaw.audio_bitrate_kbps || 0) || 0,
-                totalBitrateKbps: Number(currentRaw.tbr || currentRaw.totalBitrateKbps || currentRaw.total_bitrate_kbps || 0) || 0,
-                sampleRateHz: Number(currentRaw.asr || currentRaw.sampleRateHz || currentRaw.sample_rate_hz || 0) || 0,
-                audioChannels: Number(currentRaw.audioChannels || currentRaw.audio_channels || currentRaw.channels || 0) || 0,
-                dynamicRange: String(currentRaw.dynamicRange || currentRaw.dynamic_range || currentRaw.dynamic_range_name || '').trim().slice(0, 32),
-                formatNote: String(currentRaw.formatNote || currentRaw.format_note || currentRaw.note || '').trim().slice(0, 60),
-                rawMetadata: currentRaw
+                label: currentLabel, ext: currentExt, rawMetadata: currentRaw
             });
             if (currentProviderContext?.providerName !== 'gendownload' ||
                 !currentProviderFormat || currentProviderFormat.rawType !== 'video' ||
