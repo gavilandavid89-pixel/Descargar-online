@@ -79,6 +79,11 @@ async function downloadVideo(url, format, filename) {
     });
     if (!response.ok) throw new Error('/api/download-best HTTP ' + response.status + ': ' + (await response.text()).slice(0, 700));
     const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+    let deliveryHost = '';
+    try { deliveryHost = new URL(response.url).hostname; } catch {}
+    const baseHost = new URL(BASE_URL).hostname;
+    const delivery = response.redirected && deliveryHost && deliveryHost !== baseHost
+        ? 'provider-direct' : 'server-transfer';
     const extension = contentType.includes('webm') ? 'webm' : contentType.includes('quicktime') ? 'mov' : 'mp4';
     const outputPath = path.join(OUTPUT_DIR, filename + '.' + extension);
     const reader = response.body?.getReader();
@@ -116,6 +121,8 @@ async function downloadVideo(url, format, filename) {
         file: path.basename(outputPath),
         bytes: total,
         contentType,
+        delivery,
+        deliveryHost: delivery === 'provider-direct' ? deliveryHost : null,
         ffprobe: {
             format: probe.format || null,
             video: video || null,
@@ -140,15 +147,17 @@ function writeReports() {
         '',
         'Generated: ' + report.generatedAt,
         '',
-        '| Link | Creator | Feed | Posts | Download | Selected | Actual dimensions | Bytes |',
-        '|---|---|---|---:|---|---|---|---:|'
+        '| Link | Creator | Feed | Posts | Download | Delivery | Selected | Actual dimensions | Bytes |',
+        '|---|---|---|---:|---|---|---|---|---:|'
     ];
     for (const item of report.videos) {
         const actual = item.download?.ffprobe?.video;
         lines.push('| ' + item.label + ' | ' + (item.creator?.title || 'N/D') + ' | ' +
             (item.feed?.status || 'N/D') + ' | ' + (item.feed?.entryCount ?? 0) + ' | ' +
-            (item.download?.status || 'N/D') + ' | ' +
-            (item.selectedFormat ? (item.selectedFormat.width || '?') + '×' + item.selectedFormat.height : 'N/D') + ' | ' +
+            (item.download?.status || 'N/D') + ' | ' + (item.download?.delivery || 'N/D') + ' | ' +
+            (item.selectedCategory === 'provider'
+                ? (item.selectedFormat?.quality || 'formato original')
+                : (item.selectedFormat ? (item.selectedFormat.width || '?') + '×' + item.selectedFormat.height : 'N/D')) + ' | ' +
             (actual ? actual.width + '×' + actual.height : 'N/D') + ' | ' +
             (item.download?.bytes || 0) + ' |');
         if (item.feed?.notice) lines.push('', '**Feed notice:** ' + item.feed.notice);
@@ -319,8 +328,9 @@ async function runOne(rawUrl, index) {
                     : Number(selected.height) === Number(actual.height)
             };
         report.summary.downloadsOk++;
-        console.log('VIDEO_OK ' + id + ' selected=' + (selected.width || '?') + 'x' + selected.height +
-            ' actual=' + actual.width + 'x' + actual.height + ' bytes=' + downloaded.bytes);
+        console.log('VIDEO_OK ' + id + ' selected=' +
+            (selectedCategory === 'provider' ? (selected.label || selected.quality || 'provider-format') : (selected.width || '?') + 'x' + selected.height) +
+            ' delivery=' + downloaded.delivery + ' actual=' + actual.width + 'x' + actual.height + ' bytes=' + downloaded.bytes);
     } catch (error) {
         const message = String(error?.message || error);
         if (/AUDIENCE_RESTRICTED|limitada a determinadas audiencias/i.test(message)) {
