@@ -1074,23 +1074,10 @@
                         }
                         const content = document.createElement('div');
                         content.className = 'min-w-0 flex-1';
-                        const details = [];
-                        const width = Number(format.width) || 0;
-                        const height = Number(format.height) || 0;
-                        if (width > 0 && height > 0) details.push(width + '×' + height + ' px');
-                        else if (width > 0) details.push('Ancho ' + width + ' px');
-                        else if (height > 0) details.push('Alto ' + height + ' px');
-                        if (Number(format.fps) > 0) details.push(Number(format.fps) + ' fps');
-                        if (Number(format.bitrateKbps) > 0) details.push(Math.round(Number(format.bitrateKbps)) + ' kbps');
-                        if (format.hasAudio === true) details.push('Audio incluido');
-                        else if (format.hasAudio === false && format.canCombineAudio === true) details.push('Audio separado');
-                        else if (format.hasAudio === false) details.push('Sin audio');
-                        if (format.ext) details.push(String(format.ext).toUpperCase());
-                        if (Number(format.filesize) > 0) details.push(formatBytes(Number(format.filesize)));
                         const meta = document.createElement('span');
                         meta.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
-                        meta.textContent = details.join(' · ');
-                        meta.hidden = details.length === 0;
+                        meta.textContent = format.ext ? String(format.ext).toUpperCase() : '';
+                        meta.hidden = !format.ext;
                         const expiry = document.createElement('span');
                         expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
                         expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
