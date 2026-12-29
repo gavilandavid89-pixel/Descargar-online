@@ -29,3 +29,32 @@ test('unknown-resolution selection is never permitted without a verified exact f
         error => error.code === 'INVALID_REQUESTED_QUALITY'
     );
 });
+
+
+test('Opción 2 publica las etiquetas originales de GenDownload como opciones independientes', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /providerOption === 2 && selectedProvider === 'gendownload'/);
+    assert.match(server, /selectionMode: 'provider-format', category: 'provider', height: 0/);
+    assert.match(server, /rawLabel: label, rawExt: ext, rawType: 'video'/);
+    assert.match(server, /currentLabel !== String\(requestedTokenEntry\.rawLabel/);
+    assert.match(server, /currentExt !== String\(requestedTokenEntry\.rawExt/);
+    assert.match(ui, /const providerOptions = Array\.isArray\(data\.providerOptions\)/);
+    assert.match(ui, /ejecutarDescargaDirecta\(0, format\.formatId, 'provider'\)/);
+    assert.match(ui, /label\.textContent = String\(format\.label \|\| format\.quality/);
+});
+
+test('Opción 2 no inventa resolución ni audio para formatos originales incompletos', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
+    assert.match(server, /audio_presence_unverified/);
+    assert.match(server, /selected\.hasAudio !== true/);
+    assert.match(server, /selected\.providerRawSelection !== true/);
+});
+
+test('la entrega directa de GenDownload solo se habilita para formatos con audio declarado', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /selected\.hasAudio !== true && \(!audioCodec \|\| audioCodec === 'none'\)/);
+    assert.match(server, /sequential_stream_endpoint_requires_server_delivery/);
+    assert.match(server, /res\.redirect\(302, browserDirectUrl\)/);
+});
