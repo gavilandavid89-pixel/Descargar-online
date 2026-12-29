@@ -3279,12 +3279,6 @@ app.post('/api/formats', async (req, res) => {
                 return {
                     formatId: formatToken, label, quality: label,
                     ...(ext ? { ext } : {}),
-                    ...(Number(internalFormat.width) > 0 ? { width: Number(internalFormat.width) } : {}),
-                    ...(Number(internalFormat.height) > 0 ? { height: Number(internalFormat.height) } : {}),
-                    ...(Number(internalFormat.fps) > 0 ? { fps: Number(internalFormat.fps) } : {}),
-                    ...(Number(internalFormat.bitrateKbps) > 0 ? { bitrateKbps: Number(internalFormat.bitrateKbps) } : {}),
-                    ...(typeof internalFormat.hasAudio === 'boolean' ? { hasAudio: internalFormat.hasAudio } : {}),
-                    ...(internalFormat.canCombineAudio === true ? { canCombineAudio: true } : {}),
                     ...(Number(providerFormat.filesize) > 0 ? { filesize: Number(providerFormat.filesize) } : {}),
                     permissionExpiresAt,
                     providerUrlExpiresAt: providerFormat.providerUrlExpiresAt || null
