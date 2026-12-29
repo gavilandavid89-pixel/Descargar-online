@@ -1091,7 +1091,11 @@
                         meta.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
                         meta.textContent = details.join(' · ');
                         meta.hidden = details.length === 0;
-                        content.append(label, meta);
+                        const expiry = document.createElement('span');
+                        expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                        expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
+                        expiry.hidden = Boolean(data.cacheMode);
+                        content.append(label, meta, expiry);
                         row.append(content, action);
                         formatsList.appendChild(row);
                     });
