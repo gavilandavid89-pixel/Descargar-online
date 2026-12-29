@@ -3454,8 +3454,7 @@ async function getBrowserDirectDecision(_url, _platform, selected, _signal, info
 
     if (context.providerName === 'gendownload') {
         const providerFormat = context.providerFormats?.find(item =>
-            String(item.formatId) === String(selected.formatId) &&
-            Number(item.height || 0) === Number(selected.height || 0)
+            String(item.formatId) === String(selected.formatId)
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
         // The selected provider entry is explicitly a video stream. Audio is
