@@ -1,21 +1,26 @@
 # MediaGrab Pro: proveedores y enlaces de imagen
 
-## Proveedores de video
+## Proveedores de vídeo
 
-### Política de selección por plataforma
+### Selector explícito por plataforma
 
-La extracción de metadatos y formatos utiliza **un único proveedor por intento exitoso**. Los proveedores no se ejecutan en paralelo ni se consultan ambos para enriquecer, comparar o fusionar sus respuestas.
+La interfaz presenta **Opción 1** y **Opción 2** (sin mostrar los nombres internos de los proveedores). La persona elige cuál utilizar antes de analizar el enlace. **No hay cambio automático al otro proveedor si el elegido falla**, ni ejecución en paralelo, comparación de resultados o mezcla de respuestas.
 
-| Plataforma | Proveedor principal | Respaldo | Política |
+- **Opción 1** corresponde al proveedor principal declarado para la plataforma.
+- **Opción 2** corresponde al proveedor alternativo declarado para esa plataforma; solo aparece cuando existe.
+- YouTube ofrece una única opción porque GenDownload es su proveedor exclusivo.
+- El nombre interno `fallbacks` de la configuración de plataforma se reutiliza como catálogo de proveedores alternativos disponibles para el selector; en el flujo normal de la interfaz no significa que se ejecuten como respaldo automático.
+
+| Plataforma | Opción 1 | Opción 2 | Política de formatos |
 |---|---|---|---|
-| YouTube | GenDownload | Ninguno | Proveedor exclusivo. Conserva las etiquetas de GenDownload como no verificadas hasta la validación del archivo descargado; no consulta yt-dlp como respaldo. |
-| TikTok | yt-dlp | GenDownload | Conserva el orden de prioridad del extractor TikTok (índice original de formato); la resolución define la categoría y el orden del proveedor desempata variantes equivalentes. GenDownload solo se intenta ante fallo o ausencia total de resultado útil, no para reemplazar una respuesta válida que no tenga pistas combinadas. |
-| Instagram | yt-dlp | GenDownload | Dentro de la misma resolución prioriza el bitrate de vídeo y luego el orden del proveedor. Si el códec de vídeo no viene informado, exige dimensiones y URL/manifest válidos. No invoca GenDownload solo porque falten formatos combinados: las sondas históricas de sus streams no fueron concluyentes (0/4). El fallback normal sigue disponible si yt-dlp falla. |
-| Facebook | yt-dlp | GenDownload | Conserva el orden de prioridad de yt-dlp para variantes equivalentes. Si yt-dlp devuelve vídeo pero ninguna pista combinada con audio integrado, consulta GenDownload una vez; solo cambia al resultado secundario si este entrega un archivo combinado verificable. La auditoría previa verificó 4/4 streams GenDownload para muestras de Facebook. |
-| X/Twitter | yt-dlp | GenDownload | Las variantes sin códec solo se aceptan con dimensiones y URL/manifest; una publicación que sea solo imagen se devuelve como imagen y no dispara fallback de vídeo. Si yt-dlp termina correctamente sin medios, no se consulta GenDownload. |
-| Douyin | yt-dlp | GenDownload | Mantiene la extracción primaria y el fallback independiente ante fallos compatibles; un desafío del extractor no se etiqueta automáticamente como inicio de sesión. No se inventan formatos si ambos proveedores no responden. |
-| Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles; si yt-dlp termina correctamente sin medios, no se consulta GenDownload. Solo se anuncian archivos combinados que el proveedor identifique explícitamente. |
-| Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el extractor por defecto y desempata por bitrate cuando no hay una regla de plataforma documentada. El fallback solo se usa ante un fallo o resultado no utilizable según la política de cada sitio. |
+| YouTube | GenDownload | No disponible | Proveedor exclusivo. Conserva las etiquetas de GenDownload como no verificadas hasta la validación del archivo descargado; no consulta yt-dlp. |
+| TikTok | yt-dlp | GenDownload | Conserva el orden original de formatos de yt-dlp; la resolución define la categoría y el orden del proveedor desempata variantes equivalentes. La opción elegida se respeta durante análisis y descarga. |
+| Instagram | yt-dlp | GenDownload | Dentro de la misma resolución prioriza el bitrate de vídeo y luego el orden del proveedor. Si el códec de vídeo no viene informado, exige dimensiones y URL/manifest válidos. Las sondas históricas de streams GenDownload no fueron concluyentes (0/4); elegir esa opción no garantiza que el proveedor entregue formatos. |
+| Facebook | yt-dlp | GenDownload | Conserva el orden de prioridad de yt-dlp para variantes equivalentes. La auditoría previa verificó 4/4 streams GenDownload para muestras de Facebook. |
+| X/Twitter | yt-dlp | GenDownload | Las variantes sin códec solo se aceptan con dimensiones y URL/manifest; una publicación que sea solo imagen se devuelve como imagen. |
+| Douyin | yt-dlp | GenDownload | Mantiene el orden del proveedor elegido; un desafío del extractor no se etiqueta automáticamente como inicio de sesión. No se inventan formatos si el proveedor seleccionado no responde. |
+| Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles. Solo se anuncian archivos combinados que el proveedor seleccionado identifique explícitamente. |
+| Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el orden del extractor seleccionado y desempata por bitrate cuando no hay una regla de plataforma documentada. |
 
 El grupo **Resto de plataformas compatibles** incluye XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp. X/Twitter, Douyin y Reddit tienen filas propias porque sus respuestas y condiciones no son equivalentes.
 
@@ -44,18 +49,18 @@ La aplicación tiene cuatro secciones funcionales independientes. Compartir util
 
 La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
 
-Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma resolución no lo es: TikTok y Facebook respetan el orden de preferencia del proveedor; Instagram prioriza el bitrate de vídeo y después el orden original; YouTube conserva el orden GenDownload y la validación diferida. Solo Facebook tiene habilitado el fallback específico de proveedor cuando yt-dlp devuelve únicamente pistas separadas. Para la selección de calidad, primero se consideran todos los archivos muxed del proveedor: si existe al menos uno en cualquier resolución/categoría, se muestran únicamente las categorías que esos archivos cubren y no se combinan pistas para completar las demás. La combinación de una pista de vídeo y una de audio del mismo resultado de yt-dlp queda como último recurso, únicamente cuando no existe ningún archivo muxed válido en todo el resultado y el extractor confirma una pista de audio separada. No se combinan resultados de proveedores distintos ni se recodifica para inventar una calidad.
+Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma resolución no lo es: TikTok y Facebook respetan el orden de preferencia del proveedor; Instagram prioriza el bitrate de vídeo y después el orden original; YouTube conserva el orden GenDownload y la validación diferida. La elección de Opción 1 u Opción 2 es explícita y se mantiene durante el análisis y la descarga. Para la selección de calidad, primero se consideran todos los archivos muxed del proveedor elegido: si existe al menos uno en cualquier resolución/categoría, se muestran únicamente las categorías que esos archivos cubren y no se combinan pistas para completar las demás. La combinación de una pista de vídeo y una de audio del mismo resultado del proveedor elegido queda como último recurso, únicamente cuando no existe ningún archivo muxed válido en todo el resultado y el extractor confirma una pista de audio separada. No se combinan resultados de proveedores distintos ni se recodifica para inventar una calidad.
 
 **Ficha inicial de YouTube:** cuando `YOUTUBE_API_KEY` está configurada, `POST /api/info` puede mostrar por separado metadatos oficiales básicos antes de solicitar formatos. Esa ficha no es un proveedor de formatos ni de descarga: no se fusiona con la respuesta de GenDownload y no habilita yt-dlp como respaldo.
 
-### Reglas de ejecución
+### Reglas de selección y ejecución
 
-1. **Ejecución secuencial:** se intenta primero el proveedor principal. El respaldo no se ejecuta mientras el principal entregue un resultado utilizable.
-2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional. La excepción son las restricciones explícitas de privacidad o audiencia: no se reenvía contenido restringido a otro proveedor ni se intenta eludir el control de la plataforma.
-3. **Sin fallback para YouTube:** no se intenta yt-dlp después de un fallo de GenDownload. No existe una segunda vía de extracción configurada para YouTube.
-4. **Resultados separados:** se conserva el resultado del proveedor que resolvió el intento. No se combinan metadatos de GenDownload y yt-dlp, no se hace una segunda extracción para completar campos y el respaldo no sobrescribe parcialmente la respuesta del principal.
-5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
-6. **Sin llamadas redundantes:** un resultado exitoso del principal termina la selección de proveedor; no se llama al respaldo para comparar calidades ni para buscar datos adicionales.
+1. **Elección del usuario:** la interfaz conserva la selección numerada y la envía tanto a `/api/info` como a `/api/formats`. La opción predeterminada es Opción 1, pero la persona puede elegir Opción 2 antes de analizar.
+2. **Un proveedor por solicitud:** el servidor resuelve la opción para la plataforma y consulta únicamente al proveedor elegido. No ejecuta el otro proveedor en paralelo ni lo consulta para comparar, enriquecer o completar metadatos.
+3. **Misma elección al descargar:** el permiso opaco de cada formato conserva la identidad del proveedor y la descarga vuelve a consultar ese mismo proveedor. No se cambia silenciosamente de proveedor ni de formato.
+4. **Fallo del proveedor elegido:** se informa que esa opción no entregó enlaces utilizables y se invita a probar la otra opción, si está disponible. El cambio debe hacerlo la persona; no se realiza automáticamente.
+5. **Opciones por plataforma:** Opción 2 solo existe cuando la plataforma declara un proveedor alternativo. YouTube solo ofrece Opción 1 (GenDownload).
+6. **Trazabilidad interna:** los diagnósticos registran qué proveedor se eligió y el motivo del fallo cuando corresponda. Los detalles técnicos y URLs internas no se exponen al cliente.
 
 ### YouTube: enlaces firmados y verificación de calidad
 
