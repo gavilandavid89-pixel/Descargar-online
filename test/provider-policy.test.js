@@ -563,7 +563,7 @@ test('la interfaz usa nombres de categoría y conserva la utilidad de dimensione
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const helper = fs.readFileSync(path.join(__dirname, '..', 'public', 'video-resolution.js'), 'utf8');
     assert.doesNotMatch(ui, /getVideoResolutionLabel\(f\)/);
-    assert.match(ui, /label\.textContent = title/);
+    assert.match(ui, /label\.textContent = format\.qualityLabel \|\| title/);
     assert.match(helper, /Math\.min\(width, height\)/);
     assert.match(helper, /if \(quality\) return quality/);
     assert.match(helper, /W: .* px/);
