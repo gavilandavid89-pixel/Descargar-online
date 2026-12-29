@@ -1051,7 +1051,7 @@
                 });
             } else {
                 const providerOptions = Array.isArray(data.providerOptions) ? data.providerOptions : [];
-                if (providerOptions.length) {
+                if (Array.isArray(data.providerOptions)) {
                     hasDownloadOptions = true;
                     providerOptions.forEach(format => {
                         const row = document.createElement('div');
