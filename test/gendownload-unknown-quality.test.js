@@ -63,3 +63,11 @@ test('la entrega directa de GenDownload solo se habilita para formatos con audio
     assert.match(server, /sequential_stream_endpoint_requires_server_delivery/);
     assert.match(server, /res\.redirect\(302, browserDirectUrl\)/);
 });
+
+
+test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos originales', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /providerOptions,[\s\S]*?Esta opción no entregó enlaces de descarga\. Por favor, prueba otra opción\./);
+    assert.match(ui, /if \(Array\.isArray\(data\.providerOptions\)\)/);
+});
