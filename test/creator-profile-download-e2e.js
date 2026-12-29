@@ -301,15 +301,23 @@ async function runOne(rawUrl, index) {
         const downloaded = await downloadVideo(targetUrl, selected, String(index + 1).padStart(2, '0') + '-' + id);
         item.download = { status: 'ok', ...downloaded };
         const actual = downloaded.ffprobe.video;
-        item.download.qualityMatch = {
-            selectedWidth: Number(selected.width || 0) || null,
-            selectedHeight: Number(selected.height || 0),
-            actualWidth: Number(actual.width),
-            actualHeight: Number(actual.height),
-            matches: Number(selected.width) > 0
-                ? Number(selected.width) === Number(actual.width) && Number(selected.height) === Number(actual.height)
-                : Number(selected.height) === Number(actual.height)
-        };
+        item.download.qualityMatch = selectedCategory === 'provider'
+            ? {
+                selectedLabel: selected.label || selected.quality || null,
+                resolutionDeclaredByProvider: false,
+                actualWidth: Number(actual.width),
+                actualHeight: Number(actual.height),
+                matches: null
+            }
+            : {
+                selectedWidth: Number(selected.width || 0) || null,
+                selectedHeight: Number(selected.height || 0),
+                actualWidth: Number(actual.width),
+                actualHeight: Number(actual.height),
+                matches: Number(selected.width) > 0
+                    ? Number(selected.width) === Number(actual.width) && Number(selected.height) === Number(actual.height)
+                    : Number(selected.height) === Number(actual.height)
+            };
         report.summary.downloadsOk++;
         console.log('VIDEO_OK ' + id + ' selected=' + (selected.width || '?') + 'x' + selected.height +
             ' actual=' + actual.width + 'x' + actual.height + ' bytes=' + downloaded.bytes);
