@@ -3250,6 +3250,10 @@ app.post('/api/formats', async (req, res) => {
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
         };
+        const hasMuxedProviderVideo = (data.formats || []).some(format => {
+            const audioCodec = String(format.acodec || format.audioCodec || '').trim().toLowerCase();
+            return format.hasAudio === true || Boolean(audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown');
+        });
         const providerOptions = providerOption === 2 && selectedProvider === 'gendownload'
             ? (providerContext?.providerFormats || []).map(providerFormat => {
                 const internalFormat = data.formats.find(format =>
@@ -3257,6 +3261,9 @@ app.post('/api/formats', async (req, res) => {
                 );
                 if (!internalFormat || providerFormat.rawType !== 'video' ||
                     !isAllowedGenDownloadStreamUrl(providerFormat.url)) return null;
+                const audioCodec = String(internalFormat.acodec || internalFormat.audioCodec || '').trim().toLowerCase();
+                const knownVideoOnly = internalFormat.hasAudio === false || audioCodec === 'none';
+                if (knownVideoOnly && (!internalFormat.canCombineAudio || hasMuxedProviderVideo)) return null;
                 const label = String(providerFormat.label || internalFormat.quality || '').trim().slice(0, 80);
                 if (!label) return null;
                 const ext = String(providerFormat.ext || internalFormat.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
@@ -4513,7 +4520,18 @@ app.post('/api/download-best', async (req, res) => {
             if (!selected) {
                 return res.status(409).json({ error: 'El formato elegido ya no está disponible. No se sustituirá por otro.' });
             }
+            const hasMuxedAlternative = (info.formats || []).some(format => {
+                if (String(format.formatId) === requestedFormatId) return false;
+                const audioCodec = String(format.acodec || format.audioCodec || '').trim().toLowerCase();
+                return format.hasAudio === true || Boolean(audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown');
+            });
+            const selectedAudioCodec = String(selected.acodec || selected.audioCodec || '').trim().toLowerCase();
+            const selectedKnownVideoOnly = selected.hasAudio === false || selectedAudioCodec === 'none';
+            if (selectedKnownVideoOnly && (!selected.canCombineAudio || hasMuxedAlternative)) {
+                return res.status(409).json({ error: 'Ese formato no contiene audio y no puede combinarse sin sustituir una opción completa disponible.' });
+            }
             selected.providerRawSelection = true;
+            selected.providerRawCanMerge = selected.canCombineAudio === true && !hasMuxedAlternative;
             selected.qualityClass = 'provider';
             selected.qualityLabel = String(requestedTokenEntry.rawLabel || '');
         } else {
@@ -4836,7 +4854,7 @@ app.post('/api/download-best', async (req, res) => {
             }
         } else {
             const audioFile = inspected.find(file => file.audio && !file.video);
-            if ((selected.hasAudio !== false && selected.providerRawSelection !== true) ||
+            if ((selected.hasAudio !== false && selected.providerRawCanMerge !== true) ||
                 selected.canCombineAudio !== true || !audioFile) {
                 throw new Error('No existe una pista de audio separada verificable para la calidad seleccionada.');
             }
