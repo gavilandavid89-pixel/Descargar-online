@@ -162,7 +162,8 @@ function isUnverifiedAudioVideoFormat(format) {
 }
 function isNullQualityVideoFormat(format) {
     if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
-        !hasVideoTrack(format) || format.hasAudio === false || format.canCombineAudio === true ||
+        !hasVideoTrack(format) || format.hasAudio === false ||
+        (format.canCombineAudio === true && !hasEmbeddedAudio(format)) ||
         String(format.acodec || format.audioCodec || '').trim().toLowerCase() === 'none' ||
         format.metadataVerificationPending === true || getQualityCategory(format)) return false;
     const width = Number(format.width || format.providerReportedWidth || format.reportedWidth || 0);
@@ -186,7 +187,8 @@ function isNullQualityVideoFormat(format) {
 }
 function isUnclassifiedQualityFormat(format) {
     if (!format || typeof format !== 'object' || !String(format.formatId || '') ||
-        !hasVideoTrack(format) || format.hasAudio === false || format.canCombineAudio === true ||
+        !hasVideoTrack(format) || format.hasAudio === false ||
+        (format.canCombineAudio === true && !hasEmbeddedAudio(format)) ||
         format.metadataVerificationPending === true || getQualityCategory(format) ||
         isNullQualityVideoFormat(format)) return false;
     return true;
