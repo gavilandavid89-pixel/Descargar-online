@@ -1085,7 +1085,8 @@ test('video download permissions are bound to the exact winning label and dimens
     assert.match(server, /if \(!requestedPublicFormatId\)/);
     assert.match(server, /tokenEntry\.category !== requestedCategory/);
     assert.match(server, /Number\(tokenEntry\.height\) !== height/);
-    assert.match(server, /const selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(server, /selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(server, /if \(isProviderFormatSelection\)[\s\S]*?currentProviderFormat\.rawType !== 'video'/);
     assert.match(server, /Number\(requestedTokenEntry\.qualityHeight\) !== getQualityHeight\(selected\)/);
 });
 
