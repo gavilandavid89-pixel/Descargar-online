@@ -4405,7 +4405,7 @@ app.post('/api/download-best', async (req, res) => {
         // No devolvemos datos privados del extractor al cliente.
         // Solo usamos la información pública ya filtrada para obtener título.
         // Volver a consultar los formatos para no descargar con un formatId obsoleto.
-        const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId, requestedTokenEntry?.providerName || '');
+        const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId, requestedTokenEntry?.providerName || getPlatformProviderPolicy(platform).primary);
         // GenDownload YouTube requiere FFprobe sobre una extracción desechable porque
         // sus enlaces /api/stream son secuenciales. Reaplicamos únicamente la evidencia
         // ya verificada al nuevo extracto de descarga, sin reutilizar ni consumir URLs.
