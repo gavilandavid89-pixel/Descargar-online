@@ -3250,10 +3250,6 @@ app.post('/api/formats', async (req, res) => {
                 ? { transcriptionSource: toPublicTranscriptionSource(url) } : {})
 
         };
-        const hasMuxedProviderVideo = (data.formats || []).some(format => {
-            const audioCodec = String(format.acodec || format.audioCodec || '').trim().toLowerCase();
-            return format.hasAudio === true || Boolean(audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown');
-        });
         const providerOptions = providerOption === 2 && selectedProvider === 'gendownload'
             ? (providerContext?.providerFormats || []).map(providerFormat => {
                 const internalFormat = data.formats.find(format =>
@@ -3261,25 +3257,64 @@ app.post('/api/formats', async (req, res) => {
                 );
                 if (!internalFormat || providerFormat.rawType !== 'video' ||
                     !isAllowedGenDownloadStreamUrl(providerFormat.url)) return null;
-                const audioCodec = String(internalFormat.acodec || internalFormat.audioCodec || '').trim().toLowerCase();
-                const knownVideoOnly = internalFormat.hasAudio === false || audioCodec === 'none';
-                if (knownVideoOnly && (!internalFormat.canCombineAudio || hasMuxedProviderVideo)) return null;
+                // A GenDownload video-only stream is a valid original option. It
+                // must remain selectable and be clearly marked as silent, not
+                // discarded just because a muxed variant also exists.
                 const label = String(providerFormat.label || internalFormat.quality || '').trim().slice(0, 80);
                 if (!label) return null;
+                const raw = providerFormat.rawMetadata && typeof providerFormat.rawMetadata === 'object'
+                    ? providerFormat.rawMetadata : {};
                 const ext = String(providerFormat.ext || internalFormat.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+                const width = Number(providerFormat.width || internalFormat.width || 0) || 0;
+                const height = Number(providerFormat.height || internalFormat.height || 0) || 0;
+                const fps = Number(providerFormat.fps || internalFormat.fps || 0) || 0;
+                const bitrateKbps = Number(providerFormat.bitrateKbps || internalFormat.bitrateKbps || 0) || 0;
+                const videoCodec = String(raw.vcodec || raw.videoCodec || raw.video_codec ||
+                    internalFormat.vcodec || internalFormat.videoCodec || '').trim().slice(0, 40);
+                const audioCodec = String(raw.acodec || raw.audioCodec || raw.audio_codec ||
+                    internalFormat.acodec || internalFormat.audioCodec || '').trim().slice(0, 40);
+                const hasAudio = typeof internalFormat.hasAudio === 'boolean'
+                    ? internalFormat.hasAudio
+                    : (audioCodec ? audioCodec.toLowerCase() !== 'none' : null);
+                const audioBitrateKbps = Number(raw.abr || raw.audioBitrateKbps || raw.audio_bitrate_kbps || 0) || 0;
+                const totalBitrateKbps = Number(raw.tbr || raw.totalBitrateKbps || raw.total_bitrate_kbps || 0) || 0;
+                const sampleRateHz = Number(raw.asr || raw.sampleRateHz || raw.sample_rate_hz || 0) || 0;
+                const audioChannels = Number(raw.audioChannels || raw.audio_channels || raw.channels || 0) || 0;
+                const dynamicRange = String(raw.dynamicRange || raw.dynamic_range || raw.dynamic_range_name || '').trim().slice(0, 32);
+                const formatNote = String(raw.formatNote || raw.format_note || raw.note || '').trim().slice(0, 60);
+                const filesize = Number(providerFormat.filesize || internalFormat.filesize || 0) || 0;
+                const rawFingerprint = audioFormatFingerprint({
+                    label, ext, width, height, fps, bitrateKbps, videoCodec, audioCodec, hasAudio,
+                    audioBitrateKbps, totalBitrateKbps, sampleRateHz, audioChannels,
+                    dynamicRange, formatNote, filesize, rawMetadata: raw
+                });
                 const permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
                 const formatToken = createSelectionToken({
                     type: 'video', sourceUrl: url, formatId: String(providerFormat.formatId),
                     diagnosticId, providerName: 'gendownload',
                     selectionMode: 'provider-format', category: 'provider', height: 0,
                     qualityHeight: 0, qualityClass: 'provider',
-                    rawLabel: label, rawExt: ext, rawType: 'video',
+                    rawLabel: label, rawExt: ext, rawType: 'video', rawFingerprint,
                     expiresAt: permissionExpiresAt
                 }, getSelectionTokenSecret());
                 return {
                     formatId: formatToken, label, quality: label,
                     ...(ext ? { ext } : {}),
-                    ...(Number(providerFormat.filesize) > 0 ? { filesize: Number(providerFormat.filesize) } : {}),
+                    ...(width > 0 ? { width } : {}),
+                    ...(height > 0 ? { height } : {}),
+                    ...(fps > 0 ? { fps } : {}),
+                    ...(bitrateKbps > 0 ? { bitrateKbps } : {}),
+                    ...(videoCodec ? { videoCodec } : {}),
+                    ...(audioCodec ? { audioCodec } : {}),
+                    ...(hasAudio !== null ? { hasAudio } : {}),
+                    ...(audioBitrateKbps > 0 ? { audioBitrateKbps } : {}),
+                    ...(totalBitrateKbps > 0 ? { totalBitrateKbps } : {}),
+                    ...(sampleRateHz > 0 ? { sampleRateHz } : {}),
+                    ...(audioChannels > 0 ? { audioChannels } : {}),
+                    ...(dynamicRange ? { dynamicRange } : {}),
+                    ...(formatNote ? { formatNote } : {}),
+                    ...(filesize > 0 ? { filesize } : {}),
+                    rawFingerprint,
                     permissionExpiresAt,
                     providerUrlExpiresAt: providerFormat.providerUrlExpiresAt || null
                 };
@@ -3423,10 +3458,8 @@ async function getBrowserDirectDecision(_url, _platform, selected, _signal, info
             Number(item.height || 0) === Number(selected.height || 0)
         );
         if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
-        const audioCodec = String(selected.acodec || selected.audioCodec || '').trim().toLowerCase();
-        if (selected.hasAudio !== true && (!audioCodec || audioCodec === 'none')) {
-            return { url: null, reason: 'audio_presence_unverified' };
-        }
+        // The selected provider entry is explicitly a video stream. Audio is
+        // optional here: a silent file is still a valid video download.
         if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
         try { await assertPublicHttpsUrl(providerFormat.url); }
         catch { return { url: null, reason: 'gendownload_destination_not_public' }; }
@@ -4517,28 +4550,42 @@ app.post('/api/download-best', async (req, res) => {
             ) || null;
             const currentLabel = String(currentProviderFormat?.label || selected?.quality || '').trim().slice(0, 80);
             const currentExt = String(currentProviderFormat?.ext || selected?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+            const currentRaw = currentProviderFormat?.rawMetadata && typeof currentProviderFormat.rawMetadata === 'object'
+                ? currentProviderFormat.rawMetadata : {};
+            const currentFingerprint = audioFormatFingerprint({
+                label: currentLabel, ext: currentExt,
+                width: Number(currentProviderFormat?.width || selected?.width || 0) || 0,
+                height: Number(currentProviderFormat?.height || selected?.height || 0) || 0,
+                fps: Number(currentProviderFormat?.fps || selected?.fps || 0) || 0,
+                bitrateKbps: Number(currentProviderFormat?.bitrateKbps || selected?.bitrateKbps || 0) || 0,
+                videoCodec: String(currentRaw.vcodec || currentRaw.videoCodec || currentRaw.video_codec || selected?.vcodec || selected?.videoCodec || '').trim().slice(0, 40),
+                audioCodec: String(currentRaw.acodec || currentRaw.audioCodec || currentRaw.audio_codec || selected?.acodec || selected?.audioCodec || '').trim().slice(0, 40),
+                hasAudio: typeof selected?.hasAudio === 'boolean' ? selected.hasAudio : null,
+                audioBitrateKbps: Number(currentRaw.abr || currentRaw.audioBitrateKbps || currentRaw.audio_bitrate_kbps || 0) || 0,
+                totalBitrateKbps: Number(currentRaw.tbr || currentRaw.totalBitrateKbps || currentRaw.total_bitrate_kbps || 0) || 0,
+                sampleRateHz: Number(currentRaw.asr || currentRaw.sampleRateHz || currentRaw.sample_rate_hz || 0) || 0,
+                audioChannels: Number(currentRaw.audioChannels || currentRaw.audio_channels || currentRaw.channels || 0) || 0,
+                dynamicRange: String(currentRaw.dynamicRange || currentRaw.dynamic_range || currentRaw.dynamic_range_name || '').trim().slice(0, 32),
+                formatNote: String(currentRaw.formatNote || currentRaw.format_note || currentRaw.note || '').trim().slice(0, 60),
+                filesize: Number(currentProviderFormat?.filesize || selected?.filesize || 0) || 0,
+                rawMetadata: currentRaw
+            });
             if (currentProviderContext?.providerName !== 'gendownload' ||
                 !currentProviderFormat || currentProviderFormat.rawType !== 'video' ||
                 !isAllowedGenDownloadStreamUrl(currentProviderFormat.url) ||
                 currentLabel !== String(requestedTokenEntry.rawLabel || '') ||
-                currentExt !== String(requestedTokenEntry.rawExt || '')) {
+                currentExt !== String(requestedTokenEntry.rawExt || '') ||
+                currentFingerprint !== String(requestedTokenEntry.rawFingerprint || '')) {
                 return res.status(409).json({ error: 'El formato original de GenDownload cambió o ya no está disponible. Analiza el enlace otra vez.' });
             }
             if (!selected) {
                 return res.status(409).json({ error: 'El formato elegido ya no está disponible. No se sustituirá por otro.' });
             }
-            const hasMuxedAlternative = (info.formats || []).some(format => {
-                if (String(format.formatId) === requestedFormatId) return false;
-                const audioCodec = String(format.acodec || format.audioCodec || '').trim().toLowerCase();
-                return format.hasAudio === true || Boolean(audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown');
-            });
-            const selectedAudioCodec = String(selected.acodec || selected.audioCodec || '').trim().toLowerCase();
-            const selectedKnownVideoOnly = selected.hasAudio === false || selectedAudioCodec === 'none';
-            if (selectedKnownVideoOnly && (!selected.canCombineAudio || hasMuxedAlternative)) {
-                return res.status(409).json({ error: 'Ese formato no contiene audio y no puede combinarse sin sustituir una opción completa disponible.' });
-            }
             selected.providerRawSelection = true;
-            selected.providerRawCanMerge = selected.canCombineAudio === true && !hasMuxedAlternative;
+            // Opción 2 preserves the exact original video stream, including
+            // intentionally muted/video-only formats. Never auto-merge a
+            // different audio track into the provider's selected raw option.
+            selected.providerRawCanMerge = false;
             selected.qualityClass = 'provider';
             selected.qualityLabel = String(requestedTokenEntry.rawLabel || '');
         } else {
@@ -4580,7 +4627,7 @@ app.post('/api/download-best', async (req, res) => {
         // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
         // el navegador lo recibe directamente. Render solo resuelve metadatos y
         // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
-        const directDecision = selected.hasAudio === false && selected.canCombineAudio === true
+        const directDecision = selected.hasAudio === false && selected.canCombineAudio === true && selected.providerRawSelection !== true
             ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
             : await getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
         const browserDirectUrl = directDecision.url;
@@ -4728,7 +4775,7 @@ app.post('/api/download-best', async (req, res) => {
 
             if (received) {
                 let splitAudioPath = null;
-                if (selected.hasAudio === false && selected.canCombineAudio === true) {
+                if (selected.hasAudio === false && selected.canCombineAudio === true && selected.providerRawSelection !== true) {
                     const audioCandidates = (providerContext?.providerAudioFormats || [])
                         .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
                         .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
@@ -4877,7 +4924,10 @@ app.post('/api/download-best', async (req, res) => {
         let finalPath;
         let finalProbe;
         let agentDecision = 'archivo_original_passthrough_sin_conversion';
-        if (videoFile.audio) {
+        if (videoFile.audio || selected.providerRawSelection === true) {
+            // Opción 2 conserva el archivo original aunque sea silencioso. El
+            // usuario eligió el formato exacto de GenDownload, no un mux automático.
+            // El probe inicial confirma vídeo y determina si trae audio realmente.
             // El probe inicial ya verificó ambas pistas. Reutilizamos sus metadatos
             // cuando el archivo pasa intacto, evitando una segunda inspección.
             finalPath = videoFile.path;
