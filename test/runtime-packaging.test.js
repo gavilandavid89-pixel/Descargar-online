@@ -41,7 +41,7 @@ test('all reusable analysis caches stay in the browser; the server keeps only re
     assert.match(server, /releaseGenDownloadAnalysisProviderUrls\(job\)/);
     assert.match(server, /const info = await getInfo\(url, platform, true/);
     assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
-    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, providerName, expiresAt: permissionExpiresAt/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(browser, /cache: new Map\(\)/);
     assert.match(downloadCache, /indexedDB/);
