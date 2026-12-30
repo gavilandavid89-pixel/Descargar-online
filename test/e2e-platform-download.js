@@ -91,14 +91,14 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  try{
   const url=allowedUrl(platform,rawUrl,hosts);record.url=url.origin+url.pathname;
   const extracted=await post('/api/formats',{url:rawUrl,providerOption:PROVIDER_OPTION});
-  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:Array.isArray(extracted.data.formats)?extracted.data.formats.length:0,diagnosticId:extracted.data.diagnosticId||null};
+  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:Array.isArray(extracted.data.formats)?extracted.data.formats.length:(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0),diagnosticId:extracted.data.diagnosticId||null};
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||extracted.data.selectedProvider||'').toLowerCase()||null;
+  if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
   if(!record.providerSelectionConfirmed){
    report.summary.providerSelectionMismatch++;
    throw new Error('Proveedor incorrecto: opción '+PROVIDER_OPTION+' debía usar '+EXPECTED_PROVIDER+' y la API indicó '+(record.selectedProvider||'ninguno'));
   }
-  if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   const selected=pickVideo(extracted.data);
   if(!selected?.formatId)throw new Error('El proveedor seleccionado no devolvió un formato descargable.');
   record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
