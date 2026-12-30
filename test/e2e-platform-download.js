@@ -74,6 +74,8 @@ async function verifyAudio(platform,url,formats,record){
   try{
    const response=await postRaw('/api/download-audio',{url,formatId:selected.formatId},600000);
    item.httpStatus=response.response.status;item.contentType=String(response.response.headers.get('content-type')||'').toLowerCase();
+   const audioProvider=String(response.response.headers.get('x-audio-provider')||'').toLowerCase();
+   if(audioProvider!==EXPECTED_PROVIDER)throw new Error('Proveedor de audio incorrecto: '+(audioProvider||'sin header'));
    if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+(await response.response.text()).slice(0,500));
    if(!item.contentType.startsWith('audio/mpeg'))throw new Error('MIME de audio inesperado: '+item.contentType);
    const file=await readBounded(response.response);if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
@@ -98,17 +100,33 @@ function recentServerDiagnostics(platform){
    .slice(-12).map(sanitizeDiagnostic);
  }catch{return []}
 }
+function countProviderExtractions(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{
+  return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
+   .filter(line=>line.includes('[platform extraction selected]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length;
+ }catch{return null}
+}
 async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
  report.platforms.push(record);
  const started=Date.now();
  try{
   const url=allowedUrl(platform,rawUrl,hosts);record.url=url.origin+url.pathname;
-  const extracted=await post('/api/formats',{url:rawUrl,providerOption:PROVIDER_OPTION});
-  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:Array.isArray(extracted.data.formats)&&extracted.data.formats.length?extracted.data.formats.length:(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0),diagnosticId:extracted.data.diagnosticId||null};
+  const initial=await post('/api/info',{url:rawUrl,providerOption:PROVIDER_OPTION});
+  if(!initial.response.ok)throw new Error('/api/info HTTP '+initial.response.status+': '+String(initial.data.error||'').slice(0,900));
+  const extracted=initial.data.infoOnly&&platform==='youtube'
+   ? await post('/api/formats',{url:rawUrl,diagnosticId:initial.data.diagnosticId,providerOption:PROVIDER_OPTION})
+   : initial;
+  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:PROVIDER_OPTION===2?(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0):(Array.isArray(extracted.data.formats)?extracted.data.formats.length:0),diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null};
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||extracted.data.selectedProvider||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
+  const extractionCount=countProviderExtractions(record.formats.diagnosticId);
+  record.extractionCount=extractionCount;
+  if(extractionCount!==null&&extractionCount!==1)throw new Error('El análisis ejecutó '+extractionCount+' extracciones; se esperaba exactamente una.');
+  if(PROVIDER_OPTION===2&&!Array.isArray(extracted.data.providerOptions))throw new Error('Opción 2 no devolvió providerOptions desde el flujo /api/info.');
   if(!record.providerSelectionConfirmed){
    report.summary.providerSelectionMismatch++;
    throw new Error('Proveedor incorrecto: opción '+PROVIDER_OPTION+' debía usar '+EXPECTED_PROVIDER+' y la API indicó '+(record.selectedProvider||'ninguno'));
@@ -137,7 +155,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  }finally{
   record.elapsedMs=Date.now()-started;
   writeReport();
-  if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
+  if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,extractionCount:record.extractionCount??null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
   console.log(record.status+' '+platform+' #'+sampleNumber+' option='+PROVIDER_OPTION+' provider='+(record.selectedProvider||'unknown')+' '+record.elapsedMs+'ms');
  }
 }
