@@ -101,23 +101,18 @@ test('la selección de calidad usa una política centralizada y nunca degrada la
     assert.doesNotMatch(policy, /lowerOrEqual|height\) <= height/);
 });
 
-test('todas las extracciones yt-dlp comparten un semáforo global y las descargas conservan su propia cola', () => {
+test('yt-dlp conserva el semáforo global y el audio reutiliza la extracción original sin reintentos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /const ytDlpExtractionSemaphore = createSemaphore\(MAX_CONCURRENT_YTDLP_EXTRACTORS\)/);
     assert.match(source, /async function runYtDlp\(args, options = \{\}\) \{[\s\S]*?ytDlpExtractionSemaphore\.acquire\(options\.signal/);
-    assert.equal((source.match(/await runBinary\(/g) || []).length, 4,
-        'el wrapper global y las tres rutas principales usan el ejecutor con semáforo');
-    assert.match(source, /runAudioDownloadWithInstagramRetry/);
-    const retry = fs.readFileSync(path.join(__dirname, '..', 'instagram-audio-retry.js'), 'utf8');
-    assert.match(retry, /platform !== 'instagram' \|\| !isInstagramEmptyMediaError\(primaryError\)/,
-        'el único reintento se limita a Instagram y a la respuesta multimedia vacía');
-    assert.match(retry, /download\(refreshedSelection, 1\)/,
-        'el reintento vuelve a descargar una sola vez la misma pista identificada');
-    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal \}\)/);
-    assert.match(source, /await runBinary\(args, \{[\s\S]*?timeoutMs: 12 \* 60 \* 1000, signal: timeout\.signal, redactStderr: true/);
-    assert.match(source, /await runBinary\(attemptArgs, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
+    assert.doesNotMatch(source, /runAudioDownloadWithInstagramRetry|refreshInfo:/);
+    const audioStart = source.indexOf("app.post('/api/download-audio'");
+    const audioEnd = source.indexOf("\\napp.", audioStart + 10);
+    const audioRoute = source.slice(audioStart, audioEnd > audioStart ? audioEnd : undefined);
+    assert.match(audioRoute, /providerContextByDiagnosticId\.get/);
+    assert.doesNotMatch(audioRoute, /await getInfo\(|await getGenDownloadInfo\(/);
+    assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
-
 test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
