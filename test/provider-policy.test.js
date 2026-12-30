@@ -867,12 +867,12 @@ test('las opciones de proveedor son fijas e independientes de la plataforma', ()
 test('getInfo ejecuta solo el proveedor elegido y no contiene fallback automático', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = server.indexOf('async function getInfo(');
-    const end = server.indexOf("\\napp.get('/api/download-status", start);
+    const end = server.indexOf("\napp.get('/api/download-status", start);
     assert.ok(start >= 0 && end > start);
     const getInfo = server.slice(start, end);
-    assert.match(getInfo, /selectedProvider \\|\\| getPlatformProviderPolicy\\(platform\\)\\.primary/);
-    assert.match(getInfo, /if \\(provider === 'gendownload'\\)/);
-    assert.match(getInfo, /runYtDlp\\(extractArgs/);
+    assert.match(getInfo, /selectedProvider \|\| getPlatformProviderPolicy\(platform\)\.primary/);
+    assert.match(getInfo, /if \(provider === 'gendownload'\)/);
+    assert.match(getInfo, /runYtDlp\(extractArgs/);
     assert.doesNotMatch(getInfo, /tryIndependentProviderFallback|tryGenDownloadProvider|shouldFallback|fallbacks/);
 });
 
@@ -888,13 +888,13 @@ test('el análisis GenDownload no inicia una segunda extracción ni FFprobe remo
 test('la descarga reutiliza el contexto de la extracción inicial sin volver a llamar al proveedor', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /providerContextByDiagnosticId = new Map/);
-    assert.match(server, /rememberProviderContext\\(diagnosticId, data, context\\)/);
+    assert.match(server, /rememberProviderContext\(diagnosticId, data, context\)/);
     const start = server.indexOf("app.post('/api/download-best'");
     const end = server.indexOf("app.post('/api/download-audio'", start);
     const route = server.slice(start, end);
-    assert.match(route, /providerContextByDiagnosticId\\.get/);
-    assert.doesNotMatch(route, /await getInfo\\(/);
-    assert.doesNotMatch(route, /await getGenDownloadInfo\\(/);
+    assert.match(route, /providerContextByDiagnosticId\.get/);
+    assert.doesNotMatch(route, /await getInfo\(/);
+    assert.doesNotMatch(route, /await getGenDownloadInfo\(/);
 });
 
 test('la descarga de audio utiliza el enlace inicial sin renovar ni volver a extraer', async () => {
