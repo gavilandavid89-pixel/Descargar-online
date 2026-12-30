@@ -138,7 +138,6 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   record.elapsedMs=Date.now()-started;
   writeReport();
   if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
-  if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
   console.log(record.status+' '+platform+' #'+sampleNumber+' option='+PROVIDER_OPTION+' provider='+(record.selectedProvider||'unknown')+' '+record.elapsedMs+'ms');
  }
 }
