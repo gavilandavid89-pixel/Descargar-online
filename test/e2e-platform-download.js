@@ -298,11 +298,11 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
    item.durationSeconds=Number(audioProbe.format?.duration||0)||null;
    item.file=path.basename(audioPath);
    passed++;report.summary.audioPassed++;
-   console.log('AUDIO_OK '+platform+' sample='+p.sampleNumber+' option='+(audioIndex+1)+'/'+audioFormats.length+' provider='+(item.provider||'no-verificado')+' ms='+(Date.now()-itemStarted)+' bytes='+bytes);
+   console.log('AUDIO_OK '+platform+' sample='+p.sampleNumber+' audioChoice='+(audioIndex+1)+'/'+audioFormats.length+' provider='+(item.provider||'no-verificado')+' ms='+(Date.now()-itemStarted)+' bytes='+bytes);
   }catch(error){
    item.error=String(error?.message||error).slice(0,1200);
    report.summary.audioFailed++;
-   console.error('AUDIO_FAILED '+platform+' sample='+p.sampleNumber+' option='+(audioIndex+1)+'/'+audioFormats.length+': '+item.error);
+   console.error('AUDIO_FAILED '+platform+' sample='+p.sampleNumber+' audioChoice='+(audioIndex+1)+'/'+audioFormats.length+': '+item.error);
   }
   item.elapsedMs=Date.now()-itemStarted;
   p.audio.results.push(item);
@@ -519,7 +519,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   if(mline){const i=mline.indexOf('{');if(i>=0)try{p.download.quality=JSON.parse(mline.slice(i))}catch{}}
   await verifyAudioDownload(platform,rawUrl,audioFormats,p);
   p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
-  console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' audioProvider='+(p.audio.provider||'unknown')+' ms='+p.download.elapsedMs+' bytes='+bytes);
+  console.log('DOWNLOAD_OK '+platform+' providerOption='+option+' selectedProvider='+p.download.selectedProvider+' audioProvider='+(p.audio.provider||'unknown')+' ms='+p.download.elapsedMs+' bytes='+bytes);
  }catch(e){if(audioFormats.length&&!p.audio.tested)await verifyAudioDownload(platform,rawUrl,audioFormats,p);p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';console.error('PLATFORM_FAILED '+platform+': '+p.error)}
  finally{
   p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();
