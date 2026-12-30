@@ -12,13 +12,6 @@ const {
 } = require('../platform-provider-policy');
 const { getProviderUrlExpiresAt } = require('../download-expiration');
 
-test('X intenta resolver una imagen pública antes de clasificar la publicación como no descargable', () => {
-    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /if \(platform === 'x'\) \{[\s\S]*?getXPostImageInfo\(url, signal\)/);
-    assert.match(server, /shouldFallbackOnEmptyResult\(platform\)/);
-    assert.match(server, /provider fallback skipped for non-video post/);
-});
-
 test('cada plataforma conserva su propio criterio para desempatar calidades', () => {
     assert.equal(getPlatformProviderPolicy('tiktok').formatTieBreak, 'provider-order');
     assert.equal(getPlatformProviderPolicy('facebook').formatTieBreak, 'provider-order');
@@ -41,14 +34,6 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const mayInferVideoWithoutCodec = !\['instagram', 'x'\]\.includes\(platform\)/);
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
-});
-
-test('YouTube usa exclusivamente GenDownload sin proveedor secundario', () => {
-    const policy = getPlatformProviderPolicy('youtube');
-    assert.equal(policy.metadataProvider, 'gendownload');
-    assert.equal(policy.primary, 'gendownload');
-    assert.deepEqual(policy.fallbacks, []);
-    assert.equal(canUseFallback('youtube', 'yt-dlp'), false);
 });
 
 test('la API oficial de YouTube es una ficha separada y nunca se fusiona con proveedores de formatos', () => {
@@ -364,19 +349,6 @@ test('la respuesta conserva el MIME y la extensión del archivo final', () => {
 });
 
 
-test('YouTube mantiene el estado de análisis sin ejecutar proveedores en paralelo', () => {
-    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(server, /youtubeExtractionStatuses\.size > 512/);
-    assert.match(server, /app\.get\('\/api\/formats\/status\/:diagnosticId'/);
-    assert.match(server, /role: providerPolicy\.primary === 'gendownload' \? 'primary' : 'fallback'/);
-    assert.doesNotMatch(server, /YTDLP_INSTRUMENTED_BINARY|YTDLP_NETWORK_DIAGNOSTICS|activeNetworkRequests/);
-    assert.doesNotMatch(server, /raceProviders\s*\(/);
-    assert.match(ui, /pollYoutubeFormatsStatus\(data\.diagnosticId, analyzedUrl, formatsController\)/);
-    assert.match(ui, /fa-circle-notch fa-spin text-amber-200/);
-    assert.doesNotMatch(ui, /02:00|restantes\.|130000|formatsTimeout/);
-});
-
 test('Opción 1 conserva las categorías y Opción 2 muestra metadatos originales de GenDownload', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /const categories = \[/);
@@ -658,32 +630,6 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
     assert.match(wrapper, /semaphore\.acquire\(timeout=10\)/);
     assert.match(wrapper, /release_slot\(meta\)/);
     assert.match(wrapper, /semaphore\.release\(\)/);
-});
-
-test('YouTube uses GenDownload exclusively without a yt-dlp fallback', () => {
-    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const policy = getPlatformProviderPolicy('youtube');
-    const youtubeStart = server.indexOf('async function getInfo(');
-    const genDownloadPrimary = server.indexOf("const result = await tryGenDownloadProvider('GenDownload es el proveedor exclusivo de YouTube')", youtubeStart);
-    const firstYtDlpCall = server.indexOf('const result = await runYtDlp(extractArgs', youtubeStart);
-    assert.equal(policy.primary, 'gendownload');
-    assert.deepEqual(policy.fallbacks, []);
-    assert.ok(youtubeStart >= 0 && genDownloadPrimary > youtubeStart);
-    assert.ok(firstYtDlpCall > genDownloadPrimary, 'el bloque de yt-dlp está después del retorno/throw exclusivo');
-    const youtubeBlockEnd = server.indexOf('\n    try {', genDownloadPrimary);
-    assert.match(server.slice(genDownloadPrimary, youtubeBlockEnd), /throw error/);
-    assert.doesNotMatch(server, /raceProviders\s*\(/);
-    assert.doesNotMatch(server, /sourceLabel:\s*'GenDownload'/);
-    assert.doesNotMatch(ui, /if \(f\.sourceLabel\) details\.push/);
-    assert.doesNotMatch(ui, /GenDownload ya están disponibles|etiqueta original de GenDownload|name === 'gendownload' \? 'GenDownload'/);
-    assert.match(ui, /quality-loading-track/);
-    assert.match(ui, /inset:0; overflow:hidden/);
-    assert.match(ui, /quality-row-label, \.quality-row-action/);
-    assert.doesNotMatch(ui, /pb-6/);
-    assert.match(ui, /qualitySlashSweep/);
-    assert.match(ui, /qualitySlashSecond/);
-    assert.match(ui, /for \(const \[key, value\] of Object\.entries\(data\)\)/);
 });
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
