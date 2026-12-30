@@ -646,14 +646,14 @@ test('la descarga confirma el mismo proveedor que el análisis y CI ejercita amb
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
-    assert.match(server, /res\\.setHeader\\('X-Download-Provider', String\\(requestedTokenEntry\\.providerName/);
+    assert.match(server, /res\.setHeader\('X-Download-Provider', String\(requestedTokenEntry\.providerName/);
     assert.match(e2e, /x-download-provider/);
-    assert.match(e2e, /record\\.download\\.selectedProvider!==EXPECTED_PROVIDER/);
+    assert.match(e2e, /record\.download\.selectedProvider!==EXPECTED_PROVIDER/);
     assert.match(e2e, /downloadProviderMismatch/);
     assert.match(workflow, /provider_option:.*fromJSON/);
-        assert.match(workflow, /fromJSON\('\["1","2"\]'\)/);
-    assert.match(workflow, /TEST_DOUYIN_URL: \\$\\{\\{ inputs\\.douyin_url \\|\\| '' \\}\\}/);
-    assert.match(workflow, /TEST_REDDIT_URL: \\$\\{\\{ inputs\\.reddit_url \\|\\| '' \\}\\}/);
+assert.match(workflow, /fromJSON\('\["1","2"\]'\)/);
+    assert.match(workflow, /TEST_DOUYIN_URL: \$\{\{ inputs\.douyin_url \|\| '' \}\}/);
+    assert.match(workflow, /TEST_REDDIT_URL: \$\{\{ inputs\.reddit_url \|\| '' \}\}/);
 });
 
 test('Opción 2 expone providerOptions originales desde /api/info sin una segunda extracción', () => {

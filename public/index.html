@@ -1071,7 +1071,7 @@
                         seenProviderVariants.add(key);
                         return true;
                     });
-                    hasDownloadOptions = true;
+                    hasDownloadOptions = distinctProviderOptions.length > 0;
                     distinctProviderOptions.forEach(format => {
                         const row = document.createElement('div');
                         row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
@@ -1286,6 +1286,7 @@
             availableAudioFormats.forEach(format => {
                 if (availableAudioFormats.length <= 1) return;
                 const option = document.createElement('button');
+                option.dataset.formatId = String(format.formatId || '');
                 option.type = 'button';
                 option.setAttribute('role', 'menuitem');
                 option.className = 'w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-3 text-left text-sm transition hover:border-amber-300/60 hover:bg-slate-800';
@@ -1386,14 +1387,17 @@
                 }
             }
             if (providerUrlExpired && data.formatId) {
-                const action = Array.from(document.querySelectorAll('.quality-row-action[data-format-id]'))
+                const action = Array.from(document.querySelectorAll('[data-format-id]'))
                     .find(item => item.dataset.formatId === String(data.formatId));
                 if (action) {
                     action.disabled = true;
-                    action.textContent = '[EXPIRO]';
-                    const label = action.parentElement?.querySelector('.quality-row-label');
+                    if (action.classList.contains('quality-row-action') || action.id === 'downloadAudioButton') action.textContent = '[EXPIRO]';
+                    const label = action.querySelector?.('.text-slate-200') || action.parentElement?.querySelector('.quality-row-label');
                     if (label && !label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
-                    const expiry = label?.parentElement?.querySelector('.text-slate-400');
+                    const badges = label?.parentElement?.querySelectorAll('.text-slate-400');
+                    const expiry = badges?.[badges.length - 1];
+                    const audioBadge = action.querySelector?.('.shrink-0');
+                    if (audioBadge) audioBadge.textContent = '[EXPIRO]';
                     if (expiry) {
                         expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
                         expiry.hidden = false;
