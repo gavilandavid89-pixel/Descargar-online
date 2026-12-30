@@ -23,7 +23,6 @@ const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
-const { getBestProgressiveDirectFormat } = require('./browser-direct-delivery');
 const { createSelectionToken, readSelectionToken } = require('./selection-token');
 const { audioFormatFingerprint } = require('./audio-format-fingerprint');
 
@@ -133,24 +132,6 @@ if (resourceAdmissionController) resourceAdmissionController.start();
 else console.info('[resource admission] disabled outside Render unless explicitly enabled.');
 const downloadJobs = new Map();
 
-const genDownloadAnalysisJobs = new Map();
-const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000;
-const GENDOWNLOAD_ANALYSIS_TTL_MS = 5 * 60 * 1000;
-
-function startGenDownloadAnalysis() {
-    // No hay análisis en segundo plano ni una segunda extracción.
-    return null;
-}
-function releaseGenDownloadAnalysisProviderUrls() {
-    // La extracción inicial permanece disponible hasta que caduquen sus permisos.
-}
-function cancelGenDownloadAnalysis() {
-    return false;
-}
-function pruneGenDownloadAnalysisJobs() {
-    // Se conserva la ruta legacy de estado sin crear trabajos de inspección.
-}
-
 function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCandidates, platform) {
     const selected = selectQualityCategories(internalFormats, unresolvedCandidates, platform);
     const publicByInternalId = new Map(internalFormats.map((format, index) =>
@@ -204,7 +185,6 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
                 audioCodec: String(format?.acodec || '').slice(0, 40) || null,
                 videoCodec: String(format?.vcodec || '').slice(0, 40) || null,
                 qualityUnverified: format?.qualityUnverified === true,
-                metadataVerificationPending: format?.metadataVerificationPending === true,
                 selectable: selectableIds.has(id),
                 advertisable: isAdvertisableVideoFormat(format),
                 mayContainMuxedVideo: mayContainMuxedVideo(format)
@@ -231,28 +211,6 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
     }
     return options;
 }
-
-function getGenDownloadAnalysisPayload(job) {
-    const internalFormats = getSelectableVideoFormats(job.cacheEntry.data.formats || []);
-    const selectablePublicFormats = internalFormats
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
-    const formats = internalFormats.filter(isAdvertisableVideoFormat)
-        .map(format => toPublicFormat(format, job.cacheEntry.data.duration, job.url, job.publicTokens, job.diagnosticId));
-    const verified = formats.filter(format => format.metadataVerified === true && format.hasAudio === true).length;
-    const downloadOptions = buildPublicDownloadOptions(
-        internalFormats, selectablePublicFormats, job.cacheEntry.data.formats, job.cacheEntry.data.platform
-    );
-    return {
-        diagnosticId: job.diagnosticId, status: job.status, completed: job.completed,
-        total: job.total, verified, revision: job.revision, updatedAt: job.updatedAt,
-        cancelReason: job.cancelReason || null, formats, downloadOptions,
-        metadataVerificationPending: job.status === 'running',
-        metadataVerificationFailed: ['failed', 'cancelled'].includes(job.status),
-        metadataVerificationIncomplete: job.status === 'partial',
-        elapsedMs: Math.max(0, job.updatedAt - job.createdAt)
-    };
-}
-
 
 function updateDownloadJob(jobId, patch) {
     if (!/^[a-f0-9]{16,32}$/i.test(String(jobId || ''))) return;
@@ -1026,103 +984,6 @@ function getFormatFilesize(format) {
     return null;
 }
 
-/**
- * Consultar solo encabezados del enlace firmado para conocer su tamaño antes
- * de mostrar las calidades. Se validan los saltos de redirección para no convertir
- * el sondeo en una vía de acceso a direcciones privadas.
- */
-async function probeProviderFileSize(value, parentSignal = undefined, preferRange = false) {
-    if (!isAllowedGenDownloadStreamUrl(value)) return null;
-    const timeout = createTimeoutSignal(parentSignal, 4500);
-    let current = value;
-    try {
-        for (let redirects = 0; redirects <= 3; redirects++) {
-            if (!isAllowedGenDownloadStreamUrl(current)) return null;
-            await assertPublicHttpsUrl(current);
-
-            // En tamaños repetidos, preferimos Content-Range frente a HEAD:
-            // algunos proveedores entregan un Content-Length genérico en HEAD.
-            if (preferRange) {
-                const ranged = await fetch(current, {
-                    method: 'GET',
-                    redirect: 'manual',
-                    signal: timeout.signal,
-                    headers: { range: 'bytes=0-0', accept: '*/*', 'user-agent': 'MediaGrabPro/1.0 (+metadata-probe)' }
-                });
-                if ([301, 302, 303, 307, 308].includes(ranged.status)) {
-                    const location = ranged.headers.get('location');
-                    await ranged.body?.cancel().catch(() => {});
-                    if (!location || redirects === 3) return null;
-                    current = new URL(location, current).toString();
-                    continue;
-                }
-                const contentRange = ranged.headers.get('content-range') || '';
-                const rangeMatch = /\/([0-9]+)\s*$/.exec(contentRange);
-                const rangedLength = Number(ranged.headers.get('content-length') || 0);
-                const rangedStatus = ranged.status;
-                await ranged.body?.cancel().catch(() => {});
-                if (rangedStatus === 206 && rangeMatch) return Number(rangeMatch[1]);
-                if (rangedStatus === 200 && Number.isSafeInteger(rangedLength) && rangedLength > 1) return rangedLength;
-            }
-
-            const response = await fetch(current, {
-                method: 'HEAD',
-                redirect: 'manual',
-                signal: timeout.signal,
-                headers: { accept: '*/*', 'user-agent': 'MediaGrabPro/1.0 (+metadata-probe)' }
-            });
-            if ([301, 302, 303, 307, 308].includes(response.status)) {
-                const location = response.headers.get('location');
-                await response.body?.cancel().catch(() => {});
-                if (!location || redirects === 3) return null;
-                current = new URL(location, current).toString();
-                continue;
-            }
-            const headLength = Number(response.headers.get('content-length') || 0);
-            const contentRange = response.headers.get('content-range') || '';
-            const status = response.status;
-            await response.body?.cancel().catch(() => {});
-            const totalMatch = /\/([0-9]+)\s*$/.exec(contentRange);
-            if (status === 206 && totalMatch) return Number(totalMatch[1]);
-            if (status === 200 && Number.isSafeInteger(headLength) && headLength > 0) return headLength;
-            if (![405, 501].includes(status) && !response.ok) return null;
-
-            const ranged = await fetch(current, {
-                method: 'GET',
-                redirect: 'manual',
-                signal: timeout.signal,
-                headers: { range: 'bytes=0-0', accept: '*/*', 'user-agent': 'MediaGrabPro/1.0 (+metadata-probe)' }
-            });
-            if ([301, 302, 303, 307, 308].includes(ranged.status)) {
-                const location = ranged.headers.get('location');
-                await ranged.body?.cancel().catch(() => {});
-                if (!location || redirects === 3) return null;
-                current = new URL(location, current).toString();
-                continue;
-            }
-            const finalRange = ranged.headers.get('content-range') || '';
-            const finalMatch = /\/([0-9]+)\s*$/.exec(finalRange);
-            const finalLength = Number(ranged.headers.get('content-length') || 0);
-            const finalStatus = ranged.status;
-            await ranged.body?.cancel().catch(() => {});
-            if (finalStatus === 206 && finalMatch) return Number(finalMatch[1]);
-            if (finalStatus === 200 && Number.isSafeInteger(finalLength) && finalLength > 1) return finalLength;
-            return null;
-        }
-    } catch (error) {
-        if (!timeout.signal.aborted) {
-            console.info('[provider size probe unavailable]', JSON.stringify({
-                provider: 'gendownload',
-                name: error?.name,
-                message: String(error?.message || error).slice(0, 180)
-            }));
-        }
-        return null;
-    } finally {
-        timeout.cleanup();
-    }
-}
-
 async function readJsonResponseLimited(response, maxBytes) {
     const declaredLength = Number(response.headers.get('content-length') || 0);
     if (declaredLength > maxBytes) {
@@ -1272,7 +1133,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 width,
                 fps,
                 ext,
-                filesize: filesize || undefined,
+                filesize: filesize ?? undefined,
                 hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
@@ -1291,16 +1152,16 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // La primera respuesta del proveedor es la fuente de verdad. Conservamos
         // sus dimensiones y metadatos tal como llegaron; no esperamos ni exigimos FFprobe.
         for (const format of providerFormats) {
-            format.providerReportedWidth = Number(format.width || 0) || null;
-            format.providerReportedHeight = Number(format.height || 0) || null;
+            const rawWidth = format.rawMetadata?.width;
+            const rawHeight = format.rawMetadata?.height;
+            format.providerReportedWidth = rawWidth === undefined || rawWidth === null || !Number.isFinite(Number(rawWidth)) || Number(rawWidth) <= 0 ? null : Number(rawWidth);
+            format.providerReportedHeight = rawHeight === undefined || rawHeight === null || !Number.isFinite(Number(rawHeight)) || Number(rawHeight) <= 0 ? null : Number(rawHeight);
             format.qualityUnverified = !(format.providerReportedHeight);
-            format.metadataVerified = false;
-            format.metadataVerificationPending = false;
         }
         for (const format of formats) {
             const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
-            format.providerReportedWidth = providerFormat?.providerReportedWidth || null;
-            format.providerReportedHeight = providerFormat?.providerReportedHeight || null;
+            format.providerReportedWidth = providerFormat?.providerReportedWidth ?? null;
+            format.providerReportedHeight = providerFormat?.providerReportedHeight ?? null;
             format.qualityUnverified = !(format.providerReportedHeight);
             format.metadataVerified = false;
             format.metadataVerificationPending = false;
@@ -1855,7 +1716,7 @@ app.post('/api/info', async (req, res) => {
         const internalFormats = Array.isArray(data.formats) && data.mediaType !== 'image'
             ? getSelectableVideoFormats(data.formats) : [];
         const selectablePublicFormats = internalFormats
-            .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider));
+            .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider));
         const publicFormats = Array.isArray(data.formats)
             ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
                 .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider))
@@ -1885,7 +1746,6 @@ app.post('/api/info', async (req, res) => {
                 ...(!providerOptions.length ? { notice: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' } : {})
             } : {}),
             diagnosticId, providerOption,
-            ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
@@ -2629,21 +2489,21 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 if (!label.trim()) return null;
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-                const width = rawField(['width'], providerFormat.width ?? internalFormat.width);
-                const height = rawField(['height'], providerFormat.height ?? internalFormat.height);
-                const fps = rawField(['fps', 'frameRate', 'framerate'], providerFormat.fps ?? internalFormat.fps);
-                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
-                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.videoCodec ?? internalFormat.videoCodec);
-                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.audioCodec ?? internalFormat.audioCodec);
-                const hasAudio = rawField(['hasAudio', 'has_audio'], internalFormat.hasAudio);
-                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
-                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
-                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
-                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], providerFormat.audioChannels ?? internalFormat.audioChannels);
-                const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
-                const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
-                const filesize = rawField(['filesize'], providerFormat.filesize ?? internalFormat.filesize);
-                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
+                const width = rawField(['width'], undefined);
+                const height = rawField(['height'], undefined);
+                const fps = rawField(['fps', 'frameRate', 'framerate'], undefined);
+                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], undefined);
+                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], undefined);
+                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], undefined);
+                const hasAudio = rawField(['hasAudio', 'has_audio'], audioCodec !== undefined ? String(audioCodec).toLowerCase() !== 'none' : undefined);
+                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], undefined);
+                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], undefined);
+                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], undefined);
+                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], undefined);
+                const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], undefined);
+                const formatNote = rawField(['formatNote', 'format_note', 'note'], undefined);
+                const filesize = rawField(['filesize'], undefined);
+                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], undefined);
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
@@ -2748,9 +2608,8 @@ function toPublicTranscriptionSource(sourceUrl) {
     return { formatId: token, permissionExpiresAt, provider: 'yt-dlp' };
 }
 
-function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosticId = null, providerName = null) {
-    // Solo publicamos tasas presentes en los metadatos de la pista original.
-    // No derivamos BPS del tamaño del archivo ni de su duración.
+function toPublicFormat(format, _duration, sourceUrl, diagnosticId = null, providerName = null) {
+    // Publicamos únicamente tasas presentes en los metadatos originales de la pista.
     const videoKbps = Number(format.videoBitrateKbps || 0);
     const totalKbps = Number(format.totalBitrateKbps || 0);
     const sourceKbps = Number(format.bitrateKbps || 0);
@@ -2758,42 +2617,31 @@ function toPublicFormat(format, _duration, sourceUrl, tokenMap = null, diagnosti
     let rateScope = null;
     let rateApproximate = true;
     if (Number.isFinite(videoKbps) && videoKbps > 0) {
-        rateBps = Math.round(videoKbps * 1000);
-        rateScope = 'video';
-        rateApproximate = false;
+        rateBps = Math.round(videoKbps * 1000); rateScope = 'video'; rateApproximate = false;
     } else if (Number.isFinite(totalKbps) && totalKbps > 0) {
-        rateBps = Math.round(totalKbps * 1000);
-        rateScope = 'total';
-        rateApproximate = false;
+        rateBps = Math.round(totalKbps * 1000); rateScope = 'total'; rateApproximate = false;
     } else if (Number.isFinite(sourceKbps) && sourceKbps > 0) {
-        rateBps = Math.round(sourceKbps * 1000);
-        rateScope = 'unknown';
-        rateApproximate = true;
+        rateBps = Math.round(sourceKbps * 1000); rateScope = 'unknown'; rateApproximate = true;
     }
     const publicFormat = { ...format };
     const internalFormatId = String(publicFormat.formatId || '');
     for (const key of [
         'formatId', 'bitrateKbps', 'videoBitrateKbps', 'totalBitrateKbps', 'audioBitrateKbps',
-        'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact',
-        'sizeVerified', 'provider', 'providerName', 'providerId', 'providerIndex', 'videoEvidenceVerified', 'extractionProvider'
+        'estimatedBitrateKbps', 'reportedBitrateKbps', 'filesizeExact', 'sizeVerified',
+        'provider', 'providerName', 'providerId', 'providerIndex', 'videoEvidenceVerified',
+        'extractionProvider', 'metadataVerified', 'metadataVerificationPending',
+        'metadataVerificationFailed', 'metadataVerificationIncomplete', 'remoteProbe'
     ]) delete publicFormat[key];
-    const now = Date.now();
-    const internalId = String(internalFormatId || '');
-    let cachedToken = internalId && sourceUrl ? tokenMap?.get(internalId) : null;
-    if (cachedToken && cachedToken.expiresAt <= now) {
-        tokenMap?.delete(internalId);
-        cachedToken = null;
-    }
-    let permissionExpiresAt = cachedToken?.expiresAt || null;
-    let publicToken = cachedToken?.token || '';
-    if (internalId && sourceUrl && !publicToken) {
-        permissionExpiresAt = getTemporaryPermissionExpiresAt(now, PUBLIC_FORMAT_PERMISSION_TTL_MS);
+    let permissionExpiresAt = null;
+    let publicToken = '';
+    if (internalFormatId && sourceUrl) {
+        permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
         publicToken = createSelectionToken({
-            type: 'video', sourceUrl, formatId: internalId, diagnosticId, providerName, expiresAt: permissionExpiresAt
+            type: 'video', sourceUrl, formatId: internalFormatId, diagnosticId, providerName,
+            expiresAt: permissionExpiresAt
         }, getSelectionTokenSecret());
-        tokenMap?.set(internalId, { token: publicToken, expiresAt: permissionExpiresAt });
     }
-    const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalId);
+    const isProviderDirect = /^(?:gendownload-|cobalt-direct|tiktok-direct-)/.test(internalFormatId);
     return {
         ...publicFormat,
         ...(publicToken ? { formatId: publicToken, permissionExpiresAt } : {}),
@@ -2815,26 +2663,6 @@ app.get('/api/formats/status/:diagnosticId', (req, res) => {
     }
     res.setHeader('Cache-Control', 'no-store');
     res.json({ diagnosticId: id, ...status });
-});
-
-app.get('/api/formats/analysis/:diagnosticId', (req, res) => {
-    pruneGenDownloadAnalysisJobs();
-    const id = String(req.params.diagnosticId || '');
-    if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de análisis no válido.' });
-    const job = genDownloadAnalysisJobs.get(id);
-    if (!job || Date.now() - job.updatedAt > GENDOWNLOAD_ANALYSIS_TTL_MS) return res.status(404).json({ error: 'Análisis no disponible.' });
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(getGenDownloadAnalysisPayload(job));
-});
-
-app.post('/api/formats/analysis/:diagnosticId/cancel', (req, res) => {
-    const id = String(req.params.diagnosticId || '');
-    if (!/^[a-f0-9]{12}$/i.test(id)) return res.status(400).json({ error: 'Identificador de análisis no válido.' });
-    const job = genDownloadAnalysisJobs.get(id);
-    if (!job || job.url !== normalizeUrl(req.body?.url)) return res.status(404).json({ error: 'Análisis no disponible.' });
-    const cancelled = cancelGenDownloadAnalysis(id, 'download_started');
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ cancelled, status: job.status });
 });
 
 app.post('/api/transcription/source-token', async (req, res) => {
@@ -2884,12 +2712,9 @@ app.post('/api/formats', async (req, res) => {
         if (typeof extractionProvider === 'string' && /^[a-z0-9-]{2,40}$/i.test(extractionProvider)) {
             res.setHeader('X-Extraction-Provider', extractionProvider);
         }
-        const analysisJob = platform === 'youtube'
-            ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
-            : null;
-        if (platform === 'youtube' && !analysisJob) {
+        if (platform === 'youtube') {
             setYoutubeExtractionStatus(diagnosticId, {
-                status: 'completed', winner: providerContext?.providerName || 'yt-dlp',
+                status: 'completed', winner: providerContext?.providerName || selectedProvider || 'yt-dlp',
                 tickAt: Date.now(), elapsedMs: Date.now() - extractionStartedAt
             });
         }
@@ -3068,55 +2893,6 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
     throw new Error('Falló la descarga del formato seleccionado. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
-// La entrega directa solo se habilita para archivos progresivos completos con
-// URL HTTPS y sin cabeceras, cookies ni manifiestos que el navegador no pueda reproducir.
-async function getBrowserDirectDecision(_url, _platform, selected, _signal, info) {
-    const context = providerContextByData.get(info);
-    if (!context || !selected) return { url: null, reason: 'provider_context_missing' };
-
-    if (context.providerName === 'gendownload') {
-        const providerFormat = context.providerFormats?.find(item =>
-            String(item.formatId) === String(selected.formatId)
-        );
-        if (!providerFormat) return { url: null, reason: 'gendownload_format_not_found' };
-        // The selected provider entry is explicitly a video stream. Audio is
-        // optional here: a silent file is still a valid video download.
-        if (!isAllowedGenDownloadStreamUrl(providerFormat.url)) return { url: null, reason: 'gendownload_host_not_allowed' };
-        try { await assertPublicHttpsUrl(providerFormat.url); }
-        catch { return { url: null, reason: 'gendownload_destination_not_public' }; }
-        // GenDownload's /api/stream endpoint is sequential and has not proven
-        // reliable as a browser navigation (the provider returned HTTP 502).
-        // Keep it on the validated server-transfer path instead of redirecting
-        // users to a stream URL that may stall or fail after the redirect.
-        try {
-            const streamPath = new URL(providerFormat.url).pathname;
-            if (streamPath === '/api/stream' || streamPath === '/api/stream/') {
-                return { url: null, reason: 'sequential_stream_endpoint_requires_server_delivery' };
-            }
-        } catch { return { url: null, reason: 'invalid_gendownload_stream_url' }; }
-        if (!/^(mp4|m4v|webm|mov)$/i.test(String(providerFormat.ext || ''))) return { url: null, reason: 'unsupported_container' };
-        return { url: providerFormat.url, reason: 'eligible_gendownload_stream' };
-    }
-
-    if (context.providerName === 'yt-dlp') {
-        const rawFormats = Array.from(context.rawFormatsById?.values() || []);
-        if (!rawFormats.length) return { url: null, reason: 'yt_dlp_raw_formats_missing' };
-        // Direct delivery is permitted only for the exact analyzed winner.
-        // If that identity is segmented or needs private headers, use the
-        // server-side exact-format path; never substitute another same-height ID.
-        const decision = getBestProgressiveDirectFormat(rawFormats, selected);
-        if (!decision.url) return decision;
-        let parsed;
-        try { parsed = await assertPublicHttpsUrl(decision.url); }
-        catch { return { url: null, reason: 'yt_dlp_destination_not_public' }; }
-        if (!isAllowedGenDownloadMediaHost(parsed.hostname)) {
-            return { url: null, reason: 'yt_dlp_media_host_not_allowlisted' };
-        }
-        return decision;
-    }
-    return { url: null, reason: 'unsupported_provider:' + String(context.providerName || 'unknown') };
-}
-
 async function probeMedia(filePath, options = {}) {
     const probeStartedAt = Date.now();
     return new Promise((resolve, reject) => {
@@ -3846,8 +3622,6 @@ app.post('/api/download-audio', async (req, res) => {
     try { await assertPublicHttpUrl(url); }
     catch (error) { return failEarly(400, error.message || 'El enlace debe apuntar a un servidor público.', 'INVALID_URL'); }
     const platform = detectPlatform(url);
-    const analysisId = String(req.body?.analysisId || '');
-    if (/^[a-f0-9]{12}$/i.test(analysisId) && genDownloadAnalysisJobs.get(analysisId)?.url === url) cancelGenDownloadAnalysis(analysisId, 'download_started');
     if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10, formatId: token });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
