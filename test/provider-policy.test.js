@@ -927,3 +927,15 @@ test('la interfaz marca [EXPIRO] y bloquea la calidad al vencer el enlace firmad
     assert.match(ui, /action\.disabled = true/);
     assert.match(ui, /El enlace expiró\. Vuelve a analizar para obtener calidades nuevas\./);
 });
+
+test('GenDownload conserva las dimensiones y metadatos de su primera respuesta sin inspección adicional', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = server.indexOf('async function getGenDownloadInfo(');
+    const end = server.indexOf('async function getInfo(', start);
+    assert.ok(start >= 0 && end > start);
+    const extraction = server.slice(start, end);
+    assert.doesNotMatch(extraction, /format\.width\s*=\s*0|format\.height\s*=\s*0|suspiciousRepeatedYoutubeSizes/);
+    assert.match(extraction, /providerReportedHeight/);
+    assert.match(extraction, /providerUrlExpiresAt: getProviderUrlExpiresAt\(format\)/);
+    assert.doesNotMatch(extraction, /probeGenDownloadFormats|ffprobe\s*\(/i);
+});
