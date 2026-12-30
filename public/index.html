@@ -1079,6 +1079,7 @@
                         label.className = 'quality-row-label font-semibold text-slate-200';
                         label.textContent = String(format.label || format.quality || 'Formato del proveedor');
                         const action = document.createElement('button');
+                        action.dataset.formatId = String(format.formatId || '');
                         action.type = 'button';
                         action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
                         action.textContent = data.cacheMode ? 'Solo datos' : 'Descargar';
@@ -1184,6 +1185,7 @@
                         label.className = 'quality-row-label font-semibold text-slate-200';
                         label.textContent = format.qualityLabel || title;
                         const action = document.createElement('button');
+                        action.dataset.formatId = String(format.formatId || '');
                         action.type = 'button';
                         action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
                         action.textContent = data.cacheMode ? 'Solo datos' : actionText;
@@ -1361,10 +1363,15 @@
                 'completado': isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada',
                 'error': isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga'
             };
-            status.textContent = failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
+            const providerUrlExpired = data.failureCode === 'PROVIDER_URL_EXPIRED';
+            status.textContent = providerUrlExpired
+                ? (isAudio ? 'El enlace de audio expiró' : 'El enlace de esta calidad expiró')
+                : failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
                 : completed ? (isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada')
                 : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
-            hint.textContent = failed ? 'Vuelve a intentarlo.'
+            hint.textContent = providerUrlExpired
+                ? 'Se marcó como [EXPIRO]. Vuelve a analizar el enlace para obtener enlaces nuevos.'
+                : failed ? 'Vuelve a intentarlo.'
                 : completed ? (isAudio ? 'El navegador ya recibió el MP3. Comprueba las descargas.' : 'El navegador ya recibió la descarga. Comprueba las descargas.')
                 : (isAudio ? 'Estamos preparando el MP3.' : 'Estamos preparando el archivo.');
             if (bar) bar.style.width = percent + '%';
@@ -1376,6 +1383,21 @@
                 if (failed) {
                     bar.classList.remove('bg-gradient-to-r', 'from-amber-400', 'to-amber-200');
                     bar.classList.add('bg-red-500');
+                }
+            }
+            if (providerUrlExpired && data.formatId) {
+                const action = Array.from(document.querySelectorAll('.quality-row-action[data-format-id]'))
+                    .find(item => item.dataset.formatId === String(data.formatId));
+                if (action) {
+                    action.disabled = true;
+                    action.textContent = '[EXPIRO]';
+                    const label = action.parentElement?.querySelector('.quality-row-label');
+                    if (label && !label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                    const expiry = label?.parentElement?.querySelector('.text-slate-400');
+                    if (expiry) {
+                        expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
+                        expiry.hidden = false;
+                    }
                 }
             }
             container.classList.remove('hidden');
