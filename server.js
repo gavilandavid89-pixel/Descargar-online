@@ -1247,7 +1247,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label || format?.quality || format?.resolution || (height > 0 ? (height + 'p') : 'Formato del proveedor')).slice(0, 80);
+            const label = String(format?.label ?? format?.quality ?? format?.resolution ?? (height > 0 ? (height + 'p') : 'Formato del proveedor'));
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
@@ -2617,30 +2617,32 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 // A GenDownload video-only stream is a valid original option. It
                 // must remain selectable and be clearly marked as silent, not
                 // discarded just because a muxed variant also exists.
-                const labelValue = providerFormat.label !== undefined && providerFormat.label !== null ? providerFormat.label : internalFormat.quality;
-                const label = labelValue === undefined || labelValue === null ? '' : String(labelValue);
-                if (!label) return null;
                 const raw = providerFormat.rawMetadata && typeof providerFormat.rawMetadata === 'object'
                     ? providerFormat.rawMetadata : {};
-                const ext = String(providerFormat.ext || internalFormat.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-                const width = Number(providerFormat.width || internalFormat.width || 0) || 0;
-                const height = Number(providerFormat.height || internalFormat.height || 0) || 0;
-                const fps = Number(providerFormat.fps || internalFormat.fps || 0) || 0;
-                const bitrateKbps = Number(providerFormat.bitrateKbps || internalFormat.bitrateKbps || 0) || 0;
-                const videoCodec = String(raw.vcodec || raw.videoCodec || raw.video_codec ||
-                    internalFormat.vcodec || internalFormat.videoCodec || '').trim().slice(0, 40);
-                const audioCodec = String(raw.acodec || raw.audioCodec || raw.audio_codec ||
-                    internalFormat.acodec || internalFormat.audioCodec || '').trim().slice(0, 40);
-                const hasAudio = typeof internalFormat.hasAudio === 'boolean'
-                    ? internalFormat.hasAudio
-                    : (audioCodec ? audioCodec.toLowerCase() !== 'none' : null);
-                const audioBitrateKbps = Number(raw.abr || raw.audioBitrateKbps || raw.audio_bitrate_kbps || 0) || 0;
-                const totalBitrateKbps = Number(raw.tbr || raw.totalBitrateKbps || raw.total_bitrate_kbps || 0) || 0;
-                const sampleRateHz = Number(raw.asr || raw.sampleRateHz || raw.sample_rate_hz || 0) || 0;
-                const audioChannels = Number(raw.audioChannels || raw.audio_channels || raw.channels || 0) || 0;
-                const dynamicRange = String(raw.dynamicRange || raw.dynamic_range || raw.dynamic_range_name || '').trim().slice(0, 32);
-                const formatNote = String(raw.formatNote || raw.format_note || raw.note || '').trim().slice(0, 60);
-                const filesize = Number(providerFormat.filesize || internalFormat.filesize || 0) || 0;
+                const rawField = (keys, fallback) => {
+                    for (const key of keys) if (Object.prototype.hasOwnProperty.call(raw, key)) return raw[key];
+                    return fallback;
+                };
+                const labelValue = rawField(['label', 'quality', 'resolution'], providerFormat.label ?? internalFormat.quality);
+                const label = labelValue === undefined || labelValue === null ? '' : String(labelValue);
+                if (!label.trim()) return null;
+                const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
+                const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
+                const width = rawField(['width'], providerFormat.width ?? internalFormat.width);
+                const height = rawField(['height'], providerFormat.height ?? internalFormat.height);
+                const fps = rawField(['fps', 'frameRate', 'framerate'], providerFormat.fps ?? internalFormat.fps);
+                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
+                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.videoCodec ?? internalFormat.videoCodec);
+                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.audioCodec ?? internalFormat.audioCodec);
+                const hasAudio = rawField(['hasAudio', 'has_audio'], internalFormat.hasAudio);
+                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
+                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
+                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
+                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], providerFormat.audioChannels ?? internalFormat.audioChannels);
+                const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
+                const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
+                const filesize = rawField(['filesize'], providerFormat.filesize ?? internalFormat.filesize);
+                const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
                     ['pixel_format', 'Pixel'], ['pixelFormat', 'Pixel'],
@@ -2671,21 +2673,21 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 return {
                     formatId: formatToken, label, quality: label,
                     ...(ext ? { ext } : {}),
-                    ...(width > 0 ? { width } : {}),
-                    ...(height > 0 ? { height } : {}),
-                    ...(fps > 0 ? { fps } : {}),
-                    ...(bitrateKbps > 0 ? { bitrateKbps } : {}),
-                    ...(videoCodec ? { videoCodec } : {}),
-                    ...(audioCodec ? { audioCodec } : {}),
-                    ...(hasAudio !== null ? { hasAudio } : {}),
-                    ...(audioBitrateKbps > 0 ? { audioBitrateKbps } : {}),
-                    ...(totalBitrateKbps > 0 ? { totalBitrateKbps } : {}),
-                    ...(sampleRateHz > 0 ? { sampleRateHz } : {}),
-                    ...(audioChannels > 0 ? { audioChannels } : {}),
-                    ...(dynamicRange ? { dynamicRange } : {}),
-                    ...(formatNote ? { formatNote } : {}),
+                    ...(width !== undefined ? { width } : {}),
+                    ...(height !== undefined ? { height } : {}),
+                    ...(fps !== undefined ? { fps } : {}),
+                    ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+                    ...(videoCodec !== undefined ? { videoCodec } : {}),
+                    ...(audioCodec !== undefined ? { audioCodec } : {}),
+                    ...(hasAudio !== undefined ? { hasAudio } : {}),
+                    ...(audioBitrateKbps !== undefined ? { audioBitrateKbps } : {}),
+                    ...(totalBitrateKbps !== undefined ? { totalBitrateKbps } : {}),
+                    ...(sampleRateHz !== undefined ? { sampleRateHz } : {}),
+                    ...(audioChannels !== undefined ? { audioChannels } : {}),
+                    ...(dynamicRange !== undefined ? { dynamicRange } : {}),
+                    ...(formatNote !== undefined ? { formatNote } : {}),
                     ...(technicalExtras.length ? { technicalExtras } : {}),
-                    ...(filesize > 0 ? { filesize } : {}),
+                    ...(filesize !== undefined ? { filesize } : {}),
                     rawFingerprint,
                     permissionExpiresAt,
                     providerUrlExpiresAt: providerFormat.providerUrlExpiresAt || null
@@ -4075,7 +4077,8 @@ app.post('/api/download-best', async (req, res) => {
             if (!currentProviderFormat || currentProviderFormat.rawType !== 'video') {
                 throw new Error('El formato original de GenDownload ya no está disponible.');
             }
-            const currentLabelValue = currentProviderFormat.label !== undefined && currentProviderFormat.label !== null ? currentProviderFormat.label : (selected.quality ?? selected.label ?? '');
+            const currentRawMetadata = currentProviderFormat.rawMetadata && typeof currentProviderFormat.rawMetadata === 'object' ? currentProviderFormat.rawMetadata : {};
+            const currentLabelValue = currentRawMetadata.label ?? currentRawMetadata.quality ?? currentRawMetadata.resolution ?? currentProviderFormat.label ?? selected.quality ?? selected.label ?? '';
             const currentLabel = currentLabelValue === undefined || currentLabelValue === null ? '' : String(currentLabelValue);
             const currentExt = String(currentProviderFormat.ext || selected.ext || '').trim().toLowerCase();
             const currentFingerprint = audioFormatFingerprint({

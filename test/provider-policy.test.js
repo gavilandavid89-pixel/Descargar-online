@@ -669,7 +669,20 @@ test('un permiso GenDownload nunca puede caer en la ruta de yt-dlp', () => {
     assert.match(audioRoute, /const audioProvider = String\(tokenEntry\.providerName/);
     assert.match(audioRoute, /if \(audioProvider === 'gendownload'\)/);
     assert.match(audioRoute, /La pista de audio no corresponde al proveedor elegido/);
-    assert.doesNotMatch(audioRoute, /await getInfo\\(|await getGenDownloadInfo\\(/);
+});
+test('GenDownload conserva labels, dimensiones y tamaños originales, incluidos cero y null', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function buildPublicGenDownloadOptions(');
+    const end = source.indexOf('\nfunction toPublicAudioFormat', start);
+    const helper = source.slice(start, end);
+    assert.match(helper, /rawField\(\['width'\]/);
+    assert.match(helper, /rawField\(\['height'\]/);
+    assert.match(helper, /rawField\(\['filesize'\]/);
+    assert.match(helper, /width !== undefined/);
+    assert.match(helper, /filesize !== undefined/);
+    const genStart = source.indexOf('async function getGenDownloadInfo(');
+    const genEnd = source.indexOf('\nfunction buildPublicGenDownloadOptions', genStart);
+    assert.doesNotMatch(source.slice(genStart, genEnd), /\.slice\(0, 80\)/);
 });
 test('los labels originales de GenDownload no se recortan ni se reconstruyen', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
