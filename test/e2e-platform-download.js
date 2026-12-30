@@ -118,6 +118,7 @@ function writeReport(){
  const safeReport=redactSelectionTokens(report);
  fs.writeFileSync(JSON_PATH,JSON.stringify(safeReport,null,2));
  const out=['# Informe E2E de proveedores','', 'Generado: '+safeReport.generatedAt,
+ 'Opción solicitada: '+safeReport.providerOption+'; YouTube usa opción 1 porque GenDownload es su proveedor principal.',
  'Descargas completadas: '+safeReport.summary.passed+'; sin formatos combinados (sin intento de vídeo): '+safeReport.summary.noMuxedFormats+'; restricciones: '+safeReport.summary.restricted+'; proveedores no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
  'Proveedor principal confirmado por evidencia (logs/cabecera HTTP): '+safeReport.summary.primaryWorked+'/'+safeReport.summary.total,
  'Respaldo que rescató una extracción: '+safeReport.summary.fallbackRescued,
@@ -128,7 +129,7 @@ function writeReport(){
    ? 'formatos públicos '+(p.formats?.count??0)+'; métricas internas no expuestas'
    : 'tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0);
   const providerEvidence=p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='api_response_header'?'cabecera HTTP X-Extraction-Provider':p.primary?.evidence==='remote_api_no_server_logs'?'atribución no disponible: API pública sin logs privados':'no disponibles';
-  out.push('## '+p.platform+' — '+p.status,'',
+  out.push('## '+p.platform+' — '+p.status+' (opción '+(p.providerOption??'N/D')+')','',
    '- URL: '+(p.url||'N/D'),
    '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
    '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
