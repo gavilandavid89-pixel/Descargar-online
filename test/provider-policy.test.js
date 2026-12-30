@@ -653,8 +653,8 @@ test('la descarga confirma el mismo proveedor que el análisis y CI ejercita amb
     assert.match(e2e, /x-download-provider/);
     assert.match(e2e, /record\\.download\\.selectedProvider!==EXPECTED_PROVIDER/);
     assert.match(e2e, /downloadProviderMismatch/);
-    assert.match(workflow, /provider_option:.*fromJSON/ );
-    assert.match(workflow, /fromJSON\\('\[\"1\",\"2\"\]'\\)/);
+    assert.match(workflow, /provider_option:.*fromJSON/);
+        assert.match(workflow, /fromJSON\('\["1","2"\]'\)/);
     assert.match(workflow, /TEST_DOUYIN_URL: \\$\\{\\{ inputs\\.douyin_url \\|\\| '' \\}\\}/);
     assert.match(workflow, /TEST_REDDIT_URL: \\$\\{\\{ inputs\\.reddit_url \\|\\| '' \\}\\}/);
 });
