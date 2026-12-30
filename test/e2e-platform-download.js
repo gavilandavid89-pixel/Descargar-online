@@ -122,7 +122,8 @@ function writeReport(){
  'Descargas completadas: '+safeReport.summary.passed+'; sin formatos combinados (sin intento de vídeo): '+safeReport.summary.noMuxedFormats+'; restricciones: '+safeReport.summary.restricted+'; proveedores no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
  'Proveedor principal confirmado por evidencia (logs/cabecera HTTP): '+safeReport.summary.primaryWorked+'/'+safeReport.summary.total,
  'Respaldo que rescató una extracción: '+safeReport.summary.fallbackRescued,
- 'Pruebas MP3 disponibles: '+safeReport.summary.audioPassed+'/'+safeReport.summary.audioAvailable+'; fallos de audio: '+safeReport.summary.audioFailed,'',
+ 'Pruebas MP3 disponibles: '+safeReport.summary.audioPassed+'/'+safeReport.summary.audioAvailable+'; fallos de audio: '+safeReport.summary.audioFailed,
+ 'Instagram orientación FFprobe: '+JSON.stringify(safeReport.summary.instagramOrientationCoverage||{}),'',
  'Los enlaces se muestran sin parámetros de consulta. Los identificadores de selección se redactan porque son permisos temporales. Tiempos en milisegundos.',''];
  for(const p of safeReport.platforms){
   const providerMetrics=p.primary?.evidence==='api_response_header'
@@ -532,6 +533,13 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
 async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
  for(const t of PLATFORM_TESTS)await testPlatform(t[0],t[1],t[2],t[3]);
+ const instagram=report.platforms.filter(p=>p.platform==='instagram'&&p.download?.success);
+ const orientations={portrait:0,landscape:0,square:0};
+ for(const p of instagram){const width=Number(p.download?.qualityMatch?.actualWidth||0),height=Number(p.download?.qualityMatch?.actualHeight||0);if(width>height)orientations.landscape++;else if(height>width)orientations.portrait++;else if(width>0&&height>0)orientations.square++;}
+ report.summary.instagramOrientationCoverage={successfulDownloads:instagram.length,...orientations,verifiedBy:'FFprobe'};
+ if(instagram.length&&(!orientations.portrait||!orientations.landscape)){report.summary.instagramOrientationCoverage.complete=false;report.summary.instagramOrientationCoverage.required=['portrait','landscape'];process.exitCode=1;console.error('INSTAGRAM_ORIENTATION_COVERAGE_INCOMPLETE '+JSON.stringify(report.summary.instagramOrientationCoverage));}
+ else report.summary.instagramOrientationCoverage.complete=instagram.length>0;
+ writeReport();
  console.log('\n=== RESUMEN ===');
  for(const p of report.platforms)console.log(p.status+' '+p.platform+' #'+p.sampleNumber+' primary='+p.primary.worked+' fallback='+(p.fallback.provider||'none')+' totalMs='+p.totalElapsedMs);
  console.log('Informe JSON: '+JSON_PATH+'\nInforme Markdown: '+MD_PATH);
