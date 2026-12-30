@@ -689,8 +689,8 @@ test('las descargas nativas usan un iframe oculto para conservar el estado visua
 });
 test('los scripts inline de la interfaz compilan sin errores de sintaxis', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
-        .filter(([, attrs, body]) => !/\\bsrc\\s*=/.test(attrs) && !/type\\s*=\\s*['\"]application\\/ld\\+json/i.test(attrs) && body.trim());
+    const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+        .filter(([, attrs, body]) => !/\bsrc\s*=/.test(attrs) && !/type\s*=\s*['"]application\/ld\+json/i.test(attrs) && body.trim());
     assert.ok(scripts.length > 0);
     scripts.forEach(([, , body], index) => new vm.Script(body, { filename: 'public/index.html#inline-' + index }));
 });
