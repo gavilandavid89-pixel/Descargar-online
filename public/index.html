@@ -512,61 +512,6 @@
             if (youtubeFormatsPollTimer) clearInterval(youtubeFormatsPollTimer);
             youtubeFormatsPollTimer = null;
         }
-        let genDownloadAnalysisId = '';
-        let genDownloadAnalysisTimer = null;
-        function stopGenDownloadAnalysisPolling() {
-            if (genDownloadAnalysisTimer) clearTimeout(genDownloadAnalysisTimer);
-            genDownloadAnalysisTimer = null;
-        }
-        function startGenDownloadAnalysisPolling(analysisId, analyzedUrl, baseData) {
-            if (!/^[a-f0-9]{12}$/i.test(String(analysisId || ''))) return;
-            stopGenDownloadAnalysisPolling();
-            genDownloadAnalysisId = analysisId;
-            let lastRevision = 0;
-            let lastStatus = 'running';
-            const poll = async () => {
-                if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                try {
-                    const response = await fetch('/api/formats/analysis/' + encodeURIComponent(analysisId), { cache: 'no-store' });
-                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                    if (response.status === 404) {
-                        mostrarResultados({
-                            ...baseData, metadataVerificationPending: false,
-                            metadataVerificationFailed: true
-                        }, { preserveInteraction: true });
-                        stopGenDownloadAnalysisPolling();
-                        return;
-                    }
-                    if (!response.ok) throw new Error('No se pudo consultar el progreso del análisis.');
-                    const status = await response.json();
-                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                    if (Number(status.revision || 0) !== lastRevision || status.status !== lastStatus) {
-                        lastRevision = Number(status.revision || 0);
-                        lastStatus = status.status;
-                        mostrarResultados({
-                        ...baseData, formats: status.formats || baseData.formats,
-                         downloadOptions: status.downloadOptions || {},
-                        metadataVerificationPending: status.metadataVerificationPending === true,
-                        metadataVerificationFailed: status.metadataVerificationFailed === true,
-                        metadataVerificationIncomplete: status.metadataVerificationIncomplete === true,
-                        remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
-                        }, { preserveInteraction: true });
-                    }
-                    if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
-                } catch {}
-                if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
-            };
-            genDownloadAnalysisTimer = setTimeout(poll, 700);
-        }
-        function cancelGenDownloadAnalysis() {
-            const id = genDownloadAnalysisId;
-            genDownloadAnalysisId = '';
-            stopGenDownloadAnalysisPolling();
-            if (id) fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: currentUrl }), keepalive: true
-            }).catch(() => {});
-        }
-
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
@@ -602,8 +547,6 @@
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
-            cancelGenDownloadAnalysis();
-            genDownloadAnalysisId = '';
             currentUrl = '';
             if (formatsAbortController) {
                 formatsAbortController.abort();
@@ -645,8 +588,6 @@
             const urlInput = document.getElementById('videoUrl').value.trim();
             if (!urlInput) return;
 
-            cancelGenDownloadAnalysis();
-            genDownloadAnalysisId = '';
             if (infoAbortController) infoAbortController.abort();
             if (formatsAbortController) formatsAbortController.abort();
             formatsAbortController = null;
@@ -701,13 +642,7 @@
                     throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
-                const initialResult = data.analysisId
-                    ? { ...data, metadataVerificationPending: true }
-                    : (data.infoOnly && data.platform === 'youtube'
-                        ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
-                        : data);
-                mostrarResultados(initialResult);
-                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult);
+                mostrarResultados(data);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -745,7 +680,6 @@
                             if (value === undefined || value === null || value === '') mergedData[key] = formatsData[key];
                         }
                         Object.assign(mergedData, {
-                            metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
                             formats: formatsData.formats,
                             downloadOptions: formatsData.downloadOptions || {},
                             providerOptions: formatsData.providerOptions || [],
@@ -1239,21 +1173,7 @@
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
 
-            if (!isImage && data.metadataVerificationPending) {
-                const pending = document.createElement('p');
-                pending.className = 'text-sm text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 flex items-center justify-center gap-3';
-                pending.setAttribute('role', 'status');
-                pending.setAttribute('aria-live', 'polite');
-                pending.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-amber-200" aria-hidden="true"></i><span>' + (hasDownloadOptions ? 'Verificando otras opciones de calidad…' : 'Comprobando archivos completos con audio y vídeo…') + '</span>';
-                formatsList.appendChild(pending);
-            }
-            if (!isImage && data.metadataVerificationIncomplete && hasDownloadOptions) {
-                const incomplete = document.createElement('p');
-                incomplete.className = 'text-xs text-slate-400 px-2 py-1';
-                incomplete.textContent = 'Solo se muestran opciones verificadas; algunas calidades no pudieron comprobarse.';
-                formatsList.appendChild(incomplete);
-            }
-            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && !hasDownloadOptions) {
+            if (!hasDownloadOptions) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
@@ -1262,13 +1182,9 @@
                 notice.setAttribute('role', waitingForFormats ? 'status' : 'alert');
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
-                notice.innerText = data.metadataVerificationFailed
-                    ? 'No se pudieron verificar archivos que incluyan audio y vídeo juntos.'
-                    : (data.metadataVerificationIncomplete
-                        ? 'No se pudieron verificar todas las calidades. Para no ofrecer una descarga inferior sin confirmar, no mostramos esa opción.'
-                        : (waitingForFormats
-                        ? 'Comprobando archivos completos con audio y vídeo…'
-                        : (data.notice || 'No hay archivos completos con audio y vídeo en las categorías disponibles.')));
+                notice.innerText = waitingForFormats
+                    ? 'Obteniendo formatos del proveedor…'
+                    : (data.notice || 'El proveedor no devolvió formatos descargables para esta opción.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
                 if (isImage) {
@@ -1403,7 +1319,7 @@
                 cachedNotice.setAttribute('role', 'status');
                 cachedNotice.textContent = data.notice || 'Datos guardados localmente. Los enlaces y permisos no se almacenan.';
                 formatsList.prepend(cachedNotice);
-            } else if (!data.infoOnly && !data.metadataVerificationPending && window.MediaGrabLocalCache) {
+            } else if (!data.infoOnly && window.MediaGrabLocalCache) {
                 window.MediaGrabLocalCache.save(currentUrl, data);
             }
             document.getElementById('resultContainer').classList.remove('hidden');
@@ -1590,9 +1506,6 @@
         }
 
         function ejecutarDescargaDirecta(height, formatId, category) {
-            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
-            const analysisId = genDownloadAnalysisId;
-            cancelGenDownloadAnalysis();
             // Enviar el archivo al gestor nativo del navegador sin cargarlo en un Blob.
             // El iframe oculto conserva esta pantalla para que el seguimiento pueda marcar [EXPIRO] o mostrar errores.
             const form = document.createElement('form');
@@ -1604,7 +1517,7 @@
             form.target = 'downloadSink';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId, analysisId };
+            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId };
             for (const [name, value] of Object.entries(fields)) {
                 const input = document.createElement('input');
                 input.type = 'hidden';
