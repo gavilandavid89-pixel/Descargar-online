@@ -137,74 +137,18 @@ const genDownloadAnalysisJobs = new Map();
 const GENDOWNLOAD_ANALYSIS_BUDGET_MS = 15000;
 const GENDOWNLOAD_ANALYSIS_TTL_MS = 5 * 60 * 1000;
 
-function applyGenDownloadProbeSnapshot(cacheEntry, probedFormats) {
-    if (!cacheEntry || !Array.isArray(probedFormats)) return;
-    const byId = new Map(probedFormats.map(format => [String(format.formatId), format]));
-    cacheEntry.providerFormats.splice(0, cacheEntry.providerFormats.length,
-        ...cacheEntry.providerFormats.map(format => ({ ...format, ...(byId.get(String(format.formatId)) || {}) })));
-    for (const format of cacheEntry.data?.formats || []) {
-        const metadata = byId.get(String(format.formatId));
-        if (!metadata) continue;
-        format.width = Number(metadata.width || 0);
-        format.height = Number(metadata.height || 0);
-        format.detectedWidth = metadata.detectedWidth || null;
-        format.detectedHeight = metadata.detectedHeight || null;
-        format.providerReportedWidth = metadata.providerReportedWidth || format.providerReportedWidth || null;
-        format.providerReportedHeight = metadata.providerReportedHeight || format.providerReportedHeight || null;
-        format.qualityUnverified = metadata.qualityUnverified === true &&
-            !(format.providerReportedHeight || metadata.height);
-        format.metadataVerified = metadata.metadataVerified === true;
-        format.metadataVerificationPending = false;
-        if (metadata.metadataVerified) format.hasAudio = metadata.probeAudioAvailable;
-    }
-    cacheEntry.time = Date.now();
-}
-
 function startGenDownloadAnalysis() {
-    // FFprobe/background re-extraction is disabled by the current provider rules.
-    // The initial provider response is authoritative and remains untouched.
+    // No hay análisis en segundo plano ni una segunda extracción.
     return null;
 }
-function releaseGenDownloadAnalysisProviderUrls(job) {
-    const entry = job?.cacheEntry;
-    if (!entry) return;
-    // El estado del análisis conserva solo metadatos para la interfaz.
-    // Los enlaces firmados y metadatos crudos dejan de existir al terminar
-    // o cancelar FFprobe; cada descarga obtiene una respuesta nueva.
-    entry.providerFormats = [];
-    entry.providerAudioFormats = [];
+function releaseGenDownloadAnalysisProviderUrls() {
+    // La extracción inicial permanece disponible hasta que caduquen sus permisos.
 }
-
-function cancelGenDownloadAnalysis(diagnosticId, reason = 'cancelled_by_user') {
-    const job = genDownloadAnalysisJobs.get(String(diagnosticId || ''));
-    if (!job || job.status !== 'running') return false;
-    job.status = 'cancelled';
-    job.cancelReason = reason;
-    job.revision++;
-    job.updatedAt = Date.now();
-    clearTimeout(job.timer);
-    const abortMessage = reason === 'budget_exceeded'
-        ? 'El análisis remoto alcanzó el límite de 120 segundos.'
-        : (reason === 'expired' ? 'El análisis remoto expiró.'
-            : (reason === 'superseded' ? 'El análisis fue sustituido por una nueva solicitud.'
-                : 'El análisis remoto se canceló porque comenzó la descarga.'));
-    job.controller.abort(new Error(abortMessage));
-    releaseGenDownloadAnalysisProviderUrls(job);
-    console.info('[gendownload background analysis cancelled]', JSON.stringify({
-        diagnosticId: job.diagnosticId, platform: 'youtube', reason, completed: job.completed, total: job.total,
-        elapsedMs: job.updatedAt - job.createdAt
-    }));
-    return true;
+function cancelGenDownloadAnalysis() {
+    return false;
 }
-
 function pruneGenDownloadAnalysisJobs() {
-    const now = Date.now();
-    for (const [id, job] of genDownloadAnalysisJobs) {
-        if (now - job.updatedAt > GENDOWNLOAD_ANALYSIS_TTL_MS) {
-            cancelGenDownloadAnalysis(id, 'expired');
-            genDownloadAnalysisJobs.delete(id);
-        }
-    }
+    // Se conserva la ruta legacy de estado sin crear trabajos de inspección.
 }
 
 function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCandidates, platform) {
@@ -1345,47 +1289,31 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // de calidad a partir de resolución, bitrate, tamaño o FPS.
         }).filter(Boolean);
 
-        // Devolver GenDownload sin esperar a FFprobe. Las dimensiones declaradas
-        // por YouTube se conservan solo como referencia, nunca como calidad confirmada.
-        if (platform === 'youtube') {
-            for (const format of providerFormats) {
-                format.providerReportedWidth = Number(format.width || 0) || null;
-                format.providerReportedHeight = Number(format.height || 0) || null;
-                format.width = 0;
-                format.height = 0;
-                format.qualityUnverified = !(format.providerReportedHeight);
-                format.metadataVerified = false;
-            }
-            for (const format of formats) {
-                const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
-                format.providerReportedWidth = providerFormat?.providerReportedWidth || null;
-                format.providerReportedHeight = providerFormat?.providerReportedHeight || null;
-                format.width = 0;
-                format.height = 0;
-                format.qualityUnverified = !(format.providerReportedHeight);
-                format.metadataVerified = false;
-                format.metadataVerificationPending = true;
-            }
+        // La primera respuesta del proveedor es la fuente de verdad. Conservamos
+        // sus dimensiones y metadatos tal como llegaron; no esperamos ni exigimos FFprobe.
+        for (const format of providerFormats) {
+            format.providerReportedWidth = Number(format.width || 0) || null;
+            format.providerReportedHeight = Number(format.height || 0) || null;
+            format.qualityUnverified = !(format.providerReportedHeight);
+            format.metadataVerified = false;
+            format.metadataVerificationPending = false;
+        }
+        for (const format of formats) {
+            const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
+            format.providerReportedWidth = providerFormat?.providerReportedWidth || null;
+            format.providerReportedHeight = providerFormat?.providerReportedHeight || null;
+            format.qualityUnverified = !(format.providerReportedHeight);
+            format.metadataVerified = false;
+            format.metadataVerificationPending = false;
         }
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
 
-        // No hacemos HEAD ni GET Range especulativos para estimar tamaños.
-        // FFprobe usa GET Range acotados únicamente para inspeccionar metadatos del stream,
-        // detrás de un proxy con validación de host/redirecciones y límites de bytes/tiempo.
-        // No descargamos el archivo completo durante el análisis; el tamaño exacto se obtiene
-        // al recibir el archivo seleccionado durante la descarga.
-        const reportedSizeCounts = new Map();
-        for (const format of providerFormats) {
-            const size = Number(format.filesize || 0);
-            if (size > 0) reportedSizeCounts.set(size, (reportedSizeCounts.get(size) || 0) + 1);
-        }
-        const suspiciousRepeatedYoutubeSizes = platform === 'youtube' &&
-            providerFormats.length >= 3 &&
-            [...reportedSizeCounts.values()].some(count => count >= Math.ceil(providerFormats.length / 2));
+        // No hacemos peticiones adicionales para inspeccionar formatos ni estimar tamaños.
+        // Se conserva el tamaño informado por la extracción inicial; el tamaño real se conoce
+        // únicamente cuando el usuario descarga el archivo.
         for (const format of providerFormats) {
             format.probedFilesize = null;
-            if (suspiciousRepeatedYoutubeSizes) format.filesize = null;
             format.estimatedBitrateKbps = 0;
         }
         for (const format of formats) {
@@ -2959,9 +2887,8 @@ app.post('/api/formats', async (req, res) => {
                         return [key, title + ': ' + String(value).trim().slice(0, 48)];
                     })
                     .filter(Boolean)).values()];
-                // Hash only the provider's immutable original metadata. Remote
-                // FFprobe enrichment can update normalized width/height later;
-                // it must not invalidate an otherwise exact selection token.
+                // Bind the token to the metadata from this single extraction. No second
+                // provider response or remote probe is used to rewrite the selected format.
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
                 const formatToken = createSelectionToken({
@@ -3523,7 +3450,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
     if (!isAllowedGenDownloadStreamUrl(url)) throw new Error('El enlace de vídeo del proveedor no superó la validación.');
     const timeout = createTimeoutSignal(signal, 4 * 60 * 1000);
     const maxBytes = 512 * 1024 * 1024;
-    // Match the pinned-IPv4 transport used by remote FFprobe. Some CDN hosts
+    // Match the pinned-IPv4 transport used for provider CDN downloads. Some CDN hosts
     // advertise IPv6 routes that stall from our server network; Node fetch may
     // wait on that route before returning headers. A browser UA is also used
     // by the provider's own signed-stream probe.
