@@ -880,7 +880,7 @@ test('el análisis GenDownload no inicia una segunda extracción ni FFprobe remo
     const end = server.indexOf('function releaseGenDownloadAnalysisProviderUrls', start);
     const body = server.slice(start, end);
     assert.match(body, /return null/);
-    assert.doesNotMatch(body, /getGenDownloadInfo|probeGenDownloadFormats|spawn\\(['\"]ffprobe/);
+    assert.doesNotMatch(body, /getGenDownloadInfo|probeGenDownloadFormats|ffprobe\s*\(/i);
 });
 
 test('la descarga reutiliza el contexto de la extracción inicial sin volver a llamar al proveedor', () => {
