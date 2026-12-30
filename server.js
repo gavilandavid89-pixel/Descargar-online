@@ -17,7 +17,7 @@ const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./ge
 const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
-const { downloadGenDownloadAudioWithRefresh } = require('./gendownload-audio-policy');
+const { downloadGenDownloadAudioFromInitialUrl } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { readProviderErrorSummary } = require('./gendownload-error-response');
@@ -3931,7 +3931,7 @@ app.post('/api/download-audio', async (req, res) => {
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
             let result;
             try {
-                const outcome = await downloadGenDownloadAudioWithRefresh({
+                const outcome = await downloadGenDownloadAudioFromInitialUrl({
                     platform, selected, initialFormat: providerFormat,
                     download: format => downloadGenDownloadAudio(format.url, sourcePath, controller.signal, {
                         platform, formatId: selected.formatId
@@ -4203,7 +4203,7 @@ app.post('/api/download-best', async (req, res) => {
                         status: 'active', phase: 'descargando pista de audio', percent: 75,
                         message: 'Preparando el audio para combinarlo con el vídeo.'
                     });
-                    const audioDownload = await downloadGenDownloadAudioWithRefresh({
+                    const audioDownload = await downloadGenDownloadAudioFromInitialUrl({
                         platform, selected: initialAudioFormat, initialFormat: initialAudioFormat,
                         download: current => downloadGenDownloadAudio(current.url, splitAudioPath, downloadAbortController.signal, {
                             platform, formatId: current.formatId
