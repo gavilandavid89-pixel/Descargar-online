@@ -404,7 +404,9 @@ test('las pruebas reales de descarga usan muestras actuales y ejecutan E2E remot
     assert.ok(start >= 0, 'debe existir el job de descargas reales');
     const remoteJob = workflow.slice(start);
     assert.match(remoteJob, /github\.event_name == 'pull_request'/);
-    assert.ok(remoteJob.includes("PROVIDER_OPTION: ${{ inputs.provider_option || (github.ref == 'refs/heads/main' && '1') || '2' }}"));
+    assert.ok(remoteJob.includes("fromJSON('[\"1\",\"2\"]')"), 'el PR debe ejecutar ambas opciones');
+    assert.ok(remoteJob.includes('PROVIDER_OPTION: ${{ matrix.provider_option }}'));
+    assert.match(remoteJob, /inputs\.provider_option/);
     assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
     assert.match(remoteJob, /Start this PR revision locally/);
     assert.match(remoteJob, /DOWNLOADER_BASE_URL: http:\/\/127\.0\.0\.1:3000/);
