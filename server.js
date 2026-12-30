@@ -2617,7 +2617,8 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 // A GenDownload video-only stream is a valid original option. It
                 // must remain selectable and be clearly marked as silent, not
                 // discarded just because a muxed variant also exists.
-                const label = String(providerFormat.label || internalFormat.quality || '').trim().slice(0, 80);
+                const labelValue = providerFormat.label !== undefined && providerFormat.label !== null ? providerFormat.label : internalFormat.quality;
+                const label = labelValue === undefined || labelValue === null ? '' : String(labelValue);
                 if (!label) return null;
                 const raw = providerFormat.rawMetadata && typeof providerFormat.rawMetadata === 'object'
                     ? providerFormat.rawMetadata : {};
@@ -4074,7 +4075,8 @@ app.post('/api/download-best', async (req, res) => {
             if (!currentProviderFormat || currentProviderFormat.rawType !== 'video') {
                 throw new Error('El formato original de GenDownload ya no está disponible.');
             }
-            const currentLabel = String(currentProviderFormat.label || selected.quality || selected.label || '').trim();
+            const currentLabelValue = currentProviderFormat.label !== undefined && currentProviderFormat.label !== null ? currentProviderFormat.label : (selected.quality ?? selected.label ?? '');
+            const currentLabel = currentLabelValue === undefined || currentLabelValue === null ? '' : String(currentLabelValue);
             const currentExt = String(currentProviderFormat.ext || selected.ext || '').trim().toLowerCase();
             const currentFingerprint = audioFormatFingerprint({
                 label: currentLabel, ext: currentExt, rawMetadata: currentProviderFormat.rawMetadata || {}

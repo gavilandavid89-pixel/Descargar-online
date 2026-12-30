@@ -123,10 +123,8 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   if(!record.formats.count){record.formats.success=false;throw new Error('El proveedor seleccionado no devolvió formatos de vídeo para esta plataforma.');}
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
+  if(Number(extracted.data.providerOption)!==PROVIDER_OPTION)throw new Error('La API devolvió una opción de proveedor distinta a la solicitada.');
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
-  const extractionCount=countProviderExtractions(record.formats.diagnosticId);
-  record.extractionCount=extractionCount;
-  if(extractionCount!==null&&extractionCount!==1)throw new Error('El análisis ejecutó '+extractionCount+' extracciones; se esperaba exactamente una.');
   if(PROVIDER_OPTION===2&&!Array.isArray(extracted.data.providerOptions))throw new Error('Opción 2 no devolvió providerOptions desde el flujo /api/info.');
   if(!record.providerSelectionConfirmed){
    report.summary.providerSelectionMismatch++;
@@ -148,6 +146,9 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const audioFormats=Array.isArray(extracted.data.audioFormats)?extracted.data.audioFormats.filter(item=>item?.formatId):[];
   report.summary.audioAvailable+=audioFormats.length;
   if(audioFormats.length){record.audio.availableCount=audioFormats.length;await verifyAudio(platform,rawUrl,audioFormats.slice(0,1),record);record.audio.success=record.audio.results.every(item=>item.success)}
+  const extractionCount=countProviderExtractions(record.formats.diagnosticId);
+  record.extractionCount=extractionCount;
+  if(extractionCount!==null&&extractionCount!==1)throw new Error('El análisis y sus descargas ejecutaron '+extractionCount+' extracciones del proveedor; se esperaba exactamente una.');
   record.status='PASS';report.summary.passed++;
  }catch(error){
   record.error=sanitizeDiagnostic(error?.message||error);

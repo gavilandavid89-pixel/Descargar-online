@@ -669,6 +669,18 @@ test('un permiso GenDownload nunca puede caer en la ruta de yt-dlp', () => {
     assert.match(audioRoute, /const audioProvider = String\(tokenEntry\.providerName/);
     assert.match(audioRoute, /if \(audioProvider === 'gendownload'\)/);
     assert.match(audioRoute, /La pista de audio no corresponde al proveedor elegido/);
+    assert.doesNotMatch(audioRoute, /await getInfo\\(|await getGenDownloadInfo\\(/);
+});
+test('los labels originales de GenDownload no se recortan ni se reconstruyen', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('function buildPublicGenDownloadOptions(');
+    const end = source.indexOf('\nfunction toPublicAudioFormat', start);
+    const helper = source.slice(start, end);
+    assert.match(helper, /const labelValue = providerFormat\.label !== undefined/);
+    assert.doesNotMatch(helper, /providerFormat\.label[^;]*\.slice\(0, 80\)/);
+    const routeStart = source.indexOf("app.post('/api/download-best'");
+    const routeEnd = source.indexOf("\napp.get('*'", routeStart);
+    assert.match(source.slice(routeStart, routeEnd), /const currentLabelValue = currentProviderFormat\.label !== undefined/);
 });
 test('Opción 2 expone providerOptions originales desde /api/info sin una segunda extracción', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
