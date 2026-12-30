@@ -836,7 +836,8 @@ test('the chosen numbered option locks extraction and subsequent download to the
     assert.match(policy, /function getProviderForOption\(platform, optionValue\)/);
     assert.match(server, /getProviderForOption\(platform, providerOption\)/);
     assert.match(server, /selectedProvider === 'gendownload'/);
-    assert.match(server, /const provider = selectedProvider \\|\\| 'yt-dlp'/);\n    assert.match(server, /runYtDlp\\(extractArgs/);
+    assert.match(server, /const provider = selectedProvider \|\| 'yt-dlp'/);
+    assert.match(server, /runYtDlp\(extractArgs/);
     assert.match(server, /tokenEntry\.providerName === 'gendownload'/);
     assert.match(server, /requestedTokenEntry = tokenEntry/);
     assert.match(server, /providerName, expiresAt: permissionExpiresAt/);
