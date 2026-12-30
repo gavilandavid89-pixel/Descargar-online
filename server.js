@@ -4162,7 +4162,7 @@ app.post('/api/download-best', async (req, res) => {
             return res.status(410).json({ error: 'El enlace de análisis expiró. Vuelve a analizarlo para obtener enlaces nuevos.', failureCode: 'ANALYSIS_LINK_EXPIRED' });
         }
         const info = remembered.data;
-        const providerContext = providerContextByData.get(info);
+        const providerContext = remembered.context || providerContextByData.get(info) || null;
             // Provider IDs are scoped to this exact fresh extraction. Match by
             // identity rather than reported height: YouTube's background probe
             // verifies dimensions on a disposable extraction and the live signed
