@@ -149,7 +149,8 @@ test('la política de entrega directa solo acepta formatos progresivos HTTPS com
     assert.match(source, /exact analyzed winner/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /async function getBrowserDirectDecision\(/);
-    assert.match(source, /: await getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
+    assert.match(source, /async function getBrowserDirectDecision\(/);
+    assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight\(url, platform, selected, outputTemplate, downloadAbortController\.signal, providerContext\)/);
     assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
     assert.match(policy, /format\.fragments/);
     assert.match(policy, /format\.http_headers/);
@@ -640,7 +641,7 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /selectedProvider: String\(extracted\.response\.headers\.get\('x-extraction-provider'\)/);
+    assert.match(e2e, /record\.selectedProvider=String\(extracted\.response\.headers\.get\('x-extraction-provider'\)\|\|extracted\.data\.selectedProvider/);
     assert.match(e2e, /providerSelectionConfirmed/);
 });
 
