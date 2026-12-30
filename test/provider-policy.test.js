@@ -656,6 +656,20 @@ assert.match(workflow, /fromJSON\('\["1","2"\]'\)/);
     assert.match(workflow, /TEST_REDDIT_URL: \$\{\{ inputs\.reddit_url \|\| '' \}\}/);
 });
 
+test('un permiso GenDownload nunca puede caer en la ruta de yt-dlp', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const videoStart = source.indexOf("app.post('/api/download-best'");
+    const videoEnd = source.indexOf("\napp.get('*'", videoStart);
+    const videoRoute = source.slice(videoStart, videoEnd);
+    assert.match(videoRoute, /tokenEntry\.providerName === 'gendownload' && !isProviderFormatSelection/);
+    assert.match(videoRoute, /La opción GenDownload debe descargarse desde su formato original/);
+    const audioStart = source.indexOf("app.post('/api/download-audio'");
+    const audioEnd = source.indexOf("\napp.post('/api/download-best'", audioStart);
+    const audioRoute = source.slice(audioStart, audioEnd);
+    assert.match(audioRoute, /const audioProvider = String\(tokenEntry\.providerName/);
+    assert.match(audioRoute, /if \(audioProvider === 'gendownload'\)/);
+    assert.match(audioRoute, /La pista de audio no corresponde al proveedor elegido/);
+});
 test('Opción 2 expone providerOptions originales desde /api/info sin una segunda extracción', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf("app.post('/api/info'");

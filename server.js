@@ -3871,12 +3871,18 @@ app.post('/api/download-audio', async (req, res) => {
                 availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
         }
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
-        const audioProvider = hasStoredGenDownloadSource || String(selected.formatId).startsWith('gendownload-audio-') ? 'gendownload' : 'yt-dlp';
+        const formatIsGenDownload = String(selected.formatId).startsWith('gendownload-audio-');
+        const audioProvider = String(tokenEntry.providerName || (formatIsGenDownload ? 'gendownload' : 'yt-dlp'));
+        if (!['yt-dlp', 'gendownload'].includes(audioProvider) ||
+            (audioProvider === 'gendownload' && !hasStoredGenDownloadSource && !formatIsGenDownload) ||
+            (audioProvider === 'yt-dlp' && formatIsGenDownload)) {
+            throw new Error('La pista de audio no corresponde al proveedor elegido. Vuelve a analizar el enlace.');
+        }
         res.setHeader('X-Audio-Provider', audioProvider);
         res.setHeader('X-Download-Provider', audioProvider);
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
         const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
-        if (String(selected.formatId).startsWith('gendownload-audio-')) {
+        if (audioProvider === 'gendownload') {
             let providerFormat = hasStoredGenDownloadSource
                 ? { ...selected, url: tokenEntry.providerUrl }
                 : providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
@@ -3928,7 +3934,7 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
         updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'descarga iniciada',percent:100,message:'La descarga de audio ya se inició en el navegador.'});
         await pipelineAsync(fs.createReadStream(finalPath),res);
-        console.info('[audio download completed]',JSON.stringify({provider:String(selected.formatId).startsWith('gendownload-audio-')?'gendownload':'yt-dlp',platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
+        console.info('[audio download completed]',JSON.stringify({provider:audioProvider,platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         const detail = String(error?.stderr || error?.message || error || '');
         if ((tokenEntry.providerName === 'gendownload' || String(tokenEntry.formatId || '').startsWith('gendownload-audio-')) && Number(error?.status) === 410) {
@@ -3974,6 +3980,15 @@ app.post('/api/download-best', async (req, res) => {
     const isProviderFormatSelection = tokenEntry.selectionMode === 'provider-format' &&
         tokenEntry.providerName === 'gendownload' && tokenEntry.category === 'provider' &&
         requestedCategory === 'provider' && height === 0;
+    if (!['yt-dlp', 'gendownload'].includes(String(tokenEntry.providerName || ''))) {
+        return res.status(400).json({ error: 'El permiso no identifica un proveedor válido. Vuelve a analizar el enlace.' });
+    }
+    if (tokenEntry.providerName === 'gendownload' && !isProviderFormatSelection) {
+        return res.status(400).json({ error: 'La opción GenDownload debe descargarse desde su formato original. Vuelve a analizar el enlace.' });
+    }
+    if (tokenEntry.providerName === 'yt-dlp' && tokenEntry.selectionMode === 'provider-format') {
+        return res.status(400).json({ error: 'El formato no corresponde al proveedor seleccionado.' });
+    }
     requestedFormatId = tokenEntry.formatId;
     requestedTokenEntry = tokenEntry;
 
