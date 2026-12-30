@@ -327,7 +327,10 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   // GenDownload's signed /api/stream URLs are sequential and may be consumed by FFprobe.
   // Keep them untouched; the selected file is verified locally after download.
   if(platform==='youtube') p.remoteAnalysis={status:'deferred_until_download',diagnosticOnly:true,reason:'signed stream is not byte-range safe'};
-  const fr=await post('/api/formats',{url:rawUrl,providerOption:option},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
+  p.providerOption=option;
+  p.requestedProviderOption=option;
+  const fr=await post('/api/formats',{url:rawUrl,providerOption:option},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||fr.data.code||null;
+  if(!fr.response.ok)p.formats.errorPayload={failureCode:fr.data.failureCode||null,code:fr.data.code||null,diagnosticId:fr.data.diagnosticId||null,message:String(fr.data.error||'').slice(0,500)};
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
    const extractionProvider=String(fr.response.headers.get('x-extraction-provider')||'').toLowerCase();
    if(extractionProvider){
