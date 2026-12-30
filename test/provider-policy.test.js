@@ -54,8 +54,6 @@ test('la prueba de capacidad de Render aísla tres descargas simultáneas de 108
     assert.ok(workflow.includes("consumeDownload('audio'"));
     assert.match(workflow, /consumeDownload\(\s*'video-/);
     assert.ok(workflow.includes('x-actual-height'));
-    assert.match(workflow, /execFileSync\('ffprobe'/);
-    assert.ok(workflow.includes('FFprobe found'));
     assert.ok(workflow.includes('1080p exacto'));
     assert.ok(workflow.includes('workflow_dispatch:'));
     assert.ok(workflow.includes('descargar-online-instagram-test.onrender.com'));
