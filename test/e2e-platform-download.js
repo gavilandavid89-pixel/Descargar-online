@@ -11,7 +11,12 @@ const PLATFORM_CONFIGS = [
  ['facebook','FACEBOOK',['facebook.com','fb.watch']],
  ['x','X',['x.com','twitter.com']],
  ['douyin','DOUYIN',['douyin.com']],
- ['reddit','REDDIT',['reddit.com','redd.it']]
+ ['reddit','REDDIT',['reddit.com','redd.it']],
+ ['xhamster','XHAMSTER',['xhamster.com']],
+ ['pornhub','PORNHUB',['pornhub.com']],
+ ['xvideos','XVIDEOS',['xvideos.com']],
+ ['redgifs','REDGIFS',['redgifs.com']],
+ ['adult_extra','ADULT_EXTRA',['redtube.com','youporn.com','tube8.com','spankbang.com','eporner.com','tnaflix.com','xnxx.com']]
 ];
 function parsePlatformUrls(key) {
  const plural=String(process.env['TEST_'+key+'_URLS']||'').trim();
