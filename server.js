@@ -1887,8 +1887,6 @@ app.post('/api/info', async (req, res) => {
             diagnosticId, providerOption,
             ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
-            ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
-        });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
         console.error('[analysis failed]', JSON.stringify({
