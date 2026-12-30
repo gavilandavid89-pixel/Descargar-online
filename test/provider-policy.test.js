@@ -687,6 +687,14 @@ test('las descargas nativas usan un iframe oculto para conservar el estado visua
     assert.match(ui, /form\.target = 'downloadSink'/);
     assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
 });
+test('las pistas de audio deshabilitan solo el enlace o permiso que expiró', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /markSingleProviderExpired/);
+    assert.match(ui, /markSinglePermissionExpired/);
+    assert.match(ui, /markAudioProviderExpired/);
+    assert.match(ui, /markAudioPermissionExpired/);
+    assert.match(ui, /action\.textContent = expiryLabel/);
+});
 test('los permisos temporales vencidos se informan sin confundirlos con URLs [EXPIRO]', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const videoStart = source.indexOf("app.post('/api/download-best'");

@@ -1297,6 +1297,35 @@
             document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode);
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
+            if (availableAudioFormats.length === 1) {
+                const format = availableAudioFormats[0];
+                const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                const markSingleProviderExpired = () => {
+                    if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                    audioButton.disabled = true;
+                    const label = audioButton.querySelector('span');
+                    if (label) label.textContent = '[EXPIRO]';
+                    audioExpiryNotice.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener audio nuevo.';
+                    audioExpiryNotice.hidden = false;
+                };
+                const markSinglePermissionExpired = () => {
+                    if (!permissionExpiryAt || permissionExpiryAt > Date.now() || audioButton.disabled) return;
+                    audioButton.disabled = true;
+                    const label = audioButton.querySelector('span');
+                    if (label) label.textContent = 'Reanalizar';
+                    audioExpiryNotice.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar audio.';
+                    audioExpiryNotice.hidden = false;
+                };
+                if (providerExpiryAt > 0) {
+                    if (providerExpiryAt <= Date.now()) markSingleProviderExpired();
+                    else setTimeout(markSingleProviderExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                }
+                if (permissionExpiryAt > 0) {
+                    if (permissionExpiryAt <= Date.now()) markSinglePermissionExpired();
+                    else setTimeout(markSinglePermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                }
+            }
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
             renderTranscriptionAudioOptions(availableAudioFormats, data.transcriptionSource);
             const transcriptionAudioSelect = document.getElementById('transcriptionAudioFormat');
@@ -1329,6 +1358,30 @@
                 action.className = 'shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white';
                 action.textContent = 'MP3';
                 option.append(labelWrap, action);
+                const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                const markAudioProviderExpired = () => {
+                    if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                    option.disabled = true;
+                    if (!label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                    action.textContent = '[EXPIRO]';
+                    expiry.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener audio nuevo.';
+                };
+                const markAudioPermissionExpired = () => {
+                    if (!permissionExpiryAt || permissionExpiryAt > Date.now() || option.disabled) return;
+                    option.disabled = true;
+                    if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                    action.textContent = 'Reanalizar';
+                    expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar audio.';
+                };
+                if (providerExpiryAt > 0) {
+                    if (providerExpiryAt <= Date.now()) markAudioProviderExpired();
+                    else setTimeout(markAudioProviderExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                }
+                if (permissionExpiryAt > 0) {
+                    if (permissionExpiryAt <= Date.now()) markAudioPermissionExpired();
+                    else setTimeout(markAudioPermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                }
                 option.addEventListener('click', () => {
                     audioMenu.classList.add('hidden');
                     audioButton.setAttribute('aria-expanded', 'false');
@@ -1421,13 +1474,18 @@
                 if (action) {
                     action.disabled = true;
                     const expiryLabel = providerUrlExpired ? '[EXPIRO]' : '[REANALIZAR]';
-                    if (action.classList.contains('quality-row-action') || action.id === 'downloadAudioButton') action.textContent = expiryLabel;
+                    if (action.classList.contains('quality-row-action')) action.textContent = expiryLabel;
+                    if (action.id === 'downloadAudioButton') {
+                        const buttonLabel = action.querySelector('span');
+                        if (buttonLabel) buttonLabel.textContent = expiryLabel;
+                        else action.textContent = expiryLabel;
+                    }
                     const label = action.querySelector?.('.text-slate-200') || action.parentElement?.querySelector('.quality-row-label');
                     if (label && !label.textContent.includes(expiryLabel)) label.textContent += ' ' + expiryLabel;
                     const badges = label?.parentElement?.querySelectorAll('.text-slate-400');
                     const expiry = badges?.[badges.length - 1];
                     const audioBadge = action.querySelector?.('.shrink-0');
-                    if (audioBadge) audioBadge.textContent = '[EXPIRO]';
+                    if (audioBadge) audioBadge.textContent = expiryLabel;
                     if (expiry) {
                         expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
                         expiry.hidden = false;
