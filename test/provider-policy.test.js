@@ -837,8 +837,8 @@ test('the chosen numbered option locks extraction and subsequent download to the
     assert.match(server, /getProviderForOption\(platform, providerOption\)/);
     assert.match(server, /selectedProvider === 'gendownload'/);
     assert.match(server, /selectedProvider === 'yt-dlp'/);
-    assert.match(server, /requestedTokenEntry\?\.providerName/);
-    assert.match(server, /requestedTokenEntry\?\.providerName \|\| 'yt-dlp'/);
+    assert.match(server, /tokenEntry\.providerName === 'gendownload'/);
+    assert.match(server, /requestedTokenEntry = tokenEntry/);
     assert.match(server, /providerName, expiresAt: permissionExpiresAt/);
 });
 
