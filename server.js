@@ -2735,11 +2735,11 @@ app.post('/api/formats', async (req, res) => {
         // existe ninguno, las opciones de categoría pueden apuntar al último
         // recurso split-track, pero nunca se presenta como archivo muxed.
         const selectablePublicFormats = internalFormats
-            .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider));
+            .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider));
         const publicFormats = data.mediaType === 'image'
-            ? data.formats.map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider))
+            ? data.formats.map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider))
             : internalFormats.filter(isAdvertisableVideoFormat)
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider));
+                .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider));
         const publicData = {
             ...data,
             extractionProvider: undefined,
@@ -2772,7 +2772,6 @@ app.post('/api/formats', async (req, res) => {
                 }
                 : {}),
             diagnosticId, providerOption,
-            ...(analysisJob ? { analysisId: diagnosticId, metadataVerificationPending: true } : {})
         });
     } catch (error) {
         const detail = String(error?.stderr || error?.message || error || '');
