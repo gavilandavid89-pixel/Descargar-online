@@ -583,10 +583,10 @@ test('las pruebas reales de descarga usan muestras actuales y ejecutan E2E remot
     assert.match(remoteJob, /github\.event_name == 'pull_request'/);
     assert.match(remoteJob, /PROVIDER_OPTION: \$\{\{ inputs\.provider_option \|\| '2' \}\}/);
     assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
-    assert.match(remoteJob, /Wait for the exact deployed Render revision to stabilize/);
-    assert.match(remoteJob, /EXPECTED_RENDER_COMMIT/);
-    assert.match(remoteJob, /DOWNLOADER_BASE_URL: https:\/\/descargar-online\.onrender\.com/);
-    assert.match(remoteJob, /DOWNLOADER_REMOTE_SERVICE: '1'/);
+    assert.match(remoteJob, /Start this PR revision locally/);
+    assert.match(remoteJob, /DOWNLOADER_BASE_URL: http:\/\/127\.0\.0\.1:3000/);
+    assert.match(remoteJob, /PROVIDER_OPTION: \$\{\{ inputs\.provider_option \|\| '2' \}\}/);
+    assert.doesNotMatch(remoteJob, /descargar-online\.onrender\.com|DOWNLOADER_REMOTE_SERVICE/);
     for (const platform of ['YOUTUBE', 'TIKTOK', 'INSTAGRAM', 'FACEBOOK', 'X']) {
         assert.match(remoteJob, new RegExp('TEST_' + platform + '_URL:'));
     }
