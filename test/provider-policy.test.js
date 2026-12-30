@@ -163,11 +163,13 @@ test('las búsquedas de subtítulos de transcripción comparten el semáforo glo
     assert.match(manager, /yt_dlp_extractor_slot_acquired/);
 });
 
-test('el workflow remoto espera el SHA exacto y tres comprobaciones estables de Render', () => {
+test('el E2E de proveedores ejecuta la revisión de la PR en un servidor local aislado', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
-    assert.match(workflow, /EXPECTED_RENDER_COMMIT/);
-    assert.match(workflow, /stable.*-ge 3/);
-    assert.match(workflow, /commit.*expected/);
+    assert.ok(workflow.includes('DOWNLOADER_BASE_URL: http://127.0.0.1:3000'));
+    assert.ok(workflow.includes('node server.js'));
+    assert.ok(workflow.includes('PROVIDER_OPTION:'));
+    assert.ok(workflow.includes('workflow_dispatch:'));
+    assert.doesNotMatch(workflow, /EXPECTED_RENDER_COMMIT|descargar-online\\.onrender\\.com/);
 });
 
 test('la selección de calidad usa una política centralizada y nunca degrada la resolución', () => {
@@ -921,7 +923,8 @@ test('GenDownload download telemetry verifies that the selected muxed file inclu
     assert.ok(e2e.includes('p.download.providerTransfer'));
     assert.ok(e2e.includes('MUXED_FORMATS_VERIFIED'));
     assert.ok(e2e.includes('format.hasAudio!==true'));
-    assert.ok(e2e.includes('if(!audioStream)'));
+    assert.ok(e2e.includes('if(!audioStream&&option!==2)'), 'Opción 2 permite conservar vídeo original sin pista de audio');
+    assert.ok(e2e.includes('if(!audioStream&&option!==2)throw new Error'), 'Opción 1 sigue exigiendo audio integrado');
 });
 
 test('las categorías se presentan en orden Estándar, HD y 2K', () => {
