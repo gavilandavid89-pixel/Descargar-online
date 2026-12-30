@@ -888,13 +888,13 @@ test('la descarga reutiliza el contexto de la extracción inicial sin volver a l
     assert.match(server, /providerContextByDiagnosticId = new Map/);
     assert.match(server, /rememberProviderContext\(diagnosticId, data, context\)/);
     const start = server.indexOf("app.post('/api/download-best'");
-    const end = server.indexOf("\\napp.", start + 10);
+    const end = server.indexOf("\napp.", start + 10);
     const route = server.slice(start, end > start ? end : undefined);
     assert.match(route, /providerContextByDiagnosticId\.get/);
     assert.doesNotMatch(route, /await getInfo\(/);
     assert.doesNotMatch(route, /await getGenDownloadInfo\(/);
     const audioStart = server.indexOf("app.post('/api/download-audio'");
-    const audioEnd = server.indexOf("\\napp.", audioStart + 10);
+    const audioEnd = server.indexOf("\napp.", audioStart + 10);
     const audioRoute = server.slice(audioStart, audioEnd > audioStart ? audioEnd : undefined);
     assert.match(audioRoute, /providerContextByDiagnosticId\.get/);
     assert.doesNotMatch(audioRoute, /await getInfo\(/);
