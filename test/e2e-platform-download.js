@@ -147,7 +147,7 @@ function writeReport(){
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const lines=['# Informe E2E de proveedores','', 'Opción: '+PROVIDER_OPTION+' ('+EXPECTED_PROVIDER+')','',
   'Éxitos: '+report.summary.passed+'/'+report.summary.total,\n  'Discrepancias de proveedor de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
-  'Fallos: '+report.summary.failed+'; discrepancias de proveedor: '+report.summary.providerSelectionMismatch,
+  'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
   'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
   '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.',''];
