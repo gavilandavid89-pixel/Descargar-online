@@ -84,6 +84,20 @@ async function verifyAudio(platform,url,formats,record){
   record.audio.results.push(item);
  }
 }
+function sanitizeDiagnostic(value){
+ return String(value||'').replace(/https?:\/\/[^\s"'<>]+/gi,'[redacted-url]')
+  .replace(/((?:token|key|secret|cookie|authorization)[=: ]+)[^\s,;]+/gi,'$1[redacted]')
+  .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,900);
+}
+function recentServerDiagnostics(platform){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath))return [];
+ try{
+  return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
+   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe)/i.test(line))
+   .slice(-12).map(sanitizeDiagnostic);
+ }catch{return []}
+}
 async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
  report.platforms.push(record);
@@ -116,12 +130,13 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   if(audioFormats.length){await verifyAudio(platform,rawUrl,audioFormats,record);record.audio.success=record.audio.results.every(item=>item.success)}
   record.status='PASS';report.summary.passed++;
  }catch(error){
-  record.error=String(error?.message||error).slice(0,1500);
+  record.error=sanitizeDiagnostic(error?.message||error);
   if(!record.formats.success)report.summary.formatFailures++;else report.summary.downloadFailures++;
   record.status='FAIL';report.summary.failed++;
  }finally{
   record.elapsedMs=Date.now()-started;
   writeReport();
+  if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
   console.log(record.status+' '+platform+' #'+sampleNumber+' option='+PROVIDER_OPTION+' provider='+(record.selectedProvider||'unknown')+' '+record.elapsedMs+'ms');
  }
 }
