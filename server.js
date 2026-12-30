@@ -21,7 +21,6 @@ const { downloadGenDownloadAudioFromInitialUrl } = require('./gendownload-audio-
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { readProviderErrorSummary } = require('./gendownload-error-response');
-const { runAudioDownloadWithInstagramRetry } = require('./instagram-audio-retry');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -3963,48 +3962,7 @@ app.post('/api/download-audio', async (req, res) => {
                 ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
                 ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
                 ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-            const retryStartedAt = Date.now();
-            const retryResult = await runAudioDownloadWithInstagramRetry({
-                platform,
-                signal: controller.signal,
-                selected,
-                selectedFingerprint: tokenEntry.fingerprint,
-                fingerprint: audioFormatFingerprint,
-                download: async (format, attempt) => {
-                    if (attempt > 0) await fs.promises.rm(sourcePath, { force: true });
-                    const attemptArgs = [...cookieFileArgs(platform), '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
-                        '--format', format.formatId, '--output', sourcePath,
-                        ...(base.jsRuntimes ? ['--js-runtimes', base.jsRuntimes] : []),
-                        ...(base.extractorArgs ? ['--extractor-args', base.extractorArgs] : []),
-                        ...(base.userAgent ? ['--user-agent', base.userAgent] : []), '--', url];
-                    await runBinary(attemptArgs, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
-                },
-                refreshInfo: async () => {
-                    const refreshed = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || getPlatformProviderPolicy(platform).primary);
-                    return { ...refreshed, audioFormats: deduplicateAudioFormats(refreshed.audioFormats) };
-                },
-                onRetry: primaryError => console.warn('[instagram audio refresh retry]', JSON.stringify({
-                    platform, reason: 'empty_media_response', attempt: 1,
-                    processExitCode: Number.isInteger(primaryError?.code) ? primaryError.code : null,
-                    processSignal: primaryError?.signal || null
-                })),
-                onRetryFailure: (retryError, primaryError) => console.warn('[instagram audio refresh retry failed]', JSON.stringify({
-                    platform,
-                    elapsedMs: Date.now() - retryStartedAt,
-                    primaryProcessExitCode: Number.isInteger(primaryError?.code) ? primaryError.code : null,
-                    primaryProcessSignal: primaryError?.signal || null,
-                    retryProcessExitCode: Number.isInteger(retryError?.code) ? retryError.code : null,
-                    retryProcessSignal: retryError?.signal || null,
-                    message: String(retryError?.stderr || retryError?.message || retryError).slice(0, 500)
-                }))
-            });
-            if (retryResult.retried) {
-                info = retryResult.info;
-                selected = retryResult.selected;
-                console.info('[instagram audio refresh retry success]', JSON.stringify({
-                    platform, elapsedMs: Date.now() - retryStartedAt
-                }));
-            }
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal: controller.signal });
             const sourceStat = await fs.promises.stat(sourcePath);
             if (!sourceStat.size || sourceStat.size > 512 * 1024 * 1024) throw new Error('El proveedor no entregó un archivo de audio válido o superó el límite.');
         }
