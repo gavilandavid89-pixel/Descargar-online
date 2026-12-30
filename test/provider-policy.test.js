@@ -139,23 +139,18 @@ test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor
     assert.match(source, /firstByteTimeoutMs: 45000/);
 });
 
-test('la política de entrega directa solo acepta formatos progresivos HTTPS completos', () => {
+test('yt-dlp descarga el formato exacto seleccionado sin cambiar de calidad ni proveedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const policy = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
-    assert.match(source, /rawFormatsById/);
-    assert.match(source, /getBestProgressiveDirectFormat\(rawFormats, selected\)/);
-    assert.match(policy, /isBrowserManagedHeader/);
-    assert.match(policy, /selected_format_id_missing/);
-    assert.match(policy, /requires_headers/);
-    assert.match(source, /exact analyzed winner/);
-    assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
-    assert.match(source, /async function getBrowserDirectDecision\(/);
-    assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight\(url, platform, selected, outputTemplate, downloadAbortController\.signal, providerContext\)/);
-    assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
-    assert.match(policy, /format\.fragments/);
-    assert.match(policy, /format\.http_headers/);
-    assert.match(policy, /parsed\.protocol !== 'https:'/);
-    assert.match(policy, /format\.has_drm/);
+    const start = source.indexOf('async function downloadWithHeight(');
+    const end = source.indexOf('\nasync function ', start + 10);
+    const route = source.slice(start, end);
+    assert.ok(start >= 0 && end > start);
+    assert.match(route, /selectors\.push\(formatId\)/);
+    assert.match(route, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
+    assert.match(route, /const uniqueSelectors = \[\.\.\.new Set\(selectors\)\]\.slice\(0, 1\)/);
+    assert.match(route, /'--format', selector/);
+    assert.doesNotMatch(route, /getInfo\(|getGenDownloadInfo\(/);
+    assert.match(source, /downloadWithHeight\(url, platform, selected, outputTemplate, downloadAbortController\.signal, providerContext\)/);
 });
 
 test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia de streams', () => {
@@ -641,8 +636,10 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /record\.selectedProvider=String\(extracted\.response\.headers\.get\('x-extraction-provider'\)\|\|extracted\.data\.selectedProvider/);
+    assert.match(e2e, /record\.selectedProvider=String\(extracted\.response\.headers\.get\('x-extraction-provider'/);
     assert.match(e2e, /providerSelectionConfirmed/);
+    assert.match(e2e, /post\('\/api\/info'/);
+    assert.match(e2e, /countProviderExtractions/);
 });
 
 test('la descarga confirma el mismo proveedor que el análisis y CI ejercita ambas opciones', () => {
@@ -659,6 +656,30 @@ test('la descarga confirma el mismo proveedor que el análisis y CI ejercita amb
     assert.match(workflow, /TEST_REDDIT_URL: \\$\\{\\{ inputs\\.reddit_url \\|\\| '' \\}\\}/);
 });
 
+test('Opción 2 expone providerOptions originales desde /api/info sin una segunda extracción', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf("app.post('/api/info'");
+    const end = source.indexOf("\napp.get('/api/download-status", start);
+    const route = source.slice(start, end);
+    assert.match(source, /function buildPublicGenDownloadOptions\(data, providerContext, url, diagnosticId\)/);
+    assert.match(route, /buildPublicGenDownloadOptions\(data, providerContext, url, diagnosticId\)/);
+    assert.match(route, /providerOptions/);
+    assert.match(route, /X-Extraction-Provider/);
+});
+test('una expiración HTTP 410 marca [EXPIRO] y no renueva el enlace', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf("app.post('/api/download-best'");
+    const end = source.indexOf("\napp.get('*'", start);
+    const route = source.slice(start, end);
+    assert.match(route, /GENDOWNLOAD_HTTP_410/);
+    assert.match(route, /PROVIDER_URL_EXPIRED/);
+    assert.match(route, /res\.status\(410\)\.json/);
+    assert.doesNotMatch(route, /await getInfo\(|await getGenDownloadInfo\(/);
+    assert.match(source, /failureCode: job\.failureCode \|\| null/);
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
+    assert.match(ui, /\[EXPIRO\]/);
+});
 test('el runtime de yt-dlp instala una sola copia Python con impersonación curl_cffi', () => {
     const dockerfile = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
     assert.match(dockerfile, /yt-dlp\[default,curl-cffi\]/);

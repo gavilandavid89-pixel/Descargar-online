@@ -4,47 +4,51 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 
 ## Selección manual e independiente
 
-- Opción 1 corresponde exclusivamente a **yt-dlp**.
-- Opción 2 corresponde exclusivamente a **GenDownload**.
-- La opción elegida por el usuario determina el proveedor para el análisis, la lista de formatos y la descarga posterior.
-- Los dos botones deben estar disponibles en la interfaz principal antes del análisis y también dentro del perfil de creador.
-- Si una opción falla, se informa el fallo y el usuario puede cambiar manualmente a la otra. El sistema no cambia de proveedor automáticamente.
-- No existe proveedor principal/secundario ni fallback entre yt-dlp y GenDownload. La prioridad por plataforma no puede alterar la equivalencia fija de las opciones.
+- Opción 1 corresponde exclusivamente a yt-dlp.
+- Opción 2 corresponde exclusivamente a GenDownload.
+- La opción elegida determina el proveedor del análisis, los formatos y la descarga posterior.
+- Ambas opciones deben estar disponibles en la interfaz principal y en el analizador de publicaciones del perfil de creador.
+- Si una opción falla, se informa el fallo. El usuario puede cambiar manualmente a la otra opción.
+- No existe proveedor principal/secundario ni fallback automático entre yt-dlp y GenDownload. Ninguna regla de prioridad por plataforma puede cambiar la equivalencia fija de las opciones.
 
-## Una sola extracción y formatos originales
+## Una extracción por análisis
 
-- Para analizar una opción se realiza una sola extracción al proveedor seleccionado.
-- Los formatos, enlaces y metadatos devueltos por esa extracción son la fuente de verdad para esa sesión.
-- No se realiza una segunda extracción para inspeccionar, comparar, verificar, completar o reconstruir formatos.
-- No se descartan formatos porque otra respuesta posterior tenga etiquetas, IDs, dimensiones, extensiones u otros metadatos diferentes.
-- No se exige que dos respuestas del proveedor sean idénticas. Si la primera respuesta entregó información utilizable, se conserva.
-- FFprobe no forma parte del flujo de análisis ni de los criterios de aceptación actuales. No se debe iniciar análisis remoto/local con FFprobe ni bloquear formatos por no haber sido inspeccionados con FFprobe.
+- Cada análisis llama una sola vez al proveedor seleccionado.
+- Los formatos, enlaces y metadatos de esa primera respuesta son la fuente de verdad de la sesión.
+- No se vuelve a llamar al proveedor para comparar, inspeccionar, completar, reconstruir o verificar los formatos.
+- No se fusionan respuestas de yt-dlp y GenDownload ni se sustituye un formato por otro de igual resolución.
+- La ficha oficial de YouTube puede cargarse aparte como metadatos de presentación; la extracción de formatos del proveedor sigue siendo una sola llamada.
+- La respuesta de análisis debe entregar los formatos originales de GenDownload en providerOptions, también cuando el flujo normal usa /api/info. No se debe obligar a la interfaz a hacer una segunda extracción para obtener esa lista.
+- FFprobe no forma parte del análisis ni de la selección de formatos. La validación local posterior a una descarga puede comprobar el archivo recibido, pero nunca modificar la lista original ni descartar formatos durante el análisis.
 
 ## Descarga y enlaces firmados
 
-- La descarga utiliza el enlace de la extracción inicial que corresponde al formato seleccionado. No se vuelve a extraer el enlace al pulsar una calidad.
-- No se renueva un enlace mientras siga vigente. Los timeouts genéricos, errores de red o fallos de transferencia no autorizan por sí solos una nueva extracción.
-- Solo ante una expiración confirmada del enlace se puede intentar recuperar un enlace nuevo, y únicamente si el usuario todavía permanece en la interfaz.
-- Cuando el enlace expire mientras el usuario está en la interfaz, se le debe advertir y las calidades afectadas deben mostrarse como `[EXPIRO]`. No se deben presentar como disponibles ni iniciar reintentos silenciosos.
-- Si se intenta renovar tras una expiración confirmada, no se exige igualdad exacta de etiquetas o metadatos entre respuestas. Se debe identificar de forma segura el recurso equivalente usando la información disponible, sin sustituirlo por una calidad distinta.
+- La descarga usa el enlace de la extracción inicial que corresponde al formato elegido.
+- Pulsar una calidad no inicia otra extracción ni solicita un enlace nuevo.
+- No se renuevan URLs automáticamente: ni ante timeout, ni error de red, ni transferencia interrumpida, ni expiración confirmada.
+- Cuando GenDownload declara una expiración (por metadatos o HTTP 410), se informa al usuario y se marca únicamente la calidad afectada como [EXPIRO].
+- Una calidad marcada [EXPIRO] queda deshabilitada. El usuario debe iniciar manualmente un análisis nuevo para obtener enlaces nuevos.
+- HTTP 403, 404, timeout o error genérico no se etiquetan automáticamente como expiración si el proveedor no lo ha confirmado.
+- La expiración del permiso interno de selección no debe confundirse con la expiración de la URL firmada del proveedor.
 
 ## Audio
 
-- Las pistas de audio se descargan usando el enlace obtenido en la extracción inicial.
-- No se hace una segunda extracción para audio ni se renueva preventivamente.
-- Las diferencias de metadatos entre respuestas no deben usarse como motivo para descartar una pista que ya fue entregada en la extracción inicial.
-- La misma regla de expiración se aplica al audio: solo una expiración confirmada puede justificar recuperación; mientras el enlace esté vigente, no se vuelve a llamar al proveedor.
+- Las pistas de audio usan el enlace recibido durante la extracción inicial.
+- No se realiza una extracción nueva para descargar audio.
+- Los reintentos de transporte solo pueden reanudar la misma URL y el mismo recurso; no pueden llamar al extractor ni cambiar de proveedor.
+- Una expiración confirmada se comunica como [EXPIRO]; no se renueva automáticamente. El usuario debe volver a analizar manualmente.
 
-## Reglas de pruebas
+## Pruebas obligatorias
 
-- Las pruebas de Opción 1 deben demostrar que solo se llamó a yt-dlp.
-- Las pruebas de Opción 2 deben demostrar que solo se llamó a GenDownload.
-- Los fallos de una opción no deben contar como intentos de la otra ni como fallback.
-- Las pruebas de análisis deben confirmar una única extracción por análisis.
-- Las pruebas no deben exigir FFprobe ni validar streams con FFprobe.
-- Las pruebas deben comprobar que se conserva la respuesta inicial, incluso cuando una respuesta simulada posterior difiere.
-- Las pruebas de expiración deben diferenciar expiración confirmada de timeout/error transitorio y comprobar el estado visual `[EXPIRO]`.
+- Opción 1 debe confirmar que se utilizó yt-dlp; Opción 2 debe confirmar que se utilizó GenDownload.
+- Las pruebas recorren el flujo real: /api/info, /api/formats únicamente cuando YouTube devuelve la ficha oficial sin formatos, y después /api/download-best.
+- Cada análisis registra exactamente una extracción del proveedor.
+- La descarga confirma mediante respuesta qué proveedor entregó el archivo.
+- Las pruebas comprueban que GenDownload entrega providerOptions desde /api/info, sin pedir una segunda extracción.
+- Las pruebas cubren metadatos presentes, nulos, vacíos y cero sin inventar valores ni reemplazar datos originales.
+- Las pruebas de expiración distinguen HTTP 410 confirmado de errores transitorios y comprueban que la opción afectada se marca [EXPIRO] sin renovación automática.
+- FFprobe no es requisito para mostrar ni seleccionar calidades. La verificación local posterior a la descarga es una comprobación distinta del análisis.
 
 ## Retirada de lógica anterior
 
-Cualquier política, código, prueba, métrica, documentación o workflow que describa o implemente proveedor principal/secundario, fallback automático entre yt-dlp y GenDownload, segunda extracción para inspección, FFprobe como requisito de disponibilidad, o renovación de enlaces antes de una expiración confirmada está obsoleto y debe eliminarse o reescribirse conforme a este documento.
+Cualquier implementación, prueba, documentación o workflow que active proveedor principal/secundario, fallback entre yt-dlp y GenDownload, extracción adicional para inspeccionar metadatos, renovación automática de URLs o FFprobe como requisito de análisis está obsoleto y debe eliminarse o reescribirse conforme a estas reglas.

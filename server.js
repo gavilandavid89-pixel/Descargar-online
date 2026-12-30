@@ -3848,8 +3848,7 @@ app.post('/api/download-audio', async (req, res) => {
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-audio-'));
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'obteniendo audio', percent: 45 });
         // GenDownload: la selección cifrada ya conserva el enlace firmado obtenido
-        // durante /api/formats. No volver a extraer metadatos para una descarga normal.
-        // Solo se consulta de nuevo al proveedor si ese enlace fue rechazado/caducó.
+        // durante el análisis inicial. No volver a extraer ni renovar la URL, incluso si expira.
         const hasStoredGenDownloadSource = tokenEntry.providerName === 'gendownload' &&
             typeof tokenEntry.providerUrl === 'string' &&
             isAllowedGenDownloadStreamUrl(tokenEntry.providerUrl) &&
@@ -4149,8 +4148,7 @@ app.post('/api/download-best', async (req, res) => {
                     transferTimings: received.transferTimings
                 }));
             } else {
-                // YouTube no tiene proveedor secundario: si falla el stream de GenDownload,
-                // se devuelve el error sin intentar una extracción alternativa con yt-dlp.
+                // La opción elegida es la única fuente permitida: devolver el error sin probar otro proveedor.
                 throw providerError;
             }
         }
