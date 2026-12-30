@@ -4024,6 +4024,10 @@ app.post('/api/download-best', async (req, res) => {
             )
             : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
         if (!selected) throw new Error('El formato seleccionado no pertenece a la extracción inicial.');
+        if (!isProviderFormatSelection &&
+            Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected)) {
+            throw new Error('La calidad seleccionada ya no coincide con el permiso original. Vuelve a analizar el enlace.');
+        }
         const selectedHeight = Number(selected.height || getQualityHeight(selected) ||
             requestedTokenEntry.qualityHeight || height || 0);
         let providerDownloadResult = null;
