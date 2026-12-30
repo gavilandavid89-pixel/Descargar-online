@@ -733,6 +733,13 @@ test('las pistas de audio deshabilitan solo el enlace o permiso que expiró', ()
     assert.match(ui, /markAudioPermissionExpired/);
     assert.match(ui, /action\.textContent = expiryLabel/);
 });
+test('el E2E de transcripción clasifica bloqueos upstream 403 y 429 sin usar GenDownload', () => {
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'long-video-transcription.yml'), 'utf8');
+    assert.match(workflow, /HTTP Error 403/);
+    assert.match(workflow, /HTTP Error 429/);
+    assert.match(workflow, /provider:\"yt-dlp\"/);
+    assert.doesNotMatch(workflow, /GenDownload.*transcription|transcription.*GenDownload media stream/);
+});
 test('los permisos temporales vencidos se informan sin confundirlos con URLs [EXPIRO]', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const videoStart = source.indexOf("app.post('/api/download-best'");

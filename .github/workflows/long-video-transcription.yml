@@ -87,7 +87,7 @@ jobs:
           if [ -z "$JOB_ID" ]; then
             docker logs long-video-test > /tmp/long-video-test/container.log 2>&1 || true
             TRANSCRIPTION_LOG="$(sed -n '/\[transcription source started\]/,$p' /tmp/long-video-test/container.log)"
-            if printf '%s' "$TRANSCRIPTION_LOG" | grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot'; then
+            if printf '%s' "$TRANSCRIPTION_LOG" | grep -Eqi 'LOGIN_REQUIRED|Sign in to confirm|confirm you.re not a bot|not a bot|HTTP Error 403|HTTP Error 429|403 Forbidden|429 Too Many Requests|rate limit'; then
               jq -n --argjson httpStatus "$HTTP_STATUS" \
                 '{status:"blocked_by_youtube_access_challenge", httpStatus:$httpStatus, transcriptionStarted:false, provider:"yt-dlp"}' \
                 > /tmp/long-video-test/source-extraction-result.json
