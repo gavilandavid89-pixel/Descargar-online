@@ -63,7 +63,7 @@ test('GenDownload puede entregar directamente un vídeo mudo si el enlace es seg
     assert.doesNotMatch(directBlock, /audio_presence_unverified/);
     assert.match(directBlock, /providerFormat\.rawType|providerFormat\.url/);
     assert.match(directBlock, /sequential_stream_endpoint_requires_server_delivery/);
-    assert.match(server, /res\.redirect\(302, browserDirectUrl\)/);
+    assert.doesNotMatch(server, /res\.redirect\(302, browserDirectUrl\)/, 'los streams secuenciales de GenDownload se entregan desde el servidor');
 });
 
 
