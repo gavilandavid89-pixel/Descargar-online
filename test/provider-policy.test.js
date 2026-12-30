@@ -645,6 +645,19 @@ test('la prueba E2E registra el proveedor de cada formato', () => {
     assert.match(e2e, /providerSelectionConfirmed/);
 });
 
+test('la descarga confirma el mismo proveedor que el análisis y CI ejercita ambas opciones', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
+    assert.match(server, /res\\.setHeader\\('X-Download-Provider', String\\(requestedTokenEntry\\.providerName/);
+    assert.match(e2e, /x-download-provider/);
+    assert.match(e2e, /record\\.download\\.selectedProvider!==EXPECTED_PROVIDER/);
+    assert.match(e2e, /downloadProviderMismatch/);
+    assert.match(workflow, /provider_option: \\[1, 2\\]/);
+    assert.match(workflow, /TEST_DOUYIN_URL: \\$\\{\\{ inputs\\.douyin_url \\|\\| '' \\}\\}/);
+    assert.match(workflow, /TEST_REDDIT_URL: \\$\\{\\{ inputs\\.reddit_url \\|\\| '' \\}\\}/);
+});
+
 test('el runtime de yt-dlp instala una sola copia Python con impersonación curl_cffi', () => {
     const dockerfile = fs.readFileSync(path.join(__dirname, '..', 'Dockerfile'), 'utf8');
     assert.match(dockerfile, /yt-dlp\[default,curl-cffi\]/);
