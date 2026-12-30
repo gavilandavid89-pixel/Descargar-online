@@ -3929,9 +3929,6 @@ app.post('/api/download-audio', async (req, res) => {
                 ? { ...selected, url: tokenEntry.providerUrl }
                 : providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
-            const downloadSelectedTrack = () => downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
-                platform, formatId: selected.formatId
-            });
             let result;
             try {
                 const outcome = await downloadGenDownloadAudioWithRefresh({
@@ -3939,26 +3936,6 @@ app.post('/api/download-audio', async (req, res) => {
                     download: format => downloadGenDownloadAudio(format.url, sourcePath, controller.signal, {
                         platform, formatId: selected.formatId
                     }),
-                    refresh: async () => {
-                        const refreshed = await getGenDownloadInfo(url, platform, controller.signal, {
-                            timeoutMs: 60000, diagnosticId: info?.diagnosticId
-                        });
-                        if (!refreshed?.data || !Array.isArray(refreshed.providerAudioFormats)) {
-                            throw new Error('GenDownload no devolvió pistas de audio válidas al renovar el enlace firmado.');
-                        }
-                        return refreshed;
-                    },
-                    isAllowed: isAllowedGenDownloadStreamUrl,
-                    canRetry: () => !controller.signal.aborted && !clientDisconnected,
-                    onRefreshStart: primaryError => console.warn('[youtube GenDownload audio signed URL refresh]', JSON.stringify({
-                        formatId: selected.formatId,
-                        status: Number.isInteger(primaryError?.status) ? primaryError.status : null,
-                        reason: primaryError?.code || primaryError?.name || 'signed_url_rejected'
-                    })),
-                    onRefreshed: async (_refreshedExternal, refreshedCandidate) => {
-                        providerFormat = refreshedCandidate;
-                        await fs.promises.rm(sourcePath, { force: true }).catch(() => {});
-                    }
                 });
                 result = outcome.result;
                 providerFormat = outcome.format;
@@ -4231,15 +4208,6 @@ app.post('/api/download-best', async (req, res) => {
                         download: current => downloadGenDownloadAudio(current.url, splitAudioPath, downloadAbortController.signal, {
                             platform, formatId: current.formatId
                         }),
-                        refresh: () => getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                            timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
-                        }),
-                        isAllowed: isAllowedGenDownloadStreamUrl,
-                        canRetry: () => !downloadAbortController.signal.aborted && !clientDisconnected,
-                        onRefreshStart: error => console.warn('[video split audio URL refresh]', JSON.stringify({
-                            platform, formatId: initialAudioFormat.formatId,
-                            code: error?.code || error?.status || error?.name || 'refreshable_error'
-                        }))
                     });
                     console.info('[video split audio received]', JSON.stringify({
                         platform, formatId: audioDownload.format.formatId,
