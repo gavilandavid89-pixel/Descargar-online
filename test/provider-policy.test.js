@@ -910,3 +910,22 @@ test('la descarga de audio utiliza el enlace inicial sin renovar ni volver a ext
     assert.equal(result.refreshed, false);
     assert.equal(result.format, initial);
 });
+
+test('ambas opciones permanecen visibles en YouTube y en el perfil del creador', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /id="providerOption1"[^>]*data-provider-option="1"/);
+    assert.match(ui, /id="providerOption2"[^>]*data-provider-option="2"/);
+    assert.match(ui, /id="creatorProviderOption1"[^>]*data-provider-option="1"/);
+    assert.match(ui, /id="creatorProviderOption2"[^>]*data-provider-option="2"/);
+    assert.match(ui, /creatorProviderOption1[^\n]*setProviderOption\(1\)/);
+    assert.match(ui, /creatorProviderOption2[^\n]*setProviderOption\(2\)/);
+    assert.doesNotMatch(ui, /youtubeOnly|option2\.hidden = youtubeOnly/);
+});
+
+test('la interfaz marca [EXPIRO] y bloquea la calidad al vencer el enlace firmado', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /const providerExpiryAt = Number\(format\.providerUrlExpiresAt\) \|\| 0/);
+    assert.match(ui, /label\.textContent\.includes\('\[EXPIRO\]'\)/);
+    assert.match(ui, /action\.disabled = true/);
+    assert.match(ui, /El enlace expiró\. Vuelve a analizar para obtener calidades nuevas\./);
+});
