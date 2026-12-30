@@ -149,6 +149,9 @@ jobs:
 
       - name: Verify distro FFprobe for comparison
         run: /usr/bin/ffprobe -version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install Deno and pinned yt-dlp for the PR server
         run: |
           curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
@@ -160,7 +163,6 @@ jobs:
       - name: Start this PR revision locally
         env:
           PORT: '3000'
-          YTDLP_BINARY: ${{ runner.tool_cache }}/unused
         run: |
           YTDLP_PATH="$(command -v yt-dlp)"
           DENO_PATH="$HOME/.deno/bin/deno"
