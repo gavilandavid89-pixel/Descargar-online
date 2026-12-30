@@ -739,17 +739,14 @@ test('un desafío de inicio de sesión no se clasifica como contenido privado o 
 });
 
 
-test('E2E descarga todas las opciones de audio devueltas después del análisis y conserva diagnóstico por opción', () => {
+test('E2E descarga las pistas de audio iniciales sin FFprobe ni renovación', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /for\(const \[audioIndex,audioSelected\] of audioFormats\.entries\(\)\)/);
+    assert.match(e2e, /for\(let i=0;i<formats\.length;i\+\+\)/);
     assert.match(e2e, /\/api\/download-audio/);
-    assert.match(e2e, /p\.audio\.results\.push\(item\)/);
-    assert.match(e2e, /audioProbe\.streams\?\.find\(stream=>stream\.codec_type==='audio'\)/);
-    assert.match(e2e, /p\.audio\.success=passed===audioFormats\.length/);
-    assert.match(e2e, /p\.audio\.partialSuccess=passed>0&&passed<audioFormats\.length/);
-    assert.match(e2e, /Detalle de cada opción de audio/);
-    assert.match(e2e, /tierHeight>=144&&tierHeight<=699/);
-    assert.match(e2e, /tierHeight>=700&&tierHeight<=1439/);
+    assert.match(e2e, /record\.audio\.results\.push\(item\)/);
+    assert.match(e2e, /postRaw\('\/api\/download-audio'/);
+    assert.doesNotMatch(e2e, /ffprobe|audioProbe|refreshAudio/i);
+    assert.match(e2e, /item\.success=true;item\.bytes=file\.bytes/);
 });
 
 
@@ -833,14 +830,15 @@ test('the interface exposes numbered options above the URL field without naming 
     assert.doesNotMatch(optionMarkup, /GenDownload|yt-dlp/);
 });
 
-test('the chosen numbered option locks both extraction and subsequent download to the same provider', () => {
+test('the chosen numbered option locks extraction and subsequent download to the same provider', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /function getProviderForOption\(platform, optionValue\)/);
+    const policy = fs.readFileSync(path.join(__dirname, '..', 'platform-provider-policy.js'), 'utf8');
+    assert.match(policy, /function getProviderForOption\(platform, optionValue\)/);
     assert.match(server, /getProviderForOption\(platform, providerOption\)/);
     assert.match(server, /selectedProvider === 'gendownload'/);
     assert.match(server, /selectedProvider === 'yt-dlp'/);
     assert.match(server, /requestedTokenEntry\?\.providerName/);
-    assert.match(server, /requestedTokenEntry\?\.providerName \|\| getPlatformProviderPolicy\(platform\)\.primary/);
+    assert.match(server, /requestedTokenEntry\?\.providerName \|\| 'yt-dlp'/);
     assert.match(server, /providerName, expiresAt: permissionExpiresAt/);
 });
 
