@@ -3869,29 +3869,9 @@ app.post('/api/download-audio', async (req, res) => {
                 ? { ...selected, url: tokenEntry.providerUrl }
                 : providerContextByData.get(info)?.providerAudioFormats?.find(f => f.formatId === selected.formatId);
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) throw new Error('El enlace de audio del proveedor caducó. Analiza el vídeo de nuevo.');
-            let result;
-            try {
-                const outcome = await downloadGenDownloadAudioFromInitialUrl({
-                    platform, selected, initialFormat: providerFormat,
-                    download: format => downloadGenDownloadAudio(format.url, sourcePath, controller.signal, {
-                        platform, formatId: selected.formatId
-                    }),
-                });
-                result = outcome.result;
-                providerFormat = outcome.format;
-                if (outcome.refreshed) console.info('[youtube GenDownload audio signed URL refresh success]', JSON.stringify({
-                    formatId: selected.formatId, sourceHost: result.sourceHost,
-                    bytes: result.bytes, elapsedMs: result.elapsedMs
-                }));
-            } catch (refreshError) {
-                console.warn('[GenDownload audio download failed]', JSON.stringify({
-                    platform, formatId: selected.formatId,
-                    code: refreshError?.code || refreshError?.name || 'audio_download_failed',
-                    status: Number.isInteger(refreshError?.status) ? refreshError.status : null,
-                    message: String(refreshError?.message || refreshError).slice(0, 220)
-                }));
-                throw refreshError;
-            }
+            const result = await downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
+                platform, formatId: selected.formatId
+            });
             console.info('[audio provider download]', JSON.stringify({
                 provider: 'gendownload', platform, ext: selected.ext || null,
                 bytes: result.bytes, sourceHost: result.sourceHost
@@ -4039,10 +4019,23 @@ app.post('/api/download-best', async (req, res) => {
         }
         const info = remembered.data;
         const providerContext = remembered.context || providerContextByData.get(info) || null;
+        const selected = (Array.isArray(info.formats) ? info.formats : []).find(item =>
+            String(item.formatId) === String(requestedFormatId)
+        );
+        if (!selected) throw new Error('El formato seleccionado no pertenece a la extracción inicial.');
+        const selectedHeight = Number(selected.height || getQualityHeight(selected) ||
+            requestedTokenEntry.qualityHeight || height || 0);
+        let providerDownloadResult = null;
+
+        if (isProviderFormatSelection) {
             // Provider IDs belong to the exact first extraction. Resolve the selected ID
             // against its retained response; never compare it with a second response.
-            let providerFormat = providerContext?.providerFormats?.find(item =>
-                item.formatId === selected.formatId
+            selected.providerRawSelection = true;
+            selected.qualityUnverified = true;
+            selected.qualityLabel = requestedTokenEntry.rawLabel || selected.quality || selected.label || '';
+            selected.ext = requestedTokenEntry.rawExt || selected.ext;
+            const providerFormat = providerContext?.providerFormats?.find(item =>
+                String(item.formatId) === String(requestedFormatId)
             );
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
@@ -4100,15 +4093,13 @@ app.post('/api/download-best', async (req, res) => {
                         status: 'active', phase: 'descargando pista de audio', percent: 75,
                         message: 'Preparando el audio para combinarlo con el vídeo.'
                     });
-                    const audioDownload = await downloadGenDownloadAudioFromInitialUrl({
-                        platform, selected: initialAudioFormat, initialFormat: initialAudioFormat,
-                        download: current => downloadGenDownloadAudio(current.url, splitAudioPath, downloadAbortController.signal, {
-                            platform, formatId: current.formatId
-                        }),
-                    });
+                    const audioDownload = await downloadGenDownloadAudio(
+                        initialAudioFormat.url, splitAudioPath, downloadAbortController.signal,
+                        { platform, formatId: initialAudioFormat.formatId }
+                    );
                     console.info('[video split audio received]', JSON.stringify({
-                        platform, formatId: audioDownload.format.formatId,
-                        bytes: audioDownload.result.bytes, refreshed: audioDownload.refreshed
+                        platform, formatId: initialAudioFormat.formatId,
+                        bytes: audioDownload.bytes, refreshed: false
                     }));
                 }
                 providerDownloadResult = { outputDir:providerDir, route:'gendownload-secure-server-download',
