@@ -1128,11 +1128,26 @@
                         meta.hidden = details.length === 0;
                         const expiry = document.createElement('span');
                         expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                        const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                        const markExpired = () => {
+                            if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                            if (!label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                            action.disabled = true;
+                            action.textContent = '[EXPIRO]';
+                            action.title = 'El enlace firmado expiró. Vuelve a analizar para obtener un enlace nuevo.';
+                            expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
+                            expiry.hidden = false;
+                        };
+                        const alreadyExpired = providerExpiryAt > 0 && providerExpiryAt <= Date.now();
                         expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
                         expiry.hidden = Boolean(data.cacheMode);
+                        if (alreadyExpired) markExpired();
                         content.append(label, meta, expiry);
                         row.append(content, action);
                         formatsList.appendChild(row);
+                        if (providerExpiryAt > Date.now() && !data.cacheMode) {
+                            setTimeout(markExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                        }
                     });
                 } else {
                     const options = data.downloadOptions && typeof data.downloadOptions === 'object'
