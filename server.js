@@ -1662,7 +1662,7 @@ async function getXPostImageInfo(url, signal = undefined) {
 
 async function getInfo(url, platform, forceRefresh = false, signal = undefined, diagnosticId = undefined, selectedProvider = '') {
     void forceRefresh;
-    const provider = selectedProvider || getPlatformProviderPolicy(platform).primary || 'yt-dlp';
+    const provider = selectedProvider || 'yt-dlp';
     if (!['yt-dlp', 'gendownload'].includes(provider)) throw new Error('Proveedor no válido.');
     console.info('[platform extraction selected]', JSON.stringify({ diagnosticId, platform, provider }));
 
@@ -3914,7 +3914,7 @@ app.post('/api/download-audio', async (req, res) => {
             };
             info = { title: tokenEntry.title || 'audio' };
         } else {
-            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || getPlatformProviderPolicy(platform).primary);
+            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || 'yt-dlp');
             const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
             selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
                 availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
