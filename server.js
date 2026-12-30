@@ -3911,7 +3911,11 @@ app.post('/api/download-audio', async (req, res) => {
             };
             info = { title: tokenEntry.title || 'audio' };
         } else {
-            info = await getInfo(url, platform, true, controller.signal, tokenEntry.diagnosticId, tokenEntry.providerName || 'yt-dlp');
+            const remembered = providerContextByDiagnosticId.get(String(tokenEntry.diagnosticId || ''));
+            if (!remembered || remembered.expiresAt <= Date.now()) {
+                return res.status(410).json({ error: 'El enlace de análisis expiró. Vuelve a analizar para obtener enlaces nuevos.', failureCode: 'ANALYSIS_LINK_EXPIRED' });
+            }
+            info = remembered.data;
             const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
             selected = availableAudioFormats.find(f => String(f.formatId) === tokenEntry.formatId) ||
                 availableAudioFormats.find(f => audioFormatFingerprint(f) === tokenEntry.fingerprint);
