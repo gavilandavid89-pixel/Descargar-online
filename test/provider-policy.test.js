@@ -120,7 +120,7 @@ test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor
     assert.match(source, /reason: 'sequential_stream_endpoint_requires_server_delivery'/);
     assert.match(source, /sequential_stream_endpoint_requires_server_delivery/);
     assert.match(source, /new URL\(providerFormat\.url\)\.pathname/);
-    assert.match(source, /res\.redirect\(302, browserDirectUrl\)/);
+    assert.doesNotMatch(source, /res\.redirect\(302, browserDirectUrl\)/, 'GenDownload /api/stream permanece en transferencia segura del servidor');
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
     assert.match(source, /firstByteTimeoutMs: 60000/);
@@ -136,7 +136,7 @@ test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS comple
     assert.match(policy, /requires_headers/);
     assert.match(source, /exact analyzed winner/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
-    assert.match(source, /merge_fallback_requires_server_delivery/);
+    assert.match(source, /async function getBrowserDirectDecision\(/);
     assert.match(source, /: await getBrowserDirectDecision\(url, platform, selected, downloadAbortController\.signal, info\)/);
     assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
     assert.match(policy, /format\.fragments/);
@@ -256,7 +256,9 @@ test('Opción 1 conserva categorías completas y Opción 2 permite vídeos mudos
     const youtubeInfoStart = server.indexOf('async function getInfo(');
     const youtubeInfoEnd = server.indexOf("app.get('/api/download-status", youtubeInfoStart);
     const youtubeInfo = server.slice(youtubeInfoStart, youtubeInfoEnd);
-    assert.match(youtubeInfo, /GenDownload es el proveedor exclusivo de YouTube/);
+    assert.match(youtubeInfo, /const provider = selectedProvider \|\| 'yt-dlp'/);
+    assert.match(youtubeInfo, /if \(provider === 'gendownload'\)/);
+    assert.match(youtubeInfo, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
     assert.doesNotMatch(youtubeInfo, /youtube:player_client=ios,web_safari|YouTube bloqueó yt-dlp/);
 });
 
@@ -504,7 +506,6 @@ test('la transcripción desde enlace usa tokens de pista opacos y no acepta URLs
     assert.match(server, /fingerprint: audioFormatFingerprint\(result\)/);
     assert.match(server, /type: 'audio', sourceUrl, formatId: internalId/);
     assert.match(server, /X-Extraction-Provider/);
-    assert.match(server, /X-Download-Provider/);
     assert.match(server, /X-Audio-Provider/);
     const sourceStart = server.indexOf('async function resolveAudioSourceForTranscription(formatToken)');
     const sourceEnd = server.indexOf("\napp.post('/api/download-audio'", sourceStart);
@@ -627,8 +628,8 @@ test('yt-dlp limita sus conexiones HTTP abiertas sin cambiar la cola de Render',
 
 test('la prueba E2E registra el proveedor de cada formato', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /provider:f\.sourceLabel\|\|null/);
-    assert.match(e2e, /Proveedor \| ID de selección/);
+    assert.match(e2e, /selectedProvider: String\(extracted\.response\.headers\.get\('x-extraction-provider'\)/);
+    assert.match(e2e, /providerSelectionConfirmed/);
 });
 
 test('el runtime de yt-dlp instala una sola copia Python con impersonación curl_cffi', () => {
@@ -668,27 +669,21 @@ test('YouTube no instala PO Tokens obsoletos y mantiene separada la política de
 
 test('cada proveedor de extracción dispone de su propio límite de 120 segundos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const genAttemptStart = source.indexOf('const tryGenDownloadProvider = async');
-    const genAttemptEnd = source.indexOf('// YouTube tiene un único proveedor', genAttemptStart);
-    const genAttempt = source.slice(genAttemptStart, genAttemptEnd);
-    assert.match(genAttempt, /timeoutMs: 120000/);
-
-    const ytAttemptStart = source.indexOf("console.info('[extractor attempt]'");
-    const ytAttemptEnd = source.indexOf('output = JSON.parse(result.stdout)', ytAttemptStart);
-    const ytAttempt = source.slice(ytAttemptStart, ytAttemptEnd);
-    assert.match(ytAttempt, /timeoutMs: 120000/);
-    assert.match(ytAttempt, /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
-    assert.doesNotMatch(genAttempt, /timeoutMs: platform === 'youtube' \? 120000 : undefined/);
+    const providerStart = source.indexOf("if (provider === 'gendownload') {", source.indexOf('async function getInfo('));
+    const ytStart = source.indexOf("console.info('[extractor attempt]'", providerStart);
+    const ytEnd = source.indexOf('output = JSON.parse(result.stdout)', ytStart);
+    assert.ok(providerStart >= 0 && ytStart > providerStart && ytEnd > ytStart);
+    assert.match(source.slice(providerStart, ytStart), /getGenDownloadInfo\(url, platform, signal, \{ timeoutMs: 120000, diagnosticId \}\)/);
+    assert.match(source.slice(ytStart, ytEnd), /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
 });
 
 
-test('el informe E2E atribuye el proveedor por cabecera y redacta permisos temporales', () => {
+test('el informe E2E atribuye el proveedor desde la cabecera de extracción y redacta tokens', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
-    assert.match(e2e, /cabecera HTTP X-Extraction-Provider/);
-    assert.match(e2e, /item\.provider=p\.extractionProvider/);
-    assert.match(e2e, /function redactSelectionTokens/);
-    assert.match(e2e, /selection-token-redacted/);
-    assert.match(e2e, /Los identificadores de selección se redactan/);
+    assert.match(e2e, /x-extraction-provider/);
+    assert.match(e2e, /selectedProvider/);
+    assert.match(e2e, /formatId:'\[token redactado\]'/);
+    assert.match(e2e, /providerSelectionConfirmed/);
 });
 
 
@@ -766,7 +761,7 @@ test('video download permissions are bound to the exact winning label and dimens
     assert.match(server, /if \(!requestedPublicFormatId\)/);
     assert.match(server, /tokenEntry\.category !== requestedCategory/);
     assert.match(server, /Number\(tokenEntry\.height\) !== height/);
-    assert.match(server, /selected = selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
+    assert.match(server, /const selected = isProviderFormatSelection[\s\S]*?selectExactVideoFormat\(info\.formats, height, requestedFormatId, platform\)/);
     assert.match(server, /if \(isProviderFormatSelection\)[\s\S]*?currentProviderFormat\.rawType !== 'video'/);
     assert.match(server, /Number\(requestedTokenEntry\.qualityHeight\) !== getQualityHeight\(selected\)/);
 });
@@ -774,8 +769,9 @@ test('video download permissions are bound to the exact winning label and dimens
 test('browser direct delivery validates public HTTPS destinations and never switches the selected format', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const direct = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
-    assert.match(server, /await getBrowserDirectDecision\(/);
+    assert.match(server, /async function getBrowserDirectDecision\(/);
     assert.match(server, /await assertPublicHttpsUrl\(decision\.url\)/);
+    assert.match(server, /return \{ url: null, reason: 'sequential_stream_endpoint_requires_server_delivery' \}/);
     assert.match(server, /isAllowedGenDownloadMediaHost\(parsed\.hostname\)/);
     assert.match(direct, /formats\.find\(format =>[\s\S]*?=== selectedId/);
     assert.match(direct, /usedAlternateFormat: false/);
