@@ -1127,13 +1127,22 @@
                         const expiry = document.createElement('span');
                         expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
                         const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                        const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                        const markPermissionExpired = () => {
+                            if (!permissionExpiryAt || permissionExpiryAt > Date.now() || action.disabled) return;
+                            action.disabled = true;
+                            action.textContent = 'Reanalizar';
+                            if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                            expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar.';
+                            expiry.hidden = false;
+                        };
                         const markExpired = () => {
                             if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
                             if (!label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
                             action.disabled = true;
                             action.textContent = '[EXPIRO]';
                             action.title = 'El enlace firmado expiró. Vuelve a analizar para obtener un enlace nuevo.';
-                            expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
+                            expiry.textContent = providerUrlExpired ? 'El enlace del proveedor expiró. Vuelve a analizar para obtener calidades nuevas.' : 'El permiso temporal expiró. Vuelve a analizar para descargar.';
                             expiry.hidden = false;
                         };
                         const alreadyExpired = providerExpiryAt > 0 && providerExpiryAt <= Date.now();
@@ -1145,6 +1154,10 @@
                         formatsList.appendChild(row);
                         if (providerExpiryAt > Date.now() && !data.cacheMode) {
                             setTimeout(markExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                        }
+                        if (permissionExpiryAt > 0 && !data.cacheMode) {
+                            if (permissionExpiryAt <= Date.now()) markPermissionExpired();
+                            else setTimeout(markPermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
                         }
                     });
                 } else {
@@ -1204,6 +1217,19 @@
                         expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
                         expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
                         expiry.hidden = Boolean(data.cacheMode);
+                        const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                        const markSelectionExpired = () => {
+                            if (!permissionExpiryAt || permissionExpiryAt > Date.now() || action.disabled) return;
+                            action.disabled = true;
+                            action.textContent = 'Reanalizar';
+                            if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                            expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar.';
+                            expiry.hidden = false;
+                        };
+                        if (permissionExpiryAt > 0 && !data.cacheMode) {
+                            if (permissionExpiryAt <= Date.now()) markSelectionExpired();
+                            else setTimeout(markSelectionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                        }
                         content.append(label, expiry);
                         row.append(content, action);
                         formatsList.appendChild(row);
@@ -1365,13 +1391,16 @@
                 'error': isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga'
             };
             const providerUrlExpired = data.failureCode === 'PROVIDER_URL_EXPIRED';
+            const analysisLinkExpired = data.failureCode === 'ANALYSIS_LINK_EXPIRED';
             status.textContent = providerUrlExpired
                 ? (isAudio ? 'El enlace de audio expiró' : 'El enlace de esta calidad expiró')
+                : analysisLinkExpired ? 'La selección de descarga expiró'
                 : failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
                 : completed ? (isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada')
                 : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
             hint.textContent = providerUrlExpired
                 ? 'Se marcó como [EXPIRO]. Vuelve a analizar el enlace para obtener enlaces nuevos.'
+                : analysisLinkExpired ? 'Vuelve a analizar el enlace para generar una selección nueva.'
                 : failed ? 'Vuelve a intentarlo.'
                 : completed ? (isAudio ? 'El navegador ya recibió el MP3. Comprueba las descargas.' : 'El navegador ya recibió la descarga. Comprueba las descargas.')
                 : (isAudio ? 'Estamos preparando el MP3.' : 'Estamos preparando el archivo.');
@@ -1386,14 +1415,15 @@
                     bar.classList.add('bg-red-500');
                 }
             }
-            if (providerUrlExpired && data.formatId) {
+            if ((providerUrlExpired || analysisLinkExpired) && data.formatId) {
                 const action = Array.from(document.querySelectorAll('[data-format-id]'))
                     .find(item => item.dataset.formatId === String(data.formatId));
                 if (action) {
                     action.disabled = true;
-                    if (action.classList.contains('quality-row-action') || action.id === 'downloadAudioButton') action.textContent = '[EXPIRO]';
+                    const expiryLabel = providerUrlExpired ? '[EXPIRO]' : '[REANALIZAR]';
+                    if (action.classList.contains('quality-row-action') || action.id === 'downloadAudioButton') action.textContent = expiryLabel;
                     const label = action.querySelector?.('.text-slate-200') || action.parentElement?.querySelector('.quality-row-label');
-                    if (label && !label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                    if (label && !label.textContent.includes(expiryLabel)) label.textContent += ' ' + expiryLabel;
                     const badges = label?.parentElement?.querySelectorAll('.text-slate-400');
                     const expiry = badges?.[badges.length - 1];
                     const audioBadge = action.querySelector?.('.shrink-0');

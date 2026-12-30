@@ -687,6 +687,22 @@ test('las descargas nativas usan un iframe oculto para conservar el estado visua
     assert.match(ui, /form\.target = 'downloadSink'/);
     assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
 });
+test('los permisos temporales vencidos se informan sin confundirlos con URLs [EXPIRO]', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const videoStart = source.indexOf("app.post('/api/download-best'");
+    const videoEnd = source.indexOf("\napp.get('*'", videoStart);
+    const videoRoute = source.slice(videoStart, videoEnd);
+    assert.match(videoRoute, /const failEarly =/);
+    assert.match(videoRoute, /failureCode: 'ANALYSIS_LINK_EXPIRED'/);
+    const audioStart = source.indexOf("app.post('/api/download-audio'");
+    const audioEnd = source.indexOf("\napp.post('/api/download-best'", audioStart);
+    const audioRoute = source.slice(audioStart, audioEnd);
+    assert.match(audioRoute, /const failEarly =/);
+    assert.match(audioRoute, /failureCode: 'ANALYSIS_LINK_EXPIRED'/);
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /data\.failureCode === 'ANALYSIS_LINK_EXPIRED'/);
+    assert.match(ui, /\[SELECCIÓN VENCIDA\]/);
+});
 test('una expiración HTTP 410 marca [EXPIRO] y no renueva el enlace', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf("app.post('/api/download-best'");
