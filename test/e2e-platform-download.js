@@ -285,7 +285,7 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
  p.audio.error=p.audio.failed?('Fallaron '+p.audio.failed+' de '+audioFormats.length+' opciones de audio'):null;
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
- const option=platform==='youtube'?1:PROVIDER_OPTION;
+ const option=PROVIDER_OPTION;
  const started=Date.now();
  const logStartIndex=logs().length;let audioFormats=[];const p={platform,sampleNumber,url:'',status:'FAIL',startedAt:new Date().toISOString(),providerOption:option,selectedProvider:null,providerSelectionConfirmed:false,formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
  report.platforms.push(p);
