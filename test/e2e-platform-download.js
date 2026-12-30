@@ -315,6 +315,7 @@ async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
  p.audio.error=p.audio.failed?('Fallaron '+p.audio.failed+' de '+audioFormats.length+' opciones de audio'):null;
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
+ const option=platform==='youtube'?1:PROVIDER_OPTION;
  const started=Date.now();
  const logStartIndex=logs().length;let audioFormats=[];const p={platform,sampleNumber,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
  report.platforms.push(p);
@@ -324,7 +325,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   // GenDownload's signed /api/stream URLs are sequential and may be consumed by FFprobe.
   // Keep them untouched; the selected file is verified locally after download.
   if(platform==='youtube') p.remoteAnalysis={status:'deferred_until_download',diagnosticOnly:true,reason:'signed stream is not byte-range safe'};
-  const fr=await post('/api/formats',{url:rawUrl,providerOption:PROVIDER_OPTION},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
+  const fr=await post('/api/formats',{url:rawUrl,providerOption:option},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
   collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
    const extractionProvider=String(fr.response.headers.get('x-extraction-provider')||'').toLowerCase();
    if(extractionProvider){
@@ -366,10 +367,11 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
    }
    p.analysisWarmup={status:analysisState?.status||'unknown',completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted};
   }
-  const optionFormats=PROVIDER_OPTION===2?(Array.isArray(info.providerOptions)?info.providerOptions:[]):(Array.isArray(info.formats)?info.formats:[]);
-  p.providerOption=PROVIDER_OPTION;
-  if(PROVIDER_OPTION===2&&Number(info.providerOption)!==2)throw new Error('La API no confirmó providerOption=2.');
-  if(PROVIDER_OPTION===2&&!optionFormats.length)throw new Error('La Opción 2 no devolvió providerOptions para '+platform+'.');
+  const optionFormats=option===2?(Array.isArray(info.providerOptions)?info.providerOptions:[]):(Array.isArray(info.formats)?info.formats:[]);
+  p.providerOption=option;
+  p.requestedProviderOption=PROVIDER_OPTION;
+  if(Number(info.providerOption)!==option)throw new Error('La API no confirmó providerOption=2.');
+  if(option===2&&!optionFormats.length)throw new Error('La Opción 2 no devolvió providerOptions para '+platform+'.');
   p.formats.items=optionFormats.map(fmt);
   p.formats.count=p.formats.items.length;
   collectProviderDiagnostics(p,info.diagnosticId,platform);
@@ -397,7 +399,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
    p.audio.noMuxedVideo=true;
    console.log('SPLIT_TRACK_LAST_RESORT '+platform+' '+JSON.stringify({categories:advertisedCategories.map(([key,format])=>({key,formatId:format.formatId,height:format.height}))}));
   }
-  if(PROVIDER_OPTION!==2&&p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
+  if(option!==2&&p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
    const unverified=p.formats.items.filter(format=>format.metadataVerified!==true||format.qualityUnverified===true||Number(format.width)<=0||Number(format.height)<=0);
    if(unverified.length)throw new Error('GenDownload expuso opciones sin dimensiones y audio verificados');
@@ -409,15 +411,15 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   if(optionFormats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
   if(optionFormats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
 
-  const categoryKey=PROVIDER_OPTION===2?'provider':['twoK','hd','standard'].find(key=>advertisedCategories.some(([candidate])=>candidate===key));
-  const selected=PROVIDER_OPTION===2
+  const categoryKey=option===2?'provider':['twoK','hd','standard'].find(key=>advertisedCategories.some(([candidate])=>candidate===key));
+  const selected=option===2
    ? [...optionFormats].sort((a,b)=>Number(b.height||0)-Number(a.height||0)||Number(b.bitrateKbps||b.videoBitrateKbps||0)-Number(a.bitrateKbps||a.videoBitrateKbps||0))[0]
    : (categoryKey?info.downloadOptions[categoryKey]:null);
   if(!selected)throw new Error('No hay una selección descargable para la opción '+PROVIDER_OPTION+'.');
-  if(PROVIDER_OPTION===2&&!String(selected.formatId||'').trim())throw new Error('La Opción 2 no entregó token de selección.');
+  if(option===2&&!String(selected.formatId||'').trim())throw new Error('La Opción 2 no entregó token de selección.');
   p.formats.selected=fmt(selected);
   const ds=Date.now();
-  const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height),formatId:String(selected.formatId),category:categoryKey,analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
+  const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:option===2?0:Number(selected.height),formatId:String(selected.formatId),category:categoryKey,analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
   p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=response.headers.get('x-download-provider')||p.formats.selectedProvider||null;
   p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
   if(!response.ok){
@@ -441,7 +443,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const audioStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='audio');
-  if(!audioStream&&PROVIDER_OPTION!==2)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
+  if(!audioStream&&option!==2)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
   p.download.audioIntegrated=Boolean(audioStream);
   const selectedHeight=Number(selected.height);
   const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
