@@ -1163,8 +1163,6 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             format.providerReportedWidth = providerFormat?.providerReportedWidth ?? null;
             format.providerReportedHeight = providerFormat?.providerReportedHeight ?? null;
             format.qualityUnverified = !(format.providerReportedHeight);
-            format.metadataVerified = false;
-            format.metadataVerificationPending = false;
         }
 
         if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
@@ -1173,12 +1171,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // Se conserva el tamaño informado por la extracción inicial; el tamaño real se conoce
         // únicamente cuando el usuario descarga el archivo.
         for (const format of providerFormats) {
-            format.probedFilesize = null;
             format.estimatedBitrateKbps = 0;
         }
         for (const format of formats) {
             const providerFormat = providerFormats.find(item => item.formatId === format.formatId);
-            format.filesize = providerFormat?.filesize || undefined;
+            format.filesize = providerFormat?.filesize ?? undefined;
             format.filesizeApprox = Number(format.filesize || 0) > 0;
             format.sizeVerified = false;
             format.estimatedBitrateKbps = 0;
@@ -1683,9 +1680,6 @@ app.post('/api/info', async (req, res) => {
         const data = await getInfo(url, platform, false, undefined, diagnosticId, selectedProvider);
         const providerContext = providerContextByData.get(data) || null;
         if (providerContext) providerContext.diagnosticId = diagnosticId;
-        const analysisJob = platform === 'youtube'
-            ? startGenDownloadAnalysis(url, diagnosticId, providerContext)
-            : null;
 
         if (platform === 'youtube') {
             console.info('[youtube format variants]', JSON.stringify({
@@ -1719,7 +1713,7 @@ app.post('/api/info', async (req, res) => {
             .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider));
         const publicFormats = Array.isArray(data.formats)
             ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
-                .map(format => toPublicFormat(format, data.duration, url, analysisJob?.publicTokens, diagnosticId, extractionProvider))
+                .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider))
             : [];
         const publicData = Array.isArray(data.formats)
             ? {
