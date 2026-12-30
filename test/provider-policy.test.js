@@ -574,13 +574,14 @@ test('la interfaz usa nombres de categoría y conserva la utilidad de dimensione
     assert.match(helper, /H: .* px/);
 });
 
-test('las pruebas reales de descarga usan el servicio Render desplegado y no ejecutan E2E remoto en PR', () => {
+test('las pruebas reales de descarga usan muestras actuales y ejecutan E2E remoto con opción 2 también en PR', () => {
     const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'provider-tests.yml'), 'utf8');
     assert.match(workflow, /pull_request:\s*\n\s*branches:\s*\n\s*- main/);
     const start = workflow.indexOf('  real-download:');
     assert.ok(start >= 0, 'debe existir el job de descargas reales');
     const remoteJob = workflow.slice(start);
-    assert.doesNotMatch(remoteJob, /github\.event_name == 'pull_request'/);
+    assert.match(remoteJob, /github\.event_name == 'pull_request'/);
+    assert.match(remoteJob, /PROVIDER_OPTION: \$\{\{ inputs\.provider_option \|\| '2' \}\}/);
     assert.match(remoteJob, /github\.ref == 'refs\/heads\/main'/);
     assert.match(remoteJob, /Wait for the exact deployed Render revision to stabilize/);
     assert.match(remoteJob, /EXPECTED_RENDER_COMMIT/);
