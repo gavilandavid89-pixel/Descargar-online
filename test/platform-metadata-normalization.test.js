@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {
     getPlatformProviderPolicy,
-    canUseFallback
+    getProviderForOption
 } = require('../platform-provider-policy');
 const { getQualityCategory, getQualityLabel } = require('../download-quality-policy');
 
@@ -49,19 +49,15 @@ const remainingPlatforms = [
     'generic'
 ];
 
-test('las plataformas restantes mantienen yt-dlp primero y GenDownload como respaldo secuencial', () => {
+test('las plataformas restantes no tienen proveedor primario ni respaldo y respetan la opción elegida', () => {
     for (const platform of remainingPlatforms) {
         const policy = getPlatformProviderPolicy(platform);
-        assert.equal(policy.primary, 'yt-dlp', platform);
-        assert.equal(policy.metadataProvider, 'yt-dlp', platform);
-    }
-    for (const platform of remainingPlatforms) {
-        assert.deepEqual(getPlatformProviderPolicy(platform).fallbacks, ['gendownload'], platform);
-        assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
-        assert.equal(canUseFallback(platform, 'cobalt'), false, platform);
+        assert.equal(Object.hasOwn(policy, 'primary'), false, platform);
+        assert.equal(Object.hasOwn(policy, 'fallbacks'), false, platform);
+        assert.equal(getProviderForOption(platform, 1), 'yt-dlp', platform);
+        assert.equal(getProviderForOption(platform, 2), 'gendownload', platform);
     }
 });
-
 test('normaliza formatos de cada plataforma restante aunque falten metadatos opcionales', () => {
     for (const platform of remainingPlatforms) {
         const raw = {
