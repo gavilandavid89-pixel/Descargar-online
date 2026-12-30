@@ -893,6 +893,12 @@ test('la descarga reutiliza el contexto de la extracción inicial sin volver a l
     assert.match(route, /providerContextByDiagnosticId\.get/);
     assert.doesNotMatch(route, /await getInfo\(/);
     assert.doesNotMatch(route, /await getGenDownloadInfo\(/);
+    const audioStart = server.indexOf("app.post('/api/download-audio'");
+    const audioEnd = server.indexOf("app.post('/api/transcription", audioStart);
+    const audioRoute = server.slice(audioStart, audioEnd > audioStart ? audioEnd : audioStart + 30000);
+    assert.match(audioRoute, /providerContextByDiagnosticId\.get/);
+    assert.doesNotMatch(audioRoute, /await getInfo\(/);
+    assert.doesNotMatch(audioRoute, /await getGenDownloadInfo\(/);
 });
 
 test('la descarga de audio utiliza el enlace inicial sin renovar ni volver a extraer', async () => {
