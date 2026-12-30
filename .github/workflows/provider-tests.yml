@@ -206,7 +206,7 @@ jobs:
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
           DOWNLOADER_SERVER_LOG_PATH: /tmp/downloader-server.log
-          PROVIDER_OPTION: ${{ inputs.provider_option || '2' }}
+          PROVIDER_OPTION: ${{ inputs.provider_option || (github.ref == 'refs/heads/main' && '1') || '2' }}
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb' }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || 'https://vt.tiktok.com/ZSsobmdrG/' }}
           TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || 'https://www.instagram.com/share/EMDkDyBbd' }}
