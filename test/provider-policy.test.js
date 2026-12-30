@@ -687,6 +687,11 @@ test('las descargas nativas usan un iframe oculto para conservar el estado visua
     assert.match(ui, /form\.target = 'downloadSink'/);
     assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
 });
+test('una nueva extracción reactiva el botón de audio después de una expiración anterior', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /audioButton\.disabled = Boolean\(data\.cacheMode\)/);
+    assert.match(ui, /audioButtonLabel\.textContent = 'Descargar solo audio \(MP3\)'/);
+});
 test('las pistas de audio deshabilitan solo el enlace o permiso que expiró', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /markSingleProviderExpired/);

@@ -1287,6 +1287,9 @@
             const audioMenu = document.getElementById('audioFormatsMenu');
             const audioChevron = document.getElementById('audioMenuChevron');
             const audioExpiryNotice = document.getElementById('audioExpiryNotice');
+            audioButton.disabled = Boolean(data.cacheMode);
+            const audioButtonLabel = audioButton.querySelector('span');
+            if (audioButtonLabel) audioButtonLabel.textContent = 'Descargar solo audio (MP3)';
             const availableAudioFormats = deduplicateAudioChoices(data.audioFormats);
             audioMenu.replaceChildren();
             audioMenu.classList.add('hidden');
