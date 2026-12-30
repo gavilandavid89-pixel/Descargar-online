@@ -113,6 +113,18 @@ test('yt-dlp conserva el semáforo global y el audio reutiliza la extracción or
     assert.doesNotMatch(audioRoute, /await getInfo\(|await getGenDownloadInfo\(/);
     assert.match(source, /await runBinary\(args, \{ timeoutMs: 12 \* 60 \* 1000, signal: controller\.signal \}\)/);
 });
+test('TikTok reutiliza la URL del análisis inicial y no vuelve a extraer al descargar', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = source.indexOf('async function downloadTikTokDirect(');
+    const end = source.indexOf('\nasync function ', start + 10);
+    const direct = source.slice(start, end > start ? end : undefined);
+    assert.ok(start >= 0 && end > start);
+    assert.match(direct, /providerContext\?\.mediaByFormat\?\.get\(formatId\)/);
+    assert.doesNotMatch(direct, /getTikTokWebInfo\(/);
+    assert.match(source, /downloadTikTokDirect\(url, formatId, outputTemplate, signal, providerContext\)/);
+    assert.match(source, /downloadWithHeight\(url, platform, selected, outputTemplate, downloadAbortController\.signal, providerContext\)/);
+});
+
 test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /async function downloadGenDownloadVideo\(url, destination, signal, options = \{\}\)/);
