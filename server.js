@@ -648,11 +648,10 @@ async function getTikTokWebInfo(url, parentSignal) {
     }
 }
 
-async function downloadTikTokDirect(url, formatId, outputTemplate, parentSignal) {
-    // Las URLs firmadas pueden expirar entre análisis y descarga: obtener una nueva
-    // respuesta del proveedor dentro de esta operación y no guardarla por URL.
-    const refreshedInfo = await getTikTokWebInfo(url, parentSignal);
-    const media = providerContextByData.get(refreshedInfo)?.mediaByFormat.get(formatId);
+async function downloadTikTokDirect(url, formatId, outputTemplate, parentSignal, providerContext = null) {
+    // Reutilizar exclusivamente la URL obtenida en el análisis inicial.
+    // Si el enlace firmado expiró, se informa al usuario; nunca se reextrae.
+    const media = providerContext?.mediaByFormat?.get(formatId);
     if (!media || !isTikTokMediaUrl(media.url)) throw new Error('El enlace multimedia de TikTok caducó o ya no es válido. Vuelve a analizar el vídeo.');
     const timeout = createTimeoutSignal(parentSignal, 12 * 60 * 1000);
     const baseName = path.basename(outputTemplate).replace('.%(ext)s', '');
@@ -2955,7 +2954,7 @@ function validHeight(value) {
     return Number.isInteger(n) && n >= 1 && n <= 4320;
 }
 
-async function downloadWithHeight(url, platform, selected, outputTemplate, signal = undefined) {
+async function downloadWithHeight(url, platform, selected, outputTemplate, signal = undefined, providerContext = null) {
     const height = Number(selected.height);
     const formatId = String(selected.formatId || '');
     if (!Number.isInteger(height) || height < 0 || (height === 0 && !formatId)) throw new Error('La opción seleccionada no es válida. Vuelve a analizar el enlace.');
@@ -2964,7 +2963,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     }
 
     if (platform === 'tiktok' && formatId.startsWith('tiktok-direct-')) {
-        return downloadTikTokDirect(url, formatId, outputTemplate, signal);
+        return downloadTikTokDirect(url, formatId, outputTemplate, signal, providerContext);
     }
 
     // Una única ruta y un único formato seleccionado. No sustituirlo por otra
@@ -4137,7 +4136,7 @@ app.post('/api/download-best', async (req, res) => {
         }
 
         updateDownloadJob(jobId, { status: 'active', phase: 'obteniendo video', percent: 65 });
-        const downloadResult = providerDownloadResult || await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal);
+        const downloadResult = providerDownloadResult || await downloadWithHeight(url, platform, selected, outputTemplate, downloadAbortController.signal, providerContext);
         updateDownloadJob(jobId, { status: 'active', phase: 'preparando video', percent: 85 });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
