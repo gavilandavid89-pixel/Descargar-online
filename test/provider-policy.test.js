@@ -164,7 +164,7 @@ test('el reempaquetado MP4 usa temporales, límites, protocolos locales y copia 
 test('yt-dlp conserva formatos de vídeo con dimensiones aunque falte el códec', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function normalizeFormats(');
-    const end = source.indexOf('\\nfunction normalizeAudioFormats', start);
+    const end = source.indexOf('\nfunction normalizeAudioFormats', start);
     const block = source.slice(start, end);
     assert.match(block, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
     assert.match(block, /_normalizedWidth: width/);
