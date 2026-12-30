@@ -861,7 +861,7 @@ test('las opciones de proveedor son fijas e independientes de la plataforma', ()
     for (const policy of Object.values(require('../platform-provider-policy').PLATFORM_PROVIDER_POLICIES)) {
         assert.equal(Object.hasOwn(policy, 'fallbacks'), false);
     }
-    assert.equal(getPlatformProviderPolicy('youtube').primary, 'gendownload');
+    assert.equal(Object.hasOwn(getPlatformProviderPolicy('youtube'), 'primary'), false);
 });
 
 test('getInfo ejecuta solo el proveedor elegido y no contiene fallback automático', () => {
