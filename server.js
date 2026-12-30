@@ -3825,19 +3825,23 @@ async function resolveAudioSourceForTranscription(formatToken) {
 }
 
 app.post('/api/download-audio', async (req, res) => {
-    const url = normalizeUrl(req.body?.url);
+    const jobId = String(req.body?.jobId || '');
     const token = String(req.body?.formatId || '');
+    const validJobId = !jobId || /^[a-f0-9]{16,32}$/i.test(jobId);
+    if (!validJobId) return res.status(400).json({ error: 'ID de descarga no válido.' });
+    const failEarly = (status, message, failureCode = 'DOWNLOAD_REQUEST_INVALID') => {
+        if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'error', phase: 'error', percent: 0, formatId: token || null, failureCode, message });
+        return res.status(status).json({ error: message, failureCode, ...(token ? { formatId: token } : {}) });
+    };
+    const url = normalizeUrl(req.body?.url);
     const tokenEntry = readSelectionToken(token, getSelectionTokenSecret(), 'audio');
-    if (!url || !tokenEntry || tokenEntry.sourceUrl !== url) {
-        return res.status(400).json({ error: 'La selección de audio caducó. Analiza el enlace otra vez.' });
-    }
+    if (!url) return failEarly(400, 'URL no válida.', 'INVALID_URL');
+    if (!tokenEntry || tokenEntry.sourceUrl !== url) return failEarly(410, 'La selección de audio expiró. Analiza el enlace otra vez.', 'ANALYSIS_LINK_EXPIRED');
     try { await assertPublicHttpUrl(url); }
-    catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
+    catch (error) { return failEarly(400, error.message || 'El enlace debe apuntar a un servidor público.', 'INVALID_URL'); }
     const platform = detectPlatform(url);
     const analysisId = String(req.body?.analysisId || '');
     if (/^[a-f0-9]{12}$/i.test(analysisId) && genDownloadAnalysisJobs.get(analysisId)?.url === url) cancelGenDownloadAnalysis(analysisId, 'download_started');
-    const jobId = String(req.body?.jobId || '');
-    if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10, formatId: token });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
@@ -3863,7 +3867,9 @@ app.post('/api/download-audio', async (req, res) => {
         } else {
             const remembered = providerContextByDiagnosticId.get(String(tokenEntry.diagnosticId || ''));
             if (!remembered || remembered.expiresAt <= Date.now()) {
-                return res.status(410).json({ error: 'El enlace de análisis expiró. Vuelve a analizar para obtener enlaces nuevos.', failureCode: 'ANALYSIS_LINK_EXPIRED' });
+                const message = 'El enlace de análisis expiró. Vuelve a analizar para obtener enlaces nuevos.';
+                updateDownloadJob(jobId, { kind: 'audio', status: 'error', phase: 'error', failureCode: 'ANALYSIS_LINK_EXPIRED', formatId: token, message });
+                return res.status(410).json({ error: message, failureCode: 'ANALYSIS_LINK_EXPIRED', formatId: token });
             }
             info = remembered.data;
             const availableAudioFormats = deduplicateAudioFormats(info.audioFormats);
@@ -3963,52 +3969,39 @@ app.post('/api/download-audio', async (req, res) => {
 });
 
 app.post('/api/download-best', async (req, res) => {
+    const jobId = String(req.body?.jobId || '');
+    const requestedPublicFormatId = String(req.body?.formatId || '');
+    const validJobId = !jobId || /^[a-f0-9]{16,32}$/i.test(jobId);
+    if (!validJobId) return res.status(400).json({ error: 'ID de descarga no válido.' });
+    const failEarly = (status, message, failureCode = 'DOWNLOAD_REQUEST_INVALID') => {
+        if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'error', phase: 'error', percent: 0, formatId: requestedPublicFormatId || null, failureCode, message });
+        return res.status(status).json({ error: message, failureCode, ...(requestedPublicFormatId ? { formatId: requestedPublicFormatId } : {}) });
+    };
     const url = normalizeUrl(req.body?.url);
     const height = Number(req.body?.height);
-    const requestedPublicFormatId = String(req.body?.formatId || '');
     const requestedCategory = String(req.body?.category || '');
     let requestedFormatId = '';
     let requestedTokenEntry = null;
-    if (!requestedPublicFormatId) {
-        return res.status(400).json({ error: 'Selecciona una de las calidades ganadoras disponibles en el análisis.' });
-    }
+    if (!url) return failEarly(400, 'URL no válida.', 'INVALID_URL');
+    if (!requestedPublicFormatId) return failEarly(400, 'Selecciona una de las calidades ganadoras disponibles en el análisis.', 'INVALID_SELECTION');
     const tokenEntry = readSelectionToken(requestedPublicFormatId, getSelectionTokenSecret(), 'video');
-    if (!tokenEntry || tokenEntry.sourceUrl !== url ||
-        tokenEntry.category !== requestedCategory || Number(tokenEntry.height) !== height) {
-        return res.status(400).json({ error: 'La selección de calidad caducó o no coincide con la opción elegida. Analiza el enlace otra vez.' });
+    if (!tokenEntry || tokenEntry.sourceUrl !== url || tokenEntry.category !== requestedCategory || Number(tokenEntry.height) !== height) {
+        return failEarly(410, 'La selección de calidad expiró o no coincide con la opción elegida. Analiza el enlace otra vez.', 'ANALYSIS_LINK_EXPIRED');
     }
-    const isProviderFormatSelection = tokenEntry.selectionMode === 'provider-format' &&
-        tokenEntry.providerName === 'gendownload' && tokenEntry.category === 'provider' &&
-        requestedCategory === 'provider' && height === 0;
-    if (!['yt-dlp', 'gendownload'].includes(String(tokenEntry.providerName || ''))) {
-        return res.status(400).json({ error: 'El permiso no identifica un proveedor válido. Vuelve a analizar el enlace.' });
-    }
-    if (tokenEntry.providerName === 'gendownload' && !isProviderFormatSelection) {
-        return res.status(400).json({ error: 'La opción GenDownload debe descargarse desde su formato original. Vuelve a analizar el enlace.' });
-    }
-    if (tokenEntry.providerName === 'yt-dlp' && tokenEntry.selectionMode === 'provider-format') {
-        return res.status(400).json({ error: 'El formato no corresponde al proveedor seleccionado.' });
-    }
+    const isProviderFormatSelection = tokenEntry.selectionMode === 'provider-format' && tokenEntry.providerName === 'gendownload' && tokenEntry.category === 'provider' && requestedCategory === 'provider' && height === 0;
+    if (!['yt-dlp', 'gendownload'].includes(String(tokenEntry.providerName || ''))) return failEarly(400, 'El permiso no identifica un proveedor válido. Vuelve a analizar el enlace.', 'PROVIDER_SELECTION_MISMATCH');
+    if (tokenEntry.providerName === 'gendownload' && !isProviderFormatSelection) return failEarly(400, 'La opción GenDownload debe descargarse desde su formato original. Vuelve a analizar el enlace.', 'PROVIDER_SELECTION_MISMATCH');
+    if (tokenEntry.providerName === 'yt-dlp' && tokenEntry.selectionMode === 'provider-format') return failEarly(400, 'El formato no corresponde al proveedor seleccionado.', 'PROVIDER_SELECTION_MISMATCH');
     requestedFormatId = tokenEntry.formatId;
     requestedTokenEntry = tokenEntry;
-
-    if (!url) return res.status(400).json({ error: 'URL no válida.' });
     try { await assertPublicHttpUrl(url); }
-    catch (error) { return res.status(400).json({ error: error.message || 'El enlace debe apuntar a un servidor público.' }); }
+    catch (error) { return failEarly(400, error.message || 'El enlace debe apuntar a un servidor público.', 'INVALID_URL'); }
     const tokenHasPartialDimension = height === 0 && Number(requestedTokenEntry?.qualityHeight || 0) >= 144;
-    const tokenHasTextQuality = height === 0 && (
-        ['standard', 'hd', 'twoK', 'unverified'].includes(String(requestedTokenEntry?.qualityClass || '')) ||
-        isProviderFormatSelection
-    );
+    const tokenHasTextQuality = height === 0 && (['standard', 'hd', 'twoK', 'unverified'].includes(String(requestedTokenEntry?.qualityClass || '')) || isProviderFormatSelection);
     const tokenIsNullQuality = requestedCategory === 'null' && Number(requestedTokenEntry?.qualityHeight || 0) === 0;
-    if (!validHeight(height) && !tokenHasPartialDimension && !tokenHasTextQuality && !tokenIsNullQuality) return res.status(400).json({ error: 'Calidad no válida. Vuelve a analizar el vídeo.' });
-    if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) {
-        return res.status(400).json({ error: 'La pista seleccionada no es válida. Vuelve a analizar el vídeo.' });
-    }
-
+    if (!validHeight(height) && !tokenHasPartialDimension && !tokenHasTextQuality && !tokenIsNullQuality) return failEarly(400, 'Calidad no válida. Vuelve a analizar el vídeo.', 'INVALID_SELECTION');
+    if (requestedFormatId && !/^[\w.-]{1,200}$/.test(requestedFormatId)) return failEarly(400, 'La pista seleccionada no es válida. Vuelve a analizar el vídeo.', 'INVALID_SELECTION');
     const platform = detectPlatform(url);
-    const jobId = String(req.body?.jobId || '');
-    if (jobId && !/^[a-f0-9]{16,32}$/i.test(jobId)) return res.status(400).json({ error: 'ID de descarga no válido.' });
     if (jobId) updateDownloadJob(jobId, { kind: 'video', status: 'active', phase: 'conectando al servidor', percent: 10, formatId: requestedPublicFormatId });
     const requestStartedAt = Date.now();
     let clientDisconnected = false;
@@ -4048,7 +4041,9 @@ app.post('/api/download-best', async (req, res) => {
         // provider again just because the user pressed a quality button.
         const remembered = providerContextByDiagnosticId.get(String(requestedTokenEntry?.diagnosticId || ''));
         if (!remembered || remembered.expiresAt <= Date.now()) {
-            return res.status(410).json({ error: 'El enlace de análisis expiró. Vuelve a analizarlo para obtener enlaces nuevos.', failureCode: 'ANALYSIS_LINK_EXPIRED' });
+            const message = 'El enlace de análisis expiró. Vuelve a analizarlo para obtener enlaces nuevos.';
+            updateDownloadJob(jobId, { kind: 'video', status: 'error', phase: 'error', failureCode: 'ANALYSIS_LINK_EXPIRED', formatId: requestedPublicFormatId, message });
+            return res.status(410).json({ error: message, failureCode: 'ANALYSIS_LINK_EXPIRED', formatId: requestedPublicFormatId });
         }
         const info = remembered.data;
         const providerContext = remembered.context || providerContextByData.get(info) || null;
