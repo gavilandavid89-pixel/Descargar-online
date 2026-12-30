@@ -687,6 +687,13 @@ test('las descargas nativas usan un iframe oculto para conservar el estado visua
     assert.match(ui, /form\.target = 'downloadSink'/);
     assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
 });
+test('los scripts inline de la interfaz compilan sin errores de sintaxis', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)]
+        .filter(([, attrs, body]) => !/\\bsrc\\s*=/.test(attrs) && !/type\\s*=\\s*['\"]application\\/ld\\+json/i.test(attrs) && body.trim());
+    assert.ok(scripts.length > 0);
+    scripts.forEach(([, , body], index) => new vm.Script(body, { filename: 'public/index.html#inline-' + index }));
+});
 test('una nueva extracción reactiva el botón de audio después de una expiración anterior', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(ui, /audioButton\.disabled = Boolean\(data\.cacheMode\)/);
