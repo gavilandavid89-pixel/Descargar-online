@@ -34,17 +34,17 @@ const YTDLP_BINARY = process.env.YTDLP_BINARY || '/usr/local/bin/yt-dlp';
 const TIKTOK_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36 OPR/118.0.0.0';
 const GENDOWNLOAD_STREAM_USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
 const PUBLIC_FORMAT_PERMISSION_TTL_MS = 5 * 60 * 1000;
-// Audio choices must survive a long video download; the source metadata can be refreshed on use.
+// Audio selections retain their original extraction context for the token lifetime.
 const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
-// Contexto efímero ligado al objeto de una extracción concreta. No indexa por URL
-// ni conserva resultados entre peticiones; desaparece cuando el objeto se libera.
+// Contexto temporal por diagnóstico para reutilizar exactamente la primera extracción
+// durante la vigencia de los permisos de vídeo/audio, sin volver a consultar al proveedor.
 const providerContextByData = new WeakMap();
 const providerContextByDiagnosticId = new Map();
 function rememberProviderContext(diagnosticId, data, context) {
     if (!diagnosticId) return;
     const now = Date.now();
     for (const [key, entry] of providerContextByDiagnosticId) if (entry.expiresAt <= now) providerContextByDiagnosticId.delete(key);
-    providerContextByDiagnosticId.set(String(diagnosticId), { data, context, expiresAt: now + PUBLIC_FORMAT_PERMISSION_TTL_MS });
+    providerContextByDiagnosticId.set(String(diagnosticId), { data, context, expiresAt: now + AUDIO_SELECTION_TOKEN_TTL_MS });
     while (providerContextByDiagnosticId.size > 2048) providerContextByDiagnosticId.delete(providerContextByDiagnosticId.keys().next().value);
 }
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
