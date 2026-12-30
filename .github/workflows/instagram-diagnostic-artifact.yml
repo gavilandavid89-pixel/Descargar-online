@@ -168,7 +168,14 @@ jobs:
               const formatsData = JSON.parse(formatsText);
               evidence.formatsResponse = { providerOption: formatsData.providerOption ?? null, selectedProvider: formatsData.selectedProvider || formatsData.provider || null };
               if (Number(formatsData.providerOption) !== Number(process.env.PROVIDER_OPTION || 2)) throw new Error('La API no confirmó providerOption=2; no se acepta esta ejecución como prueba de Opción 2.');
-              const formats = (Array.isArray(formatsData.formats) ? formatsData.formats : []).map(cleanFormat);
+              const sourceFormats = Number(process.env.PROVIDER_OPTION || 2) === 2
+                ? (Array.isArray(formatsData.providerOptions) ? formatsData.providerOptions : [])
+                : (Array.isArray(formatsData.formats) ? formatsData.formats : []);
+              const formats = sourceFormats.map(f => cleanFormat({
+                ...f, quality: f.quality || f.label || null,
+                height: Number(f.height || 0), width: Number(f.width || 0),
+                vcodec: f.vcodec || f.videoCodec || null, acodec: f.acodec || f.audioCodec || null
+              }));
               if (!formats.length) throw new Error('La web no devolvió formatos descargables.');
               evidence.formats = formats;
 
@@ -189,6 +196,7 @@ jobs:
                 )[0];
               }
               if (!selected || !Number.isFinite(Number(selected.height))) throw new Error('No se pudo determinar la variante seleccionada.');
+              if (Number(process.env.PROVIDER_OPTION || 2) === 2 && !String(selected.formatId || '').trim()) throw new Error('La Opción 2 no devolvió un token de selección válido.');
               evidence.selection = {
                 source: requestedFormatId ? 'manual_format_id' : requestedHeightInput ? 'highest_bitrate_at_requested_height' : 'highest_detected_height_then_bitrate',
                 requestedHeight: requestedHeightInput ? Number(requestedHeightInput) : null,
@@ -198,7 +206,7 @@ jobs:
               fs.writeFileSync(jsonPath, JSON.stringify(evidence, null, 2));
 
               const downloadRes = await postJson('/api/download-best', {
-                url: canonicalUrl, height: Number(selected.height),
+                url: canonicalUrl, height: Number(selected.height || 0), category: Number(process.env.PROVIDER_OPTION || 2) === 2 ? 'provider' : undefined,
                 formatId: String(selected.formatId || ''), jobId: downloadJobId
               });
               if (!downloadRes.ok) {
@@ -234,7 +242,7 @@ jobs:
               const audioStream = (media.streams || []).find(s => s.codec_type === 'audio') || {};
               const stat = fs.statSync(videoPath);
               evidence.download = {
-                httpContentType: contentType, requestedHeightHeader: downloadRes.headers.get('x-requested-height'),
+                provider: downloadRes.headers.get('x-download-provider'), httpContentType: contentType, requestedHeightHeader: downloadRes.headers.get('x-requested-height'),
                 actualHeightHeader: downloadRes.headers.get('x-actual-height'),
                 bytes: stat.size, sha256: hash.digest('hex'), file: path.basename(videoPath)
               };
@@ -274,6 +282,7 @@ jobs:
                 '## Selección y descarga', '',
                 '- Criterio: ' + evidence.selection.source,
                 '- Formato seleccionado: ' + fmt(selected.formatId),
+                '- Proveedor de descarga confirmado: ' + fmt(evidence.download.provider),
                 '- Calidad solicitada: ' + fmt(selected.quality) + ' (' + selected.width + '×' + selected.height + ')',
                 '- Tamaño final: ' + (stat.size / 1048576).toFixed(2) + ' MiB',
                 '- SHA-256: ' + evidence.download.sha256,
