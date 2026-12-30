@@ -350,6 +350,12 @@
             </div>
         </header>
 
+        <div id="creatorProviderOptions" class="mb-4 flex items-center gap-2" role="group" aria-label="Elige el proveedor para analizar y descargar publicaciones del creador">
+            <span class="mr-1 text-xs text-slate-400">Proveedor:</span>
+            <button type="button" id="creatorProviderOption1" data-provider-option="1" aria-pressed="true" class="provider-option bg-indigo-600 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 1</button>
+            <button type="button" id="creatorProviderOption2" data-provider-option="2" aria-pressed="false" class="provider-option bg-slate-900/80 border border-slate-700 text-slate-300 font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 2</button>
+        </div>
+
         <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Orden de publicaciones">
                 <button type="button" data-creator-sort="recent" class="border-0 bg-transparent px-0 py-2 text-sm font-semibold text-amber-200">Más recientes</button>
@@ -629,19 +635,10 @@
                 button.classList.toggle('text-slate-300', !selected);
             });
         }
-        function refreshProviderOptionVisibility() {
-            const value = document.getElementById('videoUrl')?.value || '';
-            let host = '';
-            try { host = new URL(value).hostname.toLowerCase().replace(/^www\\./, ''); } catch {}
-            const option2 = document.getElementById('providerOption2');
-            const youtubeOnly = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com');
-            if (option2) option2.hidden = youtubeOnly;
-            if (youtubeOnly && selectedProviderOption === 2) setProviderOption(1);
-        }
         document.getElementById('providerOption1')?.addEventListener('click', () => setProviderOption(1));
         document.getElementById('providerOption2')?.addEventListener('click', () => setProviderOption(2));
-        document.getElementById('videoUrl')?.addEventListener('input', refreshProviderOptionVisibility);
-        refreshProviderOptionVisibility();
+        document.getElementById('creatorProviderOption1')?.addEventListener('click', () => setProviderOption(1));
+        document.getElementById('creatorProviderOption2')?.addEventListener('click', () => setProviderOption(2));
 
         async function analizarVideo(e) {
             e.preventDefault();
