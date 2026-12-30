@@ -868,7 +868,7 @@ test('getInfo ejecuta solo el proveedor elegido y no contiene fallback automáti
     const end = server.indexOf("\napp.get('/api/download-status", start);
     assert.ok(start >= 0 && end > start);
     const getInfo = server.slice(start, end);
-    assert.match(getInfo, /selectedProvider \|\| getPlatformProviderPolicy\(platform\)\.primary/);
+    assert.match(getInfo, /selectedProvider \|\| 'yt-dlp'/);
     assert.match(getInfo, /if \(provider === 'gendownload'\)/);
     assert.match(getInfo, /runYtDlp\(extractArgs/);
     assert.doesNotMatch(getInfo, /tryIndependentProviderFallback|tryGenDownloadProvider|shouldFallback|fallbacks/);
