@@ -1665,7 +1665,15 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
 
     if (provider === 'gendownload') {
         const startedAt = Date.now();
-        const external = await getGenDownloadInfo(url, platform, signal, { timeoutMs: 120000, diagnosticId });
+        let external;
+        try {
+            external = await getGenDownloadInfo(url, platform, signal, { timeoutMs: 120000, diagnosticId });
+        } catch (error) {
+            if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
+                status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+            });
+            throw error;
+        }
         if (!external?.data || !Array.isArray(external.providerFormats)) {
             if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
                 status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
@@ -1708,6 +1716,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         output = JSON.parse(result.stdout);
     } catch (error) {
         const detail = String(error?.stderr || error?.message || '');
+        if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
+            status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
+        });
         console.warn('[provider extraction failed]', JSON.stringify({
             diagnosticId, platform, provider, name: error?.name, code: error?.code,
             message: detail.slice(0, 1200)
