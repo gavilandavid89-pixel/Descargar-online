@@ -16,7 +16,6 @@ const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAl
 const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
-const { downloadGenDownloadAudioFromInitialUrl } = require('./gendownload-audio-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
 const { readProviderErrorSummary } = require('./gendownload-error-response');
@@ -4019,9 +4018,11 @@ app.post('/api/download-best', async (req, res) => {
         }
         const info = remembered.data;
         const providerContext = remembered.context || providerContextByData.get(info) || null;
-        const selected = (Array.isArray(info.formats) ? info.formats : []).find(item =>
-            String(item.formatId) === String(requestedFormatId)
-        );
+        const selected = isProviderFormatSelection
+            ? (Array.isArray(info.formats) ? info.formats : []).find(item =>
+                String(item.formatId) === String(requestedFormatId)
+            )
+            : selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
         if (!selected) throw new Error('El formato seleccionado no pertenece a la extracción inicial.');
         const selectedHeight = Number(selected.height || getQualityHeight(selected) ||
             requestedTokenEntry.qualityHeight || height || 0);
@@ -4034,9 +4035,23 @@ app.post('/api/download-best', async (req, res) => {
             selected.qualityUnverified = true;
             selected.qualityLabel = requestedTokenEntry.rawLabel || selected.quality || selected.label || '';
             selected.ext = requestedTokenEntry.rawExt || selected.ext;
-            const providerFormat = providerContext?.providerFormats?.find(item =>
+            const currentProviderFormat = providerContext?.providerFormats?.find(item =>
                 String(item.formatId) === String(requestedFormatId)
             );
+            if (!currentProviderFormat || currentProviderFormat.rawType !== 'video') {
+                throw new Error('El formato original de GenDownload ya no está disponible.');
+            }
+            const currentLabel = String(currentProviderFormat.label || selected.quality || selected.label || '').trim();
+            const currentExt = String(currentProviderFormat.ext || selected.ext || '').trim().toLowerCase();
+            const currentFingerprint = audioFormatFingerprint({
+                label: currentLabel, ext: currentExt, rawMetadata: currentProviderFormat.rawMetadata || {}
+            });
+            if (currentLabel !== String(requestedTokenEntry.rawLabel || '').trim() ||
+                currentExt !== String(requestedTokenEntry.rawExt || '').trim().toLowerCase() ||
+                currentFingerprint !== String(requestedTokenEntry.rawFingerprint || '')) {
+                throw new Error('Los metadatos originales cambiaron desde el análisis. Vuelve a analizar el enlace.');
+            }
+            const providerFormat = currentProviderFormat;
             if (!providerFormat || !isAllowedGenDownloadStreamUrl(providerFormat.url)) {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
             }
