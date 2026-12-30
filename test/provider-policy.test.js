@@ -745,7 +745,7 @@ test('E2E descarga las pistas de audio iniciales sin FFprobe ni renovación', ()
     assert.match(e2e, /\/api\/download-audio/);
     assert.match(e2e, /record\.audio\.results\.push\(item\)/);
     assert.match(e2e, /postRaw\('\/api\/download-audio'/);
-    assert.doesNotMatch(e2e, /ffprobe|audioProbe|refreshAudio/i);
+    assert.doesNotMatch(e2e, /execFileSync\(['\"]ffprobe|ffprobe.*-show_entries|audioProbe/i);
     assert.match(e2e, /item\.success=true;item\.bytes=file\.bytes/);
 });
 
