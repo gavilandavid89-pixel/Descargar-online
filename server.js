@@ -2623,8 +2623,9 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     for (const key of keys) if (Object.prototype.hasOwnProperty.call(raw, key)) return raw[key];
                     return fallback;
                 };
-                const labelValue = rawField(['label', 'quality', 'resolution'], providerFormat.label ?? internalFormat.quality);
-                const label = labelValue === undefined || labelValue === null ? '' : String(labelValue);
+                const labelValue = [raw.label, raw.quality, raw.resolution, providerFormat.label, internalFormat.quality]
+                    .find(value => value !== undefined && value !== null && String(value).trim());
+                const label = labelValue === undefined ? '' : String(labelValue);
                 if (!label.trim()) return null;
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
@@ -2642,6 +2643,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
                 const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
                 const filesize = rawField(['filesize'], providerFormat.filesize ?? internalFormat.filesize);
+                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
@@ -2688,6 +2690,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     ...(formatNote !== undefined ? { formatNote } : {}),
                     ...(technicalExtras.length ? { technicalExtras } : {}),
                     ...(filesize !== undefined ? { filesize } : {}),
+                    ...(filesizeApprox !== undefined ? { filesizeApprox } : {}),
                     rawFingerprint,
                     permissionExpiresAt,
                     providerUrlExpiresAt: providerFormat.providerUrlExpiresAt || null
@@ -4078,7 +4081,8 @@ app.post('/api/download-best', async (req, res) => {
                 throw new Error('El formato original de GenDownload ya no está disponible.');
             }
             const currentRawMetadata = currentProviderFormat.rawMetadata && typeof currentProviderFormat.rawMetadata === 'object' ? currentProviderFormat.rawMetadata : {};
-            const currentLabelValue = currentRawMetadata.label ?? currentRawMetadata.quality ?? currentRawMetadata.resolution ?? currentProviderFormat.label ?? selected.quality ?? selected.label ?? '';
+            const currentLabelValue = [currentRawMetadata.label, currentRawMetadata.quality, currentRawMetadata.resolution, currentProviderFormat.label, selected.quality, selected.label]
+                .find(value => value !== undefined && value !== null && String(value).trim());
             const currentLabel = currentLabelValue === undefined || currentLabelValue === null ? '' : String(currentLabelValue);
             const currentExt = String(currentProviderFormat.ext || selected.ext || '').trim().toLowerCase();
             const currentFingerprint = audioFormatFingerprint({

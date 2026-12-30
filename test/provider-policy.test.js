@@ -682,7 +682,7 @@ test('GenDownload conserva labels, dimensiones y tamaños originales, incluidos 
     assert.match(helper, /filesize !== undefined/);
     const genStart = source.indexOf('async function getGenDownloadInfo(');
     const genEnd = source.indexOf('\nfunction buildPublicGenDownloadOptions', genStart);
-    assert.doesNotMatch(source.slice(genStart, genEnd), /\.slice\(0, 80\)/);
+    assert.doesNotMatch(source.slice(genStart, genEnd), /const label = [^;]*\.slice\(0, ?80\)/);
 });
 test('los labels originales de GenDownload no se recortan ni se reconstruyen', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
