@@ -80,23 +80,9 @@ async function verifyAudio(platform,url,formats,record){
    const name=platform+'-'+record.sampleNumber+'-audio-'+(i+1)+'.mp3';
    fs.writeFileSync(path.join(DOWNLOAD_DIR,name),file.buffer);
    item.success=true;item.bytes=file.bytes;item.file=name;report.summary.audioPassed++;
-  }catch(error){item.error=String(error?.message||error);report.summary.audioFailed++}
+  }catch(error){item.error=sanitizeDiagnostic(error?.message||error);report.summary.audioFailed++}
   record.audio.results.push(item);
  }
-}
-function sanitizeDiagnostic(value){
- return String(value||'').replace(/https?:\/\/[^\s"'<>]+/gi,'[redacted-url]')
-  .replace(/((?:token|key|secret|cookie|authorization)[=: ]+)[^\s,;]+/gi,'$1[redacted]')
-  .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,900);
-}
-function recentServerDiagnostics(platform){
- const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
- if(!logPath||!fs.existsSync(logPath))return [];
- try{
-  return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
-   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe)/i.test(line))
-   .slice(-12).map(sanitizeDiagnostic);
- }catch{return []}
 }
 function sanitizeDiagnostic(value){
  return String(value||'').replace(/https?:\/\/[^\s"'<>]+/gi,'[redacted-url]')
