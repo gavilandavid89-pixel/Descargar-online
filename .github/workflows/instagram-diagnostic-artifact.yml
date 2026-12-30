@@ -10,8 +10,16 @@ on:
     inputs:
       video_url:
         description: "URL pública de un Reel o vídeo de Instagram"
-        required: true
+        required: false
+        default: "https://www.instagram.com/reel/C9AEmIxyTQb/"
         type: string
+      provider_option:
+        description: "Proveedor que se quiere probar"
+        required: true
+        type: choice
+        options:
+          - "2"
+        default: "2"
       requested_height:
         description: "Altura real en píxeles (p. ej. 1280 para un vídeo vertical 720×1280). Déjalo vacío para elegir la mejor detectada."
         required: false
@@ -36,6 +44,7 @@ jobs:
     env:
       STAGING_BASE_URL: https://descargar-online-instagram-test.onrender.com
       VIDEO_URL: ${{ inputs.video_url || 'https://www.instagram.com/reel/C9AEmIxyTQb/' }}
+      PROVIDER_OPTION: ${{ inputs.provider_option || '2' }}
       REQUESTED_HEIGHT: ${{ inputs.requested_height }}
       REQUESTED_FORMAT_ID: ${{ inputs.requested_format_id }}
     steps:
@@ -132,29 +141,33 @@ jobs:
             const evidence = {
               startedAt, stagingBaseUrl: baseUrl, branch: process.env.GITHUB_REF_NAME || '',
               commit: process.env.GITHUB_SHA || '', diagnosticId, downloadJobId,
-              sourceUrl: canonicalUrl, platform: 'instagram',
+              sourceUrl: canonicalUrl, platform: 'instagram', providerOption: Number(process.env.PROVIDER_OPTION || 2),
               requested: { height: requestedHeightInput ? Number(requestedHeightInput) : null, formatId: requestedFormatId || null },
               analysis: null, formats: [], selection: null, download: null, finalMedia: null, errors: []
             };
             fs.writeFileSync(jsonPath, JSON.stringify(evidence, null, 2));
 
             try {
-              const infoRes = await postJson('/api/info', { url: canonicalUrl });
+              const infoRes = await postJson('/api/info', { url: canonicalUrl, providerOption: Number(process.env.PROVIDER_OPTION || 2) });
               const infoText = await infoRes.text();
               if (!infoRes.ok) throw new Error('/api/info HTTP ' + infoRes.status + ': ' + infoText.slice(0, 1000));
               const info = JSON.parse(infoText);
               evidence.diagnosticId = info.diagnosticId || diagnosticId;
               evidence.analysis = {
+                providerOption: info.providerOption ?? null,
+                selectedProvider: info.selectedProvider || info.provider || null,
                 title: info.title || null, platform: info.platform || 'instagram',
                 durationSeconds: finite(info.duration), uploader: info.uploader || null,
                 initialFormatCount: Array.isArray(info.formats) ? info.formats.length : 0,
                 notice: info.notice || null
               };
 
-              const formatsRes = await postJson('/api/formats', { url: canonicalUrl, diagnosticId: evidence.diagnosticId });
+              const formatsRes = await postJson('/api/formats', { url: canonicalUrl, diagnosticId: evidence.diagnosticId, providerOption: Number(process.env.PROVIDER_OPTION || 2) });
               const formatsText = await formatsRes.text();
               if (!formatsRes.ok) throw new Error('/api/formats HTTP ' + formatsRes.status + ': ' + formatsText.slice(0, 1200));
               const formatsData = JSON.parse(formatsText);
+              evidence.formatsResponse = { providerOption: formatsData.providerOption ?? null, selectedProvider: formatsData.selectedProvider || formatsData.provider || null };
+              if (Number(formatsData.providerOption) !== Number(process.env.PROVIDER_OPTION || 2)) throw new Error('La API no confirmó providerOption=2; no se acepta esta ejecución como prueba de Opción 2.');
               const formats = (Array.isArray(formatsData.formats) ? formatsData.formats : []).map(cleanFormat);
               if (!formats.length) throw new Error('La web no devolvió formatos descargables.');
               evidence.formats = formats;
@@ -251,6 +264,8 @@ jobs:
                 '# Instagram diagnostic report', '',
                 '- Fecha: ' + startedAt, '- Rama: ' + evidence.branch, '- Commit: ' + evidence.commit,
                 '- ID diagnóstico: ' + evidence.diagnosticId, '- URL: ' + canonicalUrl,
+                '- Opción de proveedor solicitada: ' + evidence.providerOption,
+                '- Proveedor confirmado por API: ' + fmt(evidence.formatsResponse?.selectedProvider),
                 '- Título: ' + fmt(evidence.analysis.title), '- Cuenta: ' + fmt(evidence.analysis.uploader),
                 '- Duración: ' + fmt(evidence.analysis.durationSeconds) + ' s', '',
                 '## Inventario de calidades devuelto por la web', '',
