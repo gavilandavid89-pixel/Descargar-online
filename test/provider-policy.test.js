@@ -107,7 +107,7 @@ test('yt-dlp conserva el semáforo global y el audio reutiliza la extracción or
     assert.match(source, /async function runYtDlp\(args, options = \{\}\) \{[\s\S]*?ytDlpExtractionSemaphore\.acquire\(options\.signal/);
     assert.doesNotMatch(source, /runAudioDownloadWithInstagramRetry|refreshInfo:/);
     const audioStart = source.indexOf("app.post('/api/download-audio'");
-    const audioEnd = source.indexOf("\\napp.", audioStart + 10);
+    const audioEnd = source.indexOf("\napp.", audioStart + 10);
     const audioRoute = source.slice(audioStart, audioEnd > audioStart ? audioEnd : undefined);
     assert.match(audioRoute, /providerContextByDiagnosticId\.get/);
     assert.doesNotMatch(audioRoute, /await getInfo\(|await getGenDownloadInfo\(/);
