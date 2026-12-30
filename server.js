@@ -4308,6 +4308,7 @@ app.post('/api/download-best', async (req, res) => {
             webm: 'video/webm', mkv: 'video/x-matroska', ts: 'video/mp2t'
         };
         res.setHeader('Content-Type', mimeByExtension[finalExtension] || 'application/octet-stream');
+        res.setHeader('X-Download-Provider', String(requestedTokenEntry.providerName || providerContext?.providerName || 'unknown'));
         res.setHeader(
             'Content-Disposition',
             contentDisposition(info.title, finalProbe.height, finalExtension)
