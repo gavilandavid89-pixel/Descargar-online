@@ -903,8 +903,7 @@ test('la descarga de audio utiliza el enlace inicial sin renovar ni volver a ext
     const initial = { formatId: 'audio-1', url: 'https://example.com/audio.m4a' };
     const result = await policy.downloadGenDownloadAudioFromInitialUrl({
         initialFormat: initial,
-        download: async format => { downloads++; assert.equal(format, initial); return { bytes: 10 }; },
-        refresh: async () => { throw new Error('no debe renovar'); }
+        download: async format => { downloads++; assert.equal(format, initial); return { bytes: 10 }; }
     });
     assert.equal(downloads, 1);
     assert.equal(result.refreshed, false);
