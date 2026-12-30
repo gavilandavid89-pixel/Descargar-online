@@ -135,7 +135,8 @@ test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor
     assert.doesNotMatch(source, /res\.redirect\(302, browserDirectUrl\)/, 'GenDownload /api/stream permanece en transferencia segura del servidor');
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
-    assert.match(source, /const firstByteTimeoutMs = Math.max\(45000, Math.min\(60000, Number\(options\.firstByteTimeoutMs\) \|\| 45000\)\)/);\n    assert.match(source, /firstByteTimeoutMs: 45000/);
+    assert.match(source, /const firstByteTimeoutMs = Math.max\(45000, Math.min\(60000, Number\(options\.firstByteTimeoutMs\) \|\| 45000\)\)/);
+    assert.match(source, /firstByteTimeoutMs: 45000/);
 });
 
 test('la política de entrega directa solo acepta formatos progresivos HTTPS completos', () => {
@@ -148,7 +149,6 @@ test('la política de entrega directa solo acepta formatos progresivos HTTPS com
     assert.match(policy, /requires_headers/);
     assert.match(source, /exact analyzed winner/);
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
-    assert.match(source, /async function getBrowserDirectDecision\(/);
     assert.match(source, /async function getBrowserDirectDecision\(/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight\(url, platform, selected, outputTemplate, downloadAbortController\.signal, providerContext\)/);
     assert.match(source, /selectors\.push\(formatId \+ '\+bestaudio'\)/);
