@@ -74,6 +74,26 @@ on:
         description: "Public Reddit video post URL"
         required: false
         type: string
+      adult_extra_urls:
+        description: "Public video URLs for RedTube, YouPorn, SpankBang, Eporner, TNAFlix and XNXX, separated by semicolons"
+        required: false
+        type: string
+      xhamster_urls:
+        description: "Public XVideos/XHamster test URLs separated by semicolons"
+        required: false
+        type: string
+      pornhub_urls:
+        description: "Public Pornhub test URLs separated by semicolons"
+        required: false
+        type: string
+      xvideos_urls:
+        description: "Public XVideos test URLs separated by semicolons"
+        required: false
+        type: string
+      redgifs_urls:
+        description: "Public RedGIFs test URLs separated by semicolons"
+        required: false
+        type: string
       provider_option:
         description: "Provider option to test across every supplied platform"
         required: true
@@ -114,6 +134,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        (inputs.youtube_urls != '' || inputs.tiktok_urls != '' || inputs.instagram_urls != '' ||
         inputs.facebook_urls != '' || inputs.x_urls != '' || inputs.douyin_urls != '' || inputs.reddit_urls != '' ||
+        inputs.adult_extra_urls != '' || inputs.xhamster_urls != '' || inputs.pornhub_urls != '' || inputs.xvideos_urls != '' || inputs.redgifs_urls != '' ||
         inputs.youtube_url != '' || inputs.tiktok_url != '' || inputs.instagram_url != '' ||
         inputs.facebook_url != '' || inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != ''))
     runs-on: ubuntu-latest
@@ -200,6 +221,11 @@ jobs:
           TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
           TEST_DOUYIN_URLS: ${{ inputs.douyin_urls || inputs.douyin_url }}
           TEST_REDDIT_URLS: ${{ inputs.reddit_urls || inputs.reddit_url }}
+          TEST_XHAMSTER_URLS: ${{ inputs.xhamster_urls || 'https://xhamster.com/videos/femaleagent-shy-beauty-takes-the-bait-1509445;https://xhamster.com/videos/britney-spears-sexy-booty-2221348' }}
+          TEST_PORNHUB_URLS: ${{ inputs.pornhub_urls || 'https://www.pornhub.com/view_video.php?viewkey=648719015' }}
+          TEST_XVIDEOS_URLS: ${{ inputs.xvideos_urls || 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex;https://www.xvideos.com/video65982001/what_s_her_name;https://www.xvideos.com/video4588838/biker_takes_his_girl' }}
+          TEST_REDGIFS_URLS: ${{ inputs.redgifs_urls || 'https://www.redgifs.com/watch/squeakyhelplesswisent' }}
+          TEST_ADULT_EXTRA_URLS: ${{ inputs.adult_extra_urls || 'https://www.redtube.com/38864951;https://it.redtube.com/66418;https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/;https://www.youporn.com/watch/561726/big-tits-awesome-brunette-on-amazing-webcam-show/;https://spankbang.com/56b3d/video/the+slut+maker+hmv;https://spankbang.com/1vt0/video/solvane+gangbang;https://www.eporner.com/embed/5dQMHuySsfb/;https://www.xnxx.com/video-55awb78/skyrim_test_video;https://www.tnaflix.com/porn-stars/Carmella-Decesare-striptease/video553878;https://www.tnaflix.com/amateur-porn/bunzHD-Ms.Donk/video358632' }}
         run: node test/e2e-platform-download.js
       - name: Upload local PR server provider test report and downloaded media
         if: always()
