@@ -30,7 +30,7 @@ const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
 const MAX_BYTES=50*1024*1024;
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
 function allowedUrl(platform,raw,hosts){
  let u;try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -105,7 +105,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  try{
   const url=allowedUrl(platform,rawUrl,hosts);record.url=url.origin+url.pathname;
   const extracted=await post('/api/formats',{url:rawUrl,providerOption:PROVIDER_OPTION});
-  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:Array.isArray(extracted.data.formats)?extracted.data.formats.length:(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0),diagnosticId:extracted.data.diagnosticId||null};
+  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:Array.isArray(extracted.data.formats)&&extracted.data.formats.length?extracted.data.formats.length:(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0),diagnosticId:extracted.data.diagnosticId||null};
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||extracted.data.selectedProvider||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
@@ -118,8 +118,9 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
   const jobId=require('node:crypto').randomBytes(8).toString('hex');
   const downloaded=await postRaw('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
-  record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:downloaded.response.headers.get('x-download-provider')||EXPECTED_PROVIDER};
+  record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:String(downloaded.response.headers.get('x-download-provider')||'').toLowerCase()||null};
   if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+(await downloaded.response.text()).slice(0,900));
+  if(record.download.selectedProvider!==EXPECTED_PROVIDER){report.summary.downloadProviderMismatch++;throw new Error('Proveedor de descarga incorrecto: esperado '+EXPECTED_PROVIDER+', recibido '+(record.download.selectedProvider||'ninguno'));}
   if(!(record.download.contentType.startsWith('video/')||record.download.contentType==='application/octet-stream'||record.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+record.download.contentType);
   const file=await readBounded(downloaded.response);if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
   const extension=record.download.contentType.includes('webm')?'webm':record.download.contentType.includes('quicktime')?'mov':record.download.contentType.includes('mpeg')?'mpg':record.download.contentType.includes('mp4')?'mp4':'bin';
@@ -145,7 +146,7 @@ function writeReport(){
  report.generatedAt=new Date().toISOString();
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const lines=['# Informe E2E de proveedores','', 'Opción: '+PROVIDER_OPTION+' ('+EXPECTED_PROVIDER+')','',
-  'Éxitos: '+report.summary.passed+'/'+report.summary.total,
+  'Éxitos: '+report.summary.passed+'/'+report.summary.total,\n  'Discrepancias de proveedor de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos: '+report.summary.failed+'; discrepancias de proveedor: '+report.summary.providerSelectionMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
   'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
@@ -166,6 +167,6 @@ async function main(){
  for(const [platform,url,hosts,index] of PLATFORM_TESTS)await testPlatform(platform,url,hosts,index);
  writeReport();
  console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH);
- if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.audioFailed)process.exitCode=1;
+ if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed)process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
