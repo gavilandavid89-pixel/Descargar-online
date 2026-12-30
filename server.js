@@ -98,8 +98,8 @@ const configuredMaxActiveDownloads = Number.parseInt(process.env.MAX_ACTIVE_DOWN
 const MAX_ACTIVE_DOWNLOADS = Number.isFinite(configuredMaxActiveDownloads)
     ? Math.max(1, Math.min(4, configuredMaxActiveDownloads))
     : 2;
-// yt-dlp fallback is CPU-heavy on Render's fractional CPU allocation. Keep one
-// extractor active by default; GenDownload provider requests remain parallel.
+// yt-dlp extraction is CPU-heavy on Render's fractional CPU allocation. Keep one
+// extraction active by default; GenDownload requests remain independently selectable.
 const configuredMaxConcurrentYtDlpExtractors = Number.parseInt(process.env.MAX_CONCURRENT_YTDLP_EXTRACTORS || '1', 10);
 const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentYtDlpExtractors)
     ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
@@ -1768,8 +1768,8 @@ app.post('/api/info', async (req, res) => {
     console.info('[analysis start]', JSON.stringify({ diagnosticId, platform, host }));
 
     // YouTube: devolver por separado los metadatos oficiales para la ficha inicial.
-    // La petición posterior de formatos usa exclusivamente GenDownload; nunca
-    // fusionamos la ficha de la API con la respuesta del proveedor de extracción.
+    // La petición posterior de formatos usa el proveedor elegido por el usuario;
+    // nunca fusionamos la ficha de la API con la respuesta del extractor.
     if (platform === 'youtube' && process.env.YOUTUBE_API_KEY) {
         try {
             const apiInfo = await getYouTubeApiInfo(url);
@@ -2967,8 +2967,8 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
         return downloadTikTokDirect(url, formatId, outputTemplate, signal);
     }
 
-    // Una ruta principal y un único respaldo secuencial. No consumir CPU/red
-    // lanzando varias extracciones simultáneas para la misma descarga.
+    // Una única ruta y un único formato seleccionado. No sustituirlo por otra
+    // calidad ni lanzar extracciones adicionales para la misma descarga.
     const selectors = [];
     if (formatId && selected.hasAudio === true) {
         // Usar el ID exacto: el selector no debe cambiar a otra resolución.
@@ -3047,7 +3047,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
             }
         }
     }
-    throw new Error('Falló la ruta principal y su único respaldo. ' + String(lastError?.message || lastError || 'Error desconocido'));
+    throw new Error('Falló la descarga del formato seleccionado. ' + String(lastError?.message || lastError || 'Error desconocido'));
 }
 // La entrega directa solo se habilita para archivos progresivos completos con
 // URL HTTPS y sin cabeceras, cookies ni manifiestos que el navegador no pueda reproducir.
@@ -4038,10 +4038,8 @@ app.post('/api/download-best', async (req, res) => {
         }
         const info = remembered.data;
         const providerContext = remembered.context || providerContextByData.get(info) || null;
-            // Provider IDs are scoped to this exact fresh extraction. Match by
-            // identity rather than reported height: YouTube's background probe
-            // verifies dimensions on a disposable extraction and the live signed
-            // stream metadata intentionally keeps its unverified height at zero.
+            // Provider IDs belong to the exact first extraction. Resolve the selected ID
+            // against its retained response; never compare it with a second response.
             let providerFormat = providerContext?.providerFormats?.find(item =>
                 item.formatId === selected.formatId
             );
