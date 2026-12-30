@@ -135,10 +135,10 @@ test('GenDownload mantiene /api/stream secuencial en la ruta segura del servidor
     assert.doesNotMatch(source, /res\.redirect\(302, browserDirectUrl\)/, 'GenDownload /api/stream permanece en transferencia segura del servidor');
     assert.match(source, /gendownload-secure-server-download/);
     assert.match(source, /const downloadResult = providerDownloadResult \|\| await downloadWithHeight/);
-    assert.match(source, /firstByteTimeoutMs: 60000/);
+    assert.match(source, /const firstByteTimeoutMs = Math.max\(45000, Math.min\(60000, Number\(options\.firstByteTimeoutMs\) \|\| 45000\)\)/);\n    assert.match(source, /firstByteTimeoutMs: 45000/);
 });
 
-test('yt-dlp solo se entrega directamente para formatos progresivos HTTPS completos', () => {
+test('la política de entrega directa solo acepta formatos progresivos HTTPS completos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const policy = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
     assert.match(source, /rawFormatsById/);
