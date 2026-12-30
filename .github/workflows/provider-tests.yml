@@ -187,7 +187,7 @@ jobs:
           done
           cat /tmp/downloader-server.log
           exit 1
-      - name: Test each supplied platform through /api/formats and /api/download-best
+      - name: Test actual provider flow through /api/info, optional YouTube /api/formats, and /api/download-best
         env:
           DOWNLOADER_BASE_URL: http://127.0.0.1:3000
           DOWNLOADER_SERVER_LOG_PATH: /tmp/downloader-server.log

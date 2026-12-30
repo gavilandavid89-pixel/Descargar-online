@@ -1450,12 +1450,29 @@
             button.setAttribute('aria-expanded', String(open));
         });
 
+        function ensureDownloadSink() {
+            let frame = document.getElementById('downloadSink');
+            if (!frame) {
+                frame = document.createElement('iframe');
+                frame.id = 'downloadSink';
+                frame.name = 'downloadSink';
+                frame.hidden = true;
+                frame.tabIndex = -1;
+                frame.setAttribute('aria-hidden', 'true');
+                frame.title = 'Descarga de archivo';
+                document.body.appendChild(frame);
+            }
+            return frame;
+        }
+
         function ejecutarDescargaAudio(formatId) {
             if (!currentUrl || !formatId) return;
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = '/api/download-audio';
             form.style.display = 'none';
+            ensureDownloadSink();
+            form.target = 'downloadSink';
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
             for (const [name, value] of Object.entries({ url: currentUrl, formatId: String(formatId), jobId })) {
                 const input = document.createElement('input');
@@ -1485,14 +1502,15 @@
             if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
             const analysisId = genDownloadAnalysisId;
             cancelGenDownloadAnalysis();
-            // Enviar el formulario al navegador, en vez de acumular todo el archivo
-            // en un Blob. Así Android/Chrome administra la descarga nativamente y
-            // puede mostrar el progreso mientras recibe el archivo del servidor.
+            // Enviar el archivo al gestor nativo del navegador sin cargarlo en un Blob.
+            // El iframe oculto conserva esta pantalla para que el seguimiento pueda marcar [EXPIRO] o mostrar errores.
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = '/api/download-best';
             // Mantener la descarga en la pestaña actual, sin abrir ventanas nuevas.
             form.style.display = 'none';
+            ensureDownloadSink();
+            form.target = 'downloadSink';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
             const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId, analysisId };

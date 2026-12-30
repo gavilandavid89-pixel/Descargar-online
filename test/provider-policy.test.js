@@ -680,6 +680,13 @@ test('Opción 2 expone providerOptions originales desde /api/info sin una segund
     assert.match(route, /providerOptions/);
     assert.match(route, /X-Extraction-Provider/);
 });
+test('las descargas nativas usan un iframe oculto para conservar el estado visual ante errores', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /function ensureDownloadSink\(\)/);
+    assert.match(ui, /frame\.name = 'downloadSink'/);
+    assert.match(ui, /form\.target = 'downloadSink'/);
+    assert.match(ui, /data\.failureCode === 'PROVIDER_URL_EXPIRED'/);
+});
 test('una expiración HTTP 410 marca [EXPIRO] y no renueva el enlace', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf("app.post('/api/download-best'");
