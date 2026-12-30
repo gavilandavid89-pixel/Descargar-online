@@ -149,57 +149,57 @@ jobs:
 
       - name: Verify distro FFprobe for comparison
         run: /usr/bin/ffprobe -version
-      - name: Wait for the exact deployed Render revision to stabilize
-        env:
-          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
-          EXPECTED_RENDER_COMMIT: ${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+      - name: Install Deno and pinned yt-dlp for the PR server
         run: |
-          expected="${EXPECTED_RENDER_COMMIT:-}"
-          stable=0
-          last_commit=""
-          for attempt in $(seq 1 80); do
-            status=$(curl --silent --show-error --output /tmp/render-health.json --write-out '%{http_code}' "$DOWNLOADER_BASE_URL/api/health" || true)
-            commit=$(node -e "try { process.stdout.write(require('/tmp/render-health.json').commit || '') } catch {}")
-            if [ "$status" = "200" ] && { [ -z "$expected" ] || [ "$commit" = "$expected" ]; }; then
-              if [ "$commit" = "$last_commit" ]; then stable=$((stable + 1)); else stable=1; fi
-              last_commit="$commit"
-              echo "Render healthy on commit ${commit:-unknown}; stable check ${stable}/3."
-              if [ "$stable" -ge 3 ]; then
-                cat /tmp/render-health.json
-                exit 0
-              fi
-            else
-              stable=0
-              last_commit="$commit"
-              echo "Waiting for exact Render revision ($attempt/80); HTTP ${status:-unavailable}; deployed=${commit:-unknown}; expected=${expected:-any}."
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+          python -m pip install --upgrade pip
+          python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+      - name: Start this PR revision locally
+        env:
+          PORT: '3000'
+          YTDLP_BINARY: ${{ runner.tool_cache }}/unused
+        run: |
+          YTDLP_PATH="$(command -v yt-dlp)"
+          DENO_PATH="$HOME/.deno/bin/deno"
+          echo "Using yt-dlp at $YTDLP_PATH"
+          echo "Using Deno at $DENO_PATH"
+          nohup env PORT=3000 YTDLP_BINARY="$YTDLP_PATH" node server.js >/tmp/downloader-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --show-error --output /tmp/local-health.json --write-out '%{http_code}' http://127.0.0.1:3000/api/health || true)
+            if [ "$status" = "200" ]; then
+              cat /tmp/local-health.json
+              exit 0
             fi
-            sleep 15
+            echo "Waiting for local PR server ($attempt/60, HTTP ${status:-unavailable})."
+            tail -n 30 /tmp/downloader-server.log || true
+            sleep 5
           done
-          echo "Render service did not reach the expected stable revision within 20 minutes."
-          cat /tmp/render-health.json 2>/dev/null || true
+          cat /tmp/downloader-server.log
           exit 1
       - name: Test each supplied platform through /api/formats and /api/download-best
         env:
-          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
-          DOWNLOADER_REMOTE_SERVICE: '1'
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+          DOWNLOADER_SERVER_LOG_PATH: /tmp/downloader-server.log
           PROVIDER_OPTION: ${{ inputs.provider_option || '2' }}
           TEST_YOUTUBE_URL: ${{ inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb' }}
           TEST_TIKTOK_URL: ${{ inputs.tiktok_url || 'https://vt.tiktok.com/ZSsobmdrG/' }}
           TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || 'https://www.instagram.com/share/EMDkDyBbd' }}
           TEST_FACEBOOK_URL: ${{ inputs.facebook_url || 'https://www.facebook.com/share/r/1A5uXubex3/' }}
-          TEST_X_URL: ${{ inputs.x_url || (github.ref == 'refs/heads/main' && '') }}
+          TEST_X_URL: ${{ inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
           TEST_DOUYIN_URL: ${{ inputs.douyin_url || (github.ref == 'refs/heads/main' && '') }}
           TEST_REDDIT_URL: ${{ inputs.reddit_url || (github.ref == 'refs/heads/main' && '') }}
           TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb' }}
           TEST_TIKTOK_URLS: ${{ inputs.tiktok_urls || inputs.tiktok_url || 'https://vt.tiktok.com/ZSGtMhYFu/;https://vt.tiktok.com/ZSGt6pWt2/;https://vt.tiktok.com/ZSGt2LnB5/;https://vt.tiktok.com/ZSGtNYdyP/;https://vt.tiktok.com/ZSGt8U3kJ/;https://vt.tiktok.com/ZSGtBj8hB/;https://vt.tiktok.com/ZSGtBeGMU/' }}
           TEST_INSTAGRAM_URLS: ${{ inputs.instagram_urls || inputs.instagram_url || 'https://www.instagram.com/share/EMDkDyBbd;https://www.instagram.com/share/ELNS00Hft;https://www.instagram.com/share/BnhJaoK7ZU;https://www.instagram.com/share/EHbU1e48S;https://www.instagram.com/share/Fdpjs5Nst' }}
           TEST_FACEBOOK_URLS: ${{ inputs.facebook_urls || inputs.facebook_url || 'https://www.facebook.com/share/r/1A5uXubex3/' }}
-          # X stays opt-in until a public test post with a verified audio/video stream is available.
-          TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url }}
+          TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
           TEST_DOUYIN_URLS: ${{ inputs.douyin_urls || inputs.douyin_url }}
           TEST_REDDIT_URLS: ${{ inputs.reddit_urls || inputs.reddit_url }}
         run: node test/e2e-platform-download.js
-      - name: Upload deployed-service provider test report and downloaded media
+      - name: Upload local PR server provider test report and downloaded media
         if: always()
         uses: actions/upload-artifact@v4
         with:
