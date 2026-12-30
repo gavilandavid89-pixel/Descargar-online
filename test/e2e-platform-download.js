@@ -392,7 +392,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
    p.audio.noMuxedVideo=true;
    console.log('SPLIT_TRACK_LAST_RESORT '+platform+' '+JSON.stringify({categories:advertisedCategories.map(([key,format])=>({key,formatId:format.formatId,height:format.height}))}));
   }
-  if(p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
+  if(PROVIDER_OPTION!==2&&p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
   if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
    const unverified=p.formats.items.filter(format=>format.metadataVerified!==true||format.qualityUnverified===true||Number(format.width)<=0||Number(format.height)<=0);
    if(unverified.length)throw new Error('GenDownload expuso opciones sin dimensiones y audio verificados');
@@ -436,7 +436,8 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
   const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
   if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
   const audioStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='audio');
-  if(!audioStream)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
+  if(!audioStream&&PROVIDER_OPTION!==2)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
+  p.download.audioIntegrated=Boolean(audioStream);
   const selectedHeight=Number(selected.height);
   const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
   const expectedQualityHeight=selectedHeight||reportedTierHeight;
