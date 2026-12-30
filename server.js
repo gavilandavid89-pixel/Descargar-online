@@ -13,7 +13,6 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, getProviderForOption } = require('./platform-provider-policy');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
-const { probeGenDownloadFormats, setRemoteProbeAdmissionPaused } = require('./gendownload-format-probe');
 const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -120,7 +119,6 @@ const resourceAdmissionController = resourceAdmissionEnabled
         resumeAt: 65,
         intervalMs: 1000,
         onChange: event => {
-            if (!event.error) setRemoteProbeAdmissionPaused(event.paused);
             if (event.error) {
                 console.warn('[resource admission] sample unavailable:', event.error.message);
                 return;
