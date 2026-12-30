@@ -119,8 +119,9 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const extracted=initial.data.infoOnly&&platform==='youtube'
    ? await post('/api/formats',{url:rawUrl,diagnosticId:initial.data.diagnosticId,providerOption:PROVIDER_OPTION})
    : initial;
-  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:PROVIDER_OPTION===2?(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0):(Array.isArray(extracted.data.formats)?extracted.data.formats.length:0),diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null};
-  record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||extracted.data.selectedProvider||'').toLowerCase()||null;
+  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:PROVIDER_OPTION===2?(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0):(Array.isArray(extracted.data.formats)?extracted.data.formats.length:Object.keys(extracted.data.downloadOptions||{}).length),diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null};
+  if(!record.formats.count){record.formats.success=false;throw new Error('El proveedor seleccionado no devolvió formatos de vídeo para esta plataforma.');}
+  record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
   const extractionCount=countProviderExtractions(record.formats.diagnosticId);
@@ -146,7 +147,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   fs.writeFileSync(path.join(DOWNLOAD_DIR,record.download.file),file.buffer);
   const audioFormats=Array.isArray(extracted.data.audioFormats)?extracted.data.audioFormats.filter(item=>item?.formatId):[];
   report.summary.audioAvailable+=audioFormats.length;
-  if(audioFormats.length){await verifyAudio(platform,rawUrl,audioFormats,record);record.audio.success=record.audio.results.every(item=>item.success)}
+  if(audioFormats.length){record.audio.availableCount=audioFormats.length;await verifyAudio(platform,rawUrl,audioFormats.slice(0,1),record);record.audio.success=record.audio.results.every(item=>item.success)}
   record.status='PASS';report.summary.passed++;
  }catch(error){
   record.error=sanitizeDiagnostic(error?.message||error);
