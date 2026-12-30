@@ -46,6 +46,11 @@ async function post(pathname,body,timeoutMs=150000){
  let data;try{data=JSON.parse(text)}catch{data={error:text.slice(0,1000)}}
  return {response,data,elapsedMs:Date.now()-started};
 }
+async function postRaw(pathname,body,timeoutMs=600000){
+ const started=Date.now();
+ const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ return {response,elapsedMs:Date.now()-started};
+}
 async function readBounded(response,limit=MAX_BYTES){
  const reader=response.body?.getReader();if(!reader)throw new Error('La respuesta no contiene archivo');
  const chunks=[];let bytes=0;
@@ -67,9 +72,9 @@ async function verifyAudio(platform,url,formats,record){
  for(let i=0;i<formats.length;i++){
   const selected=formats[i];const item={index:i+1,success:false,provider:EXPECTED_PROVIDER};
   try{
-   const response=await post('/api/download-audio',{url,formatId:selected.formatId},600000);
+   const response=await postRaw('/api/download-audio',{url,formatId:selected.formatId},600000);
    item.httpStatus=response.response.status;item.contentType=String(response.response.headers.get('content-type')||'').toLowerCase();
-   if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+String(response.data.error||'').slice(0,500));
+   if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+(await response.response.text()).slice(0,500));
    if(!item.contentType.startsWith('audio/mpeg'))throw new Error('MIME de audio inesperado: '+item.contentType);
    const file=await readBounded(response.response);if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
    const name=platform+'-'+record.sampleNumber+'-audio-'+(i+1)+'.mp3';
@@ -98,9 +103,9 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   if(!selected?.formatId)throw new Error('El proveedor seleccionado no devolvió un formato descargable.');
   record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
   const jobId=require('node:crypto').randomBytes(8).toString('hex');
-  const downloaded=await post('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
+  const downloaded=await postRaw('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
   record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:downloaded.response.headers.get('x-download-provider')||EXPECTED_PROVIDER};
-  if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+String(downloaded.data.error||'').slice(0,900));
+  if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+(await downloaded.response.text()).slice(0,900));
   if(!(record.download.contentType.startsWith('video/')||record.download.contentType==='application/octet-stream'||record.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+record.download.contentType);
   const file=await readBounded(downloaded.response);if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
   const extension=record.download.contentType.includes('webm')?'webm':record.download.contentType.includes('quicktime')?'mov':record.download.contentType.includes('mpeg')?'mpg':record.download.contentType.includes('mp4')?'mp4':'bin';
