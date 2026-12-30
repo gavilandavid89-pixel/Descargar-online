@@ -48,7 +48,8 @@ function rememberProviderContext(diagnosticId, data, context) {
     while (providerContextByDiagnosticId.size > 2048) providerContextByDiagnosticId.delete(providerContextByDiagnosticId.keys().next().value);
 }
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
-// Video/audio selection capabilities are encrypted and self-contained across Render instances.
+// Video/audio selection capabilities are encrypted; their original extraction context
+// is retained in this worker for the lifetime of the selection token.
 const publicTranscriptionSourceTokens = new Map();
 const transcriptionSourceTokenRateLimits = new Map();
 const localSelectionTokenSecret = process.env.RENDER_SERVICE_ID ? '' : crypto.randomBytes(32).toString('hex');
