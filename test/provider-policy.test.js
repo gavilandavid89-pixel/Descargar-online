@@ -689,11 +689,11 @@ test('los labels originales de GenDownload no se recortan ni se reconstruyen', (
     const start = source.indexOf('function buildPublicGenDownloadOptions(');
     const end = source.indexOf('\nfunction toPublicAudioFormat', start);
     const helper = source.slice(start, end);
-    assert.match(helper, /const labelValue = providerFormat\.label !== undefined/);
+    assert.match(helper, /const labelValue = \[raw\.label, raw\.quality, raw\.resolution/);
     assert.doesNotMatch(helper, /providerFormat\.label[^;]*\.slice\(0, 80\)/);
     const routeStart = source.indexOf("app.post('/api/download-best'");
     const routeEnd = source.indexOf("\napp.get('*'", routeStart);
-    assert.match(source.slice(routeStart, routeEnd), /const currentLabelValue = currentProviderFormat\.label !== undefined/);
+    assert.match(source.slice(routeStart, routeEnd), /const currentLabelValue = \[currentRawMetadata\.label/);
 });
 test('Opción 2 expone providerOptions originales desde /api/info sin una segunda extracción', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
