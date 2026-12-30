@@ -18,7 +18,7 @@ test('YouTube permite ambas opciones y cada una conserva su proveedor explícito
 test('la extracción no cambia de proveedor y las descargas reutilizan la extracción original', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = server.indexOf('async function getInfo(');
-    const end = server.indexOf("\\napp.get('/api/download-status", start);
+    const end = server.indexOf("\napp.get('/api/download-status", start);
     const getInfo = server.slice(start, end);
     assert.match(getInfo, /selectedProvider \|\| 'yt-dlp'/);
     assert.match(getInfo, /if \(provider === 'gendownload'\)/);
