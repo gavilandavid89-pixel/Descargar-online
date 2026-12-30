@@ -41,6 +41,14 @@ const AUDIO_SELECTION_TOKEN_TTL_MS = 30 * 60 * 1000;
 // Contexto efímero ligado al objeto de una extracción concreta. No indexa por URL
 // ni conserva resultados entre peticiones; desaparece cuando el objeto se libera.
 const providerContextByData = new WeakMap();
+const providerContextByDiagnosticId = new Map();
+function rememberProviderContext(diagnosticId, data, context) {
+    if (!diagnosticId) return;
+    const now = Date.now();
+    for (const [key, entry] of providerContextByDiagnosticId) if (entry.expiresAt <= now) providerContextByDiagnosticId.delete(key);
+    providerContextByDiagnosticId.set(String(diagnosticId), { data, context, expiresAt: now + PUBLIC_FORMAT_PERMISSION_TTL_MS });
+    while (providerContextByDiagnosticId.size > 2048) providerContextByDiagnosticId.delete(providerContextByDiagnosticId.keys().next().value);
+}
 // Tokens opacos para seleccionar formatos sin exponer IDs internos de extractores al navegador.
 // Video/audio selection capabilities are encrypted and self-contained across Render instances.
 const publicTranscriptionSourceTokens = new Map();
@@ -1674,6 +1682,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             providerName: 'gendownload', diagnosticId
         };
         providerContextByData.set(data, context);
+        rememberProviderContext(diagnosticId, data, context);
         if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
             status: 'completed', winner: 'gendownload', tickAt: Date.now(), elapsedMs: Date.now() - startedAt
         });
@@ -1764,7 +1773,9 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const rawFormatsById = new Map((Array.isArray(output.formats) ? output.formats : [])
         .filter(format => format?.format_id != null && String(format.format_id).length > 0)
         .map(format => [String(format.format_id), format]));
-    providerContextByData.set(data, { providerName: 'yt-dlp', rawFormatsById, diagnosticId });
+    const context = { providerName: 'yt-dlp', rawFormatsById, diagnosticId };
+    providerContextByData.set(data, context);
+    rememberProviderContext(diagnosticId, data, context);
     console.info('[provider extraction success]', JSON.stringify({
         diagnosticId, platform, provider, elapsedMs: Date.now() - startedAt, formats: formats.length
     }));
@@ -4144,167 +4155,14 @@ app.post('/api/download-best', async (req, res) => {
     try {
         tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediagrab-'));
         const outputTemplate = path.join(tempDir, `${id}.%(ext)s`);
-        // No devolvemos datos privados del extractor al cliente.
-        // Solo usamos la información pública ya filtrada para obtener título.
-        // Volver a consultar los formatos para no descargar con un formatId obsoleto.
-        const info = await getInfo(url, platform, true, downloadAbortController.signal, requestedTokenEntry?.diagnosticId, requestedTokenEntry?.providerName || getPlatformProviderPolicy(platform).primary);
-        // GenDownload YouTube requiere FFprobe sobre una extracción desechable porque
-        // sus enlaces /api/stream son secuenciales. Reaplicamos únicamente la evidencia
-        // ya verificada al nuevo extracto de descarga, sin reutilizar ni consumir URLs.
-        const analysisJob = requestedTokenEntry?.diagnosticId
-            ? genDownloadAnalysisJobs.get(String(requestedTokenEntry.diagnosticId))
-            : null;
-        const currentProvider = providerContextByData.get(info)?.providerName || info.extractionProvider || '';
-        if (platform === 'youtube' && currentProvider === 'gendownload' &&
-            analysisJob?.url === url && analysisJob.cacheEntry?.providerName === 'gendownload') {
-            const verifiedById = new Map((analysisJob.cacheEntry.data.formats || [])
-                .filter(format => format.metadataVerified === true)
-                .map(format => [String(format.formatId), format]));
-            let attached = 0;
-            info.formats = (info.formats || []).map(format => {
-                const verified = verifiedById.get(String(format.formatId));
-                if (!verified) return format;
-                const sameQuality = !verified.quality || !format.quality ||
-                    String(verified.quality).trim().toLowerCase() === String(format.quality).trim().toLowerCase();
-                const sameExt = !verified.ext || !format.ext ||
-                    String(verified.ext).trim().toLowerCase() === String(format.ext).trim().toLowerCase();
-                if (!sameQuality || !sameExt) return format;
-                attached++;
-                return {
-                    ...format,
-                    width: Number(verified.width), height: Number(verified.height),
-                    detectedWidth: Number(verified.detectedWidth || verified.width),
-                    detectedHeight: Number(verified.detectedHeight || verified.height),
-                    hasAudio: verified.hasAudio === true,
-                    acodec: verified.hasAudio === true ? format.acodec : 'none',
-                    probeAudioAvailable: verified.hasAudio === true,
-                    qualityUnverified: false, metadataVerified: true,
-                    metadataVerificationPending: false
-                };
-            });
-            console.info('[download verified format metadata attached]', JSON.stringify({
-                diagnosticId: requestedTokenEntry.diagnosticId, attached,
-                provider: 'gendownload', verifiedFormats: verifiedById.size
-            }));
+        // Use the exact extraction retained for this selection. Never call the
+        // provider again just because the user pressed a quality button.
+        const remembered = providerContextByDiagnosticId.get(String(requestedTokenEntry?.diagnosticId || ''));
+        if (!remembered || remembered.expiresAt <= Date.now()) {
+            return res.status(410).json({ error: 'El enlace de análisis expiró. Vuelve a analizarlo para obtener enlaces nuevos.', failureCode: 'ANALYSIS_LINK_EXPIRED' });
         }
-        // La calidad elegida es una identidad de formato, no solo una etiqueta
-        // "720p". Si el formato ya no existe, no sustituirlo por otra pista ni
-        // combinar audio/vídeo de resoluciones distintas de forma silenciosa.
-        // Una calidad anunciada es un compromiso: resolver únicamente la pista
-        // exacta seleccionada; nunca sustituirla por una resolución inferior.
-        // Si el usuario eligió una pista mientras FFprobe aún no había terminado,
-        // el análisis puede finalizar justo antes de que llegue esta petición. El ID
-        // opaco sigue identificando la misma pista: no rechazarla por ese cambio de estado.
-        let selected;
-        if (isProviderFormatSelection) {
-            const currentProviderContext = providerContextByData.get(info);
-            const currentProviderFormat = currentProviderContext?.providerFormats?.find(item =>
-                String(item.formatId) === requestedFormatId
-            );
-            selected = (info.formats || []).find(format =>
-                String(format.formatId) === requestedFormatId
-            ) || null;
-            const currentLabel = String(currentProviderFormat?.label || selected?.quality || '').trim().slice(0, 80);
-            const currentExt = String(currentProviderFormat?.ext || selected?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-            const currentRaw = currentProviderFormat?.rawMetadata && typeof currentProviderFormat.rawMetadata === 'object'
-                ? currentProviderFormat.rawMetadata : {};
-            const currentFingerprint = audioFormatFingerprint({
-                label: currentLabel, ext: currentExt, rawMetadata: currentRaw
-            });
-            if (currentProviderContext?.providerName !== 'gendownload' ||
-                !currentProviderFormat || currentProviderFormat.rawType !== 'video' ||
-                !isAllowedGenDownloadStreamUrl(currentProviderFormat.url) ||
-                currentLabel !== String(requestedTokenEntry.rawLabel || '') ||
-                currentExt !== String(requestedTokenEntry.rawExt || '') ||
-                currentFingerprint !== String(requestedTokenEntry.rawFingerprint || '')) {
-                return res.status(409).json({ error: 'El formato original de GenDownload cambió o ya no está disponible. Analiza el enlace otra vez.' });
-            }
-            if (!selected) {
-                return res.status(409).json({ error: 'El formato elegido ya no está disponible. No se sustituirá por otro.' });
-            }
-            selected.providerRawSelection = true;
-            // Opción 2 preserves the exact original video stream, including
-            // intentionally muted/video-only formats. Never auto-merge a
-            // different audio track into the provider's selected raw option.
-            selected.qualityClass = 'provider';
-            selected.qualityLabel = String(requestedTokenEntry.rawLabel || '');
-        } else {
-            selected = selectExactVideoFormat(info.formats, height, requestedFormatId, platform);
-            if (Number(requestedTokenEntry.qualityHeight) !== getQualityHeight(selected) ||
-                (requestedTokenEntry.qualityClass && requestedTokenEntry.qualityClass !==
-                    (getQualityCategory(selected) || (isNullQualityVideoFormat(selected) ? 'null' : 'unverified')))) {
-                return res.status(409).json({ error: 'La resolución de la opción seleccionada cambió. No se sustituirá por otra calidad; vuelve a analizar el enlace.' });
-            }
-            if (!selected || !isSelectableVideoFormat(selected, info.formats)) {
-                throw new Error('La pista seleccionada ya no está disponible o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
-            }
-            const matchingCategory = ['null', 'unverified', 'twoK', 'hd', 'standard'].find(category =>
-                isFormatInQualityCategory(selected, category, info.formats)
-            );
-            const categoryToValidate = requestedCategory || matchingCategory || '';
-            if (!categoryToValidate || !isFormatInQualityCategory(selected, categoryToValidate, info.formats)) {
-                throw new Error('La pista seleccionada ya no pertenece a la categoría elegida o no tiene audio integrado ni una pista separada verificada. Vuelve a analizar el enlace.');
-            }
-            selected.qualityClass = requestedCategory || getQualityCategory(selected) || 'unverified';
-            selected.qualityLabel = getQualityLabel(selected, selected.qualityClass);
-        }
-        let selectedHeight = getQualityHeight(selected);
-        const selectedProvider = String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'));
-        res.setHeader('X-Download-Provider', selectedProvider);
-        console.log('[download selection]', JSON.stringify({
-            platform, requestedHeight: height, selectedHeight,
-            requestedFormatId: requestedFormatId || null,
-            selectedFormatId: selected.formatId,
-            selectedWidth: Number(selected.width || 0),
-            selectedBitrateKbps: Number(selected.bitrateKbps || 0),
-            selectedVideoBitrateKbps: Number(selected.videoBitrateKbps || 0),
-            selectedTotalBitrateKbps: Number(selected.totalBitrateKbps || 0),
-            selectedFilesize: Number(selected.filesize || 0),
-            exactFormat: Boolean(requestedFormatId),
-            extractionProvider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : (String(selected.formatId || '').startsWith('cobalt-direct') ? 'cobalt' : (String(selected.formatId || '').startsWith('tiktok-direct-') ? 'tiktok-web' : 'yt-dlp'))
-        }));
-
-        // Si el proveedor ya ofrece un archivo completo y el enlace es seguro,
-        // el navegador lo recibe directamente. Render solo resuelve metadatos y
-        // emite una redirección; no consume ancho de banda retransmitiendo el archivo.
-        const directDecision = selected.hasAudio === false && selected.canCombineAudio === true && selected.providerRawSelection !== true
-            ? { url: null, reason: 'merge_fallback_requires_server_delivery' }
-            : await getBrowserDirectDecision(url, platform, selected, downloadAbortController.signal, info);
-        const browserDirectUrl = directDecision.url;
-        if (browserDirectUrl) {
-            const sourceHost = new URL(browserDirectUrl).hostname;
-            updateDownloadJob(jobId, {
-                status: 'completed', phase: 'descarga directa en el navegador', percent: 100,
-                message: 'El proveedor entrega el archivo directamente al navegador. Revisa la carpeta Descargas.'
-            });
-            res.setHeader('Cache-Control', 'no-store');
-            console.info('[provider direct delivery]', JSON.stringify({
-                provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
-                platform, selectedHeight, sourceHost,
-                directFormatId: directDecision.formatId || selected.formatId || null,
-                usedAlternateFormat: directDecision.usedAlternateFormat === true,
-                elapsedMs: Date.now() - requestStartedAt
-            }));
-            res.redirect(302, browserDirectUrl);
-            return;
-        }
-        console.info('[provider direct delivery skipped]', JSON.stringify({
-            provider: String(selected.formatId || '').startsWith('gendownload-') ? 'gendownload' : 'yt-dlp',
-            platform, selectedHeight, reason: directDecision.reason || 'not_eligible',
-            candidateReasons: Array.isArray(directDecision.candidateReasons)
-                ? directDecision.candidateReasons.slice(0, 12) : undefined
-        }));
-
-        // Los archivos muxed pueden ir directamente al navegador. Las pistas
-        // separadas solo llegan aquí si no existe ninguna calidad muxed en ningún
-        // proveedor; entonces el servidor las combina y valida antes de entregarlas.
-        let providerDownloadResult = null;
-        if (String(selected.formatId || '').startsWith('cobalt-direct')) {
-            throw new Error('La descarga directa de Cobalt está deshabilitada hasta disponer de un host de medios verificable. Se evita entregar un archivo sin inspección.');
-        }
-
-        if (String(selected.formatId || '').startsWith('gendownload-')) {
-            const providerContext = providerContextByData.get(info);
+        const info = remembered.data;
+        const providerContext = providerContextByData.get(info);
             // Provider IDs are scoped to this exact fresh extraction. Match by
             // identity rather than reported height: YouTube's background probe
             // verifies dimensions on a disposable extraction and the live signed
@@ -4343,74 +4201,13 @@ app.post('/api/download-best', async (req, res) => {
                 providerError = error;
             }
 
-            // GenDownload stream URLs are signed and may become stale or get
-            // held by an aborted background probe. On a confirmed transport
-            // timeout, refresh the exact selected format once before yt-dlp.
-            const refreshableStreamFailure = providerError &&
-                (/^GENDOWNLOAD_(?:HEADERS|FIRST_BYTE|SOCKET_IDLE|BODY_IDLE)_TIMEOUT$/.test(String(providerError.code || '')) ||
-                    /^GENDOWNLOAD_HTTP_(?:404|410|5\d\d)$/.test(String(providerError.code || '')));
-            if (!received && refreshableStreamFailure &&
-                !downloadAbortController.signal.aborted && !clientDisconnected) {
-                try {
-                    console.warn('[GenDownload signed URL refresh]', JSON.stringify({
-                        formatId: selected.formatId, reason: providerError.code,
-                        phase: providerError.phase || null
-                    }));
-                    const refreshedExternal = await getGenDownloadInfo(url, platform, downloadAbortController.signal, {
-                        timeoutMs: 60000, diagnosticId: requestedTokenEntry?.diagnosticId || info.diagnosticId
-                    });
-                    const refreshedData = refreshedExternal?.data;
-                    if (!refreshedData || !Array.isArray(refreshedExternal?.providerFormats)) {
-                        throw new Error('GenDownload no devolvió formatos válidos al renovar el enlace firmado.');
-                    }
-                    const refreshedProviderFormats = refreshedExternal.providerFormats;
-                    const refreshedCandidate = refreshedProviderFormats.find(item =>
-                        String(item.formatId) === String(selected.formatId)
-                    );
-                    const expectedReportedHeight = Number(providerFormat.providerReportedHeight || providerFormat.height || 0);
-                    const refreshedReportedHeight = Number(refreshedCandidate?.providerReportedHeight || refreshedCandidate?.height || 0);
-                    const expectedReportedWidth = Number(providerFormat.providerReportedWidth || providerFormat.width || 0);
-                    const refreshedReportedWidth = Number(refreshedCandidate?.providerReportedWidth || refreshedCandidate?.width || 0);
-                    const sameReportedDimensions =
-                        (!expectedReportedHeight || !refreshedReportedHeight || expectedReportedHeight === refreshedReportedHeight) &&
-                        (!expectedReportedWidth || !refreshedReportedWidth || expectedReportedWidth === refreshedReportedWidth);
-                    const refreshedFormat = refreshedCandidate &&
-                        String(refreshedCandidate.label || '').trim().toLowerCase() === String(providerFormat.label || '').trim().toLowerCase() &&
-                        String(refreshedCandidate.ext || '').trim().toLowerCase() === String(providerFormat.ext || '').trim().toLowerCase() &&
-                        sameReportedDimensions &&
-                        isAllowedGenDownloadStreamUrl(refreshedCandidate.url)
-                        ? refreshedCandidate : null;
-                    console.info('[GenDownload refreshed format match]', JSON.stringify({
-                        freshProviderResponseAvailable: Boolean(refreshedExternal),
-                        providerFormatCount: refreshedProviderFormats.length,
-                        selectedFormatId: selected.formatId,
-                        candidateFound: Boolean(refreshedCandidate),
-                        expectedLabel: String(providerFormat.label || '').slice(0, 40),
-                        candidateLabel: String(refreshedCandidate?.label || '').slice(0, 40),
-                        expectedExt: String(providerFormat.ext || '').slice(0, 12),
-                        candidateExt: String(refreshedCandidate?.ext || '').slice(0, 12),
-                        candidateUrlAllowed: Boolean(refreshedCandidate && isAllowedGenDownloadStreamUrl(refreshedCandidate.url))
-                    }));
-                    if (!refreshedFormat) throw new Error('GenDownload no devolvió la misma pista al renovar el enlace firmado.');
-                    providerFormat = refreshedFormat;
-                    received = await downloadGenDownloadVideo(providerFormat.url, providerPath, downloadAbortController.signal,
-                        { platform, formatId: selected.formatId, firstByteTimeoutMs: 60000 });
-                    const refreshedStat = await fs.promises.lstat(providerPath);
-                    if (!refreshedStat.isFile() || refreshedStat.isSymbolicLink() ||
-                        refreshedStat.size !== received.bytes || refreshedStat.size <= 0) {
-                        throw new Error('El archivo renovado de GenDownload no superó la verificación de almacenamiento.');
-                    }
-                    console.info('[GenDownload signed URL refresh success]', JSON.stringify({
-                        formatId: selected.formatId, sourceHost: received.sourceHost,
-                        bytes: received.bytes, transferTimings: received.transferTimings
-                    }));
-                } catch (refreshError) {
-                    providerError = refreshError;
-                    console.warn('[GenDownload signed URL refresh failed]', JSON.stringify({
-                        formatId: selected.formatId, code: refreshError?.code || refreshError?.name || 'refresh_failed',
-                        phase: refreshError?.phase || null, message: String(refreshError?.message || refreshError).slice(0, 220)
-                    }));
-                }
+            // A transfer error does not authorize a new extraction. Signed-link
+            // expiry is surfaced to the user; no silent refresh or provider retry.
+            const confirmedExpired = providerError &&
+                /^GENDOWNLOAD_HTTP_(?:401|403|404|410)$/.test(String(providerError.code || ''));
+            if (!received && confirmedExpired) {
+                providerError.code = 'PROVIDER_URL_EXPIRED';
+                providerError.message = 'El enlace firmado expiró. Vuelve a analizar para obtener calidades nuevas.';
             }
 
             if (received) {
