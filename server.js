@@ -1241,7 +1241,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 const filesize = getFormatFilesize(format);
                 const filesizeApprox = getFormatApproxFilesize(format);
                 const audioMeta = getAudioFormatMetadata(format);
-                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox, providerUrlExpiresAt: getProviderUrlExpiresAt(format) };
+                const audioFormat = { formatId, providerIndex: index, ext, ...audioMeta, filesize, filesizeApprox, providerUrlExpiresAt: getProviderUrlExpiresAt(format) };
                 audioFormats.push(audioFormat);
                 providerAudioFormats.push({
                     ...audioFormat, url: streamUrl, rawType: type,
@@ -1884,7 +1884,7 @@ app.post('/api/info', async (req, res) => {
                 ...data, extractionProvider: undefined,
                 formats: publicFormats,
                 downloadOptions: buildPublicDownloadOptions(internalFormats, selectablePublicFormats, data.formats, platform),
-                audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+                audioFormats: (selectedProvider === 'gendownload' ? data.audioFormats : deduplicateAudioFormats(data.audioFormats)).map(format => {
                 const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
                     String(item.formatId) === String(format.formatId)
                 ) || null;
