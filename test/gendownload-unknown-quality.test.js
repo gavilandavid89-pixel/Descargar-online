@@ -319,3 +319,21 @@ test('GenDownload timeouts, upstream HTTP errors, network failures and empty for
     assert.ok(server.includes("GENDOWNLOAD_UPSTREAM_TIMEOUT"));
     assert.ok(server.includes("GENDOWNLOAD_REQUEST_REJECTED"));
 });
+
+
+test('GenDownload audio transfer records response headers, redirects, retry phases and total timeout distinctly', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("GENDOWNLOAD_AUDIO_HEADERS_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_AUDIO_TOTAL_TIMEOUT"));
+    assert.ok(server.includes("[provider audio response headers]"));
+    assert.ok(server.includes("[provider audio redirect]"));
+    assert.ok(server.includes("errorCode: event.errorCode"));
+    assert.ok(server.includes("phase: error?.phase || null"));
+});
+
+test('GenDownload video transfer has a distinct total deadline classification', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("GENDOWNLOAD_VIDEO_TOTAL_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_BODY_IDLE_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_FIRST_BYTE_TIMEOUT"));
+});
