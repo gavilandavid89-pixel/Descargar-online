@@ -56,7 +56,7 @@ function getGenDownloadFormatType(format) {
     if (declaredTypes.some(value => /^(image|photo|picture|document|text|subtitle|playlist|archive)(\/|$)/.test(value))) return '';
     const videoCodec = String(format.vcodec || format.videoCodec || format.video_codec || '').trim().toLowerCase();
     const audioCodec = String(format.acodec || format.audioCodec || format.audio_codec || '').trim().toLowerCase();
-    const label = [format.label, format.quality, format.resolution, format.format_note, format.formatNote]
+    const label = [format.label, format.quality, format.resolution, format.format_note, format.formatNote, format.format]
         .filter(value => value !== undefined && value !== null).join(' ').trim();
     const hasVideoDimensions = ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width', 'height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height']
         .some(key => Number(format[key]) > 0);
