@@ -687,9 +687,6 @@
                             notice: undefined
                         });
                         mostrarResultados(mergedData);
-                        if (formatsData.analysisId) {
-                            startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
-                        }
                     }).catch(async () => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
@@ -1076,7 +1073,7 @@
                             action.disabled = true;
                             action.textContent = '[EXPIRO]';
                             action.title = 'El enlace firmado expiró. Vuelve a analizar para obtener un enlace nuevo.';
-                            expiry.textContent = providerUrlExpired ? 'El enlace del proveedor expiró. Vuelve a analizar para obtener calidades nuevas.' : 'El permiso temporal expiró. Vuelve a analizar para descargar.';
+                            expiry.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener calidades nuevas.';
                             expiry.hidden = false;
                         };
                         const alreadyExpired = providerExpiryAt > 0 && providerExpiryAt <= Date.now();
