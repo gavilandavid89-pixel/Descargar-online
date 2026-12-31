@@ -12,7 +12,7 @@ const { spawn } = require('child_process');
 const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, getProviderForOption } = require('./platform-provider-policy');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight } = require('./media-quality');
-const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
+const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, inspectGenDownloadStreamUrl: inspectGenDownloadStreamUrlPolicy, getGenDownloadFormatType: getGenDownloadFormatTypePolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
 const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat, isUnclassifiedQualityFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
@@ -104,6 +104,11 @@ const MAX_CONCURRENT_YTDLP_EXTRACTORS = Number.isFinite(configuredMaxConcurrentY
     ? Math.max(1, Math.min(2, configuredMaxConcurrentYtDlpExtractors))
     : 1;
 const ytDlpExtractionSemaphore = createSemaphore(MAX_CONCURRENT_YTDLP_EXTRACTORS);
+const configuredMaxConcurrentGenDownloadExtractors = Number.parseInt(process.env.MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS || '2', 10);
+const MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS = Number.isFinite(configuredMaxConcurrentGenDownloadExtractors)
+    ? Math.max(1, Math.min(4, configuredMaxConcurrentGenDownloadExtractors))
+    : 2;
+const genDownloadExtractionSemaphore = createSemaphore(MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS);
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
 // obtuvieron un cupo conservan su slot y continúan hasta finalizar normalmente.
@@ -1057,7 +1062,15 @@ function getFormatBitrateKbps(format) {
 }
 
 function getFormatFilesize(format) {
-    for (const key of ['filesize', 'fileSize', 'filesizeBytes', 'size_bytes', 'contentLength']) {
+    for (const key of ['filesize', 'fileSize', 'filesizeBytes', 'size_bytes', 'contentLength', 'content_length']) {
+        const value = Number(format?.[key] || 0);
+        if (Number.isFinite(value) && value > 0) return value;
+    }
+    return null;
+}
+
+function getFormatApproxFilesize(format) {
+    for (const key of ['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes']) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value;
     }
@@ -1097,25 +1110,51 @@ async function readJsonResponseLimited(response, maxBytes) {
 
 async function getGenDownloadInfo(url, platform, signal = undefined, options = {}) {
     const controller = new AbortController();
-    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || '120000', 10);
-    const youtubeTimeoutMs = Number.isFinite(configuredYoutubeTimeout)
-        ? Math.max(4000, Math.min(120000, configuredYoutubeTimeout))
-        : 8000;
+    const configuredGlobalTimeout = Number.parseInt(process.env.GENDOWNLOAD_TIMEOUT_MS || '120000', 10);
+    const configuredYoutubeTimeout = Number.parseInt(process.env.GENDOWNLOAD_YOUTUBE_TIMEOUT_MS || String(configuredGlobalTimeout), 10);
+    const defaultTimeout = platform === 'youtube' ? configuredYoutubeTimeout : configuredGlobalTimeout;
     const requestedTimeout = Number(options.timeoutMs || 0);
     const timeoutMs = requestedTimeout
         ? Math.max(1000, Math.min(120000, requestedTimeout))
-        : (platform === 'youtube' ? youtubeTimeoutMs : 20000);
-    const timer = setTimeout(() => controller.abort(new Error('GenDownload superó el límite de ' + timeoutMs + ' ms.')), timeoutMs);
+        : (Number.isFinite(defaultTimeout) ? Math.max(4000, Math.min(120000, defaultTimeout)) : 120000);
+    const configuredHeaderTimeout = Number.parseInt(process.env.GENDOWNLOAD_HEADER_TIMEOUT_MS || '90000', 10);
+    const headerTimeoutMs = Number.isFinite(configuredHeaderTimeout)
+        ? Math.max(4000, Math.min(timeoutMs, configuredHeaderTimeout))
+        : Math.min(90000, timeoutMs);
+    let timedOutStage = '';
+    const timer = setTimeout(() => {
+        timedOutStage = 'total_timeout';
+        controller.abort(new Error('GenDownload superó el límite total de ' + timeoutMs + ' ms.'));
+    }, timeoutMs);
+    const headerTimer = setTimeout(() => {
+        timedOutStage = 'response_headers_timeout';
+        controller.abort(new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.'));
+    }, headerTimeoutMs);
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
         if (signal.aborted) controller.abort();
         else signal.addEventListener('abort', abortFromCaller, { once: true });
     }
 
-    let stage = 'waiting_for_response';
+    let stage = 'waiting_for_admission';
     const requestStartedAt = Date.now();
-    console.info('[gendownload extraction request started]', JSON.stringify({ platform, timeoutMs }));
+    let releaseSlot = null;
+    let queueMs = 0;
+    console.info('[gendownload extraction request started]', JSON.stringify({
+        platform, timeoutMs, headerTimeoutMs, concurrencyLimit: MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS
+    }));
     try {
+        const slot = await genDownloadExtractionSemaphore.acquire(controller.signal, stats => {
+            console.info('[gendownload extraction queued]', JSON.stringify({
+                platform, active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit
+            }));
+        });
+        releaseSlot = slot.release;
+        queueMs = slot.waitMs;
+        stage = 'waiting_for_response';
+        console.info('[gendownload extraction admitted]', JSON.stringify({
+            platform, queueMs, ...genDownloadExtractionSemaphore.getStats()
+        }));
         const response = await fetch('https://gendownload.com/api/extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', accept: 'application/json' },
@@ -1123,9 +1162,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             redirect: 'error',
             signal: controller.signal
         });
+        clearTimeout(headerTimer);
         stage = 'reading_response_body';
         console.info('[gendownload extraction response received]', JSON.stringify({
-            platform, status: response.status, elapsedMs: Date.now() - requestStartedAt,
+            platform, status: response.status, queueMs, elapsedMs: Date.now() - requestStartedAt,
             contentType: response.headers.get('content-type'),
             contentLength: Number(response.headers.get('content-length') || 0) || null
         }));
@@ -1149,7 +1189,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         const payload = responseRead.payload;
         stage = 'response_body_complete';
         console.info('[gendownload extraction body complete]', JSON.stringify({
-            platform, status: response.status, bytes: responseRead.totalBytes,
+            platform, status: response.status, queueMs, bytes: responseRead.totalBytes,
             bodyReadMs: responseRead.bodyReadMs, jsonParseMs: responseRead.jsonParseMs,
             elapsedMs: Date.now() - requestStartedAt,
             formatCount: Array.isArray(payload?.formats) ? payload.formats.length : null
@@ -1159,22 +1199,48 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         }
 
         const duration = normalizeDurationSeconds(payload.duration, payload.duration_string, payload.durationString);
+        const rawFormatInventory = payload.formats.map((format, index) => {
+            const urlInfo = inspectGenDownloadStreamUrlPolicy(String(format?.url || ''));
+            const kind = getGenDownloadFormatTypePolicy(format);
+            return {
+                index, kind: kind || 'unknown',
+                declaredType: String(format?.type || format?.kind || format?.mime_type || format?.mimeType || '').slice(0, 80) || null,
+                keys: Object.keys(format || {}),
+                urlPresent: Boolean(format?.url), urlHost: urlInfo.host,
+                urlProtocol: urlInfo.protocol, urlAllowed: urlInfo.allowed,
+                urlRejectionReason: urlInfo.reason,
+                hasLabel: Boolean([format?.label, format?.quality, format?.resolution].some(value => value != null && String(value).trim())),
+                ext: String(format?.ext || '').slice(0, 12) || null,
+                hasWidth: Number(format?.width || format?.videoWidth || 0) > 0,
+                hasHeight: Number(format?.height || format?.videoHeight || 0) > 0,
+                hasFilesize: getFormatFilesize(format) != null,
+                hasApproxFilesize: getFormatApproxFilesize(format) != null
+            };
+        });
+        console.info('[gendownload format inventory]', JSON.stringify({
+            platform, total: rawFormatInventory.length,
+            acceptedUrlCount: rawFormatInventory.filter(item => item.urlAllowed).length,
+            rejectedUrlCount: rawFormatInventory.filter(item => !item.urlAllowed).length,
+            unknownTypeCount: rawFormatInventory.filter(item => item.kind === 'unknown').length,
+            formats: rawFormatInventory
+        }));
         const providerFormats = [];
         const providerAudioFormats = [];
         const audioFormats = [];
         const hasSeparateAudioTrack = payload.formats.some(format =>
-            String(format?.type || '').toLowerCase() === 'audio' &&
+            getGenDownloadFormatTypePolicy(format) === 'audio' &&
             isAllowedGenDownloadStreamUrl(String(format?.url || ''))
         );
         const formats = payload.formats.map((format, index) => {
-            const type = String(format?.type || '').toLowerCase();
+            const type = getGenDownloadFormatTypePolicy(format);
             const streamUrl = String(format?.url || '');
             if (type === 'audio' && isAllowedGenDownloadStreamUrl(streamUrl)) {
                 const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
                 const formatId = 'gendownload-audio-' + index;
                 const filesize = getFormatFilesize(format);
+                const filesizeApprox = getFormatApproxFilesize(format);
                 const audioMeta = getAudioFormatMetadata(format);
-                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox: null, providerUrlExpiresAt: getProviderUrlExpiresAt(format) };
+                const audioFormat = { formatId, ext, ...audioMeta, filesize, filesizeApprox, providerUrlExpiresAt: getProviderUrlExpiresAt(format) };
                 audioFormats.push(audioFormat);
                 providerAudioFormats.push({
                     ...audioFormat, url: streamUrl, rawType: type,
@@ -1192,13 +1258,14 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
+            const filesizeApprox = getFormatApproxFilesize(format);
             providerFormats.push({
                 formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 qualityUnverified: !height,
                 qualityClass: getQualityCategory({ quality: label }),
                 qualityLabel: getQualityLabel({ quality: label }),
-                filesize, reportedFilesize: filesize, probedFilesize: null,
+                filesize, filesizeApprox, reportedFilesize: filesize, reportedApproxFilesize: filesizeApprox, probedFilesize: null,
                 reportedBitrateKbps: bitrateKbps, rawType: type,
                 rawFormatKeys: Object.keys(format || {}),
                 rawMetadata: Object.fromEntries(Object.entries(format || {}).filter(([key]) => key !== 'url')),
@@ -1214,6 +1281,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 fps,
                 ext,
                 filesize: filesize ?? undefined,
+                filesizeApprox: filesizeApprox ?? undefined,
                 hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
                     ? false
                     : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
@@ -1273,6 +1341,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             platform,
             totalFormats: formats.length,
             sizesKnown: formats.filter(format => Number(format.filesize || 0) > 0).length,
+            approximateSizesKnown: formats.filter(format => Number(format.filesizeApprox || 0) > 0).length,
             widthKnown: formats.filter(format => Number(format.width || 0) > 0).length,
             heightKnown: formats.filter(format => Number(format.height || 0) > 0).length,
             bothDimensionsKnown: formats.filter(format => Number(format.width || 0) > 0 && Number(format.height || 0) > 0).length,
@@ -1295,6 +1364,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 bitrateKbps: format.bitrateKbps || null,
                 reportedBitrateKbps: format.reportedBitrateKbps || null,
                 reportedFilesize: format.reportedFilesize || null,
+                reportedApproxFilesize: format.reportedApproxFilesize || null,
                 probedFilesize: format.probedFilesize || null,
                 finalFilesize: format.filesize || null,
                 estimatedBitrateKbps: format.estimatedBitrateKbps || null
@@ -1320,11 +1390,14 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         console.warn('[gendownload extraction request failed]', JSON.stringify({
             platform, stage, timeoutMs, elapsedMs: Date.now() - requestStartedAt,
             name: String(error?.name || 'Error'), code: String(error?.code || ''),
+            timedOutStage, headerTimeoutMs, queueMs,
             message: String(error?.message || error).slice(0, 300)
         }));
         throw error;
     } finally {
         clearTimeout(timer);
+        clearTimeout(headerTimer);
+        if (releaseSlot) releaseSlot();
         if (signal) signal.removeEventListener('abort', abortFromCaller);
     }
 }
@@ -1532,7 +1605,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
         const startedAt = Date.now();
         let external;
         try {
-            external = await getGenDownloadInfo(url, platform, signal, { timeoutMs: 120000, diagnosticId });
+            external = await getGenDownloadInfo(url, platform, signal, { diagnosticId });
         } catch (error) {
             if (platform === 'youtube') setYoutubeExtractionStatus(diagnosticId, {
                 status: 'failed', winner: null, tickAt: Date.now(), elapsedMs: Date.now() - startedAt
@@ -1681,7 +1754,10 @@ app.get('/api/health', (req, res) => {
     // Expose only the deployed source revision so external checks can wait for
     // the exact Render deploy; do not disclose runtime or tool versions.
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, commit: process.env.RENDER_GIT_COMMIT || null });
+    res.json({
+        ok: true, commit: process.env.RENDER_GIT_COMMIT || null,
+        providers: { gendownload: genDownloadExtractionSemaphore.getStats() }
+    });
 });
 
 app.post('/api/info', async (req, res) => {
@@ -2580,8 +2656,8 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], providerFormat.audioChannels ?? internalFormat.audioChannels);
                 const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
                 const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
-                const filesize = rawField(['filesize'], providerFormat.filesize ?? internalFormat.filesize);
-                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
+                const filesize = rawField(['filesize', 'fileSize', 'filesizeBytes', 'size_bytes', 'contentLength', 'content_length'], providerFormat.filesize ?? internalFormat.filesize);
+                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
@@ -2610,7 +2686,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     expiresAt: permissionExpiresAt
                 }, getSelectionTokenSecret());
                 return {
-                    formatId: formatToken, label, quality: label,
+                    formatId: formatToken, providerIndex: Number(providerFormat.providerIndex), label, quality: label,
                     ...(ext ? { ext } : {}),
                     ...(width !== undefined ? { width } : {}),
                     ...(height !== undefined ? { height } : {}),
