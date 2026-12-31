@@ -40,7 +40,7 @@ function recordEvent(type,data={}){
  const event={sequence:report.observationLog.events.length+1,timestamp:new Date().toISOString(),elapsedMs:Date.now()-runStartedAt,type,...data};
  const safe=JSON.parse(JSON.stringify(event,(key,value)=>typeof value==='string'?sanitizeDiagnostic(value):value));
  report.observationLog.events.push(safe);
- fs.appendFileSync(EVENT_PATH,JSON.stringify(safe)+'\\n');
+ fs.appendFileSync(EVENT_PATH,JSON.stringify(safe)+'\n');
 }
 const runStartedAt=Date.now();
 fs.writeFileSync(EVENT_PATH,'');
@@ -51,7 +51,7 @@ function captureServerLog(){
   const stat=fs.statSync(SERVER_LOG_PATH);
   if(stat.size<serverLogOffset){report.observationLog.limitations.push('El archivo de log del servidor se truncó o rotó durante la prueba.');serverLogOffset=0;}
   const fd=fs.openSync(SERVER_LOG_PATH,'r');
-  try{const length=stat.size-serverLogOffset;const buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,serverLogOffset);const chunk=buffer.toString('utf8');for(const line of chunk.split(/\\r?\\n/)){if(line)report.observationLog.serverLines.push(sanitizeDiagnostic(line));}serverLogOffset=stat.size;}finally{fs.closeSync(fd);}
+  try{const length=stat.size-serverLogOffset;const buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,serverLogOffset);const chunk=buffer.toString('utf8');for(const line of chunk.split(/\r?\n/)){if(line)report.observationLog.serverLines.push(sanitizeDiagnostic(line));}serverLogOffset=stat.size;}finally{fs.closeSync(fd);}
  }catch(error){report.observationLog.limitations.push('No se pudo leer el log del servidor: '+sanitizeDiagnostic(error.message));}
 }
 
