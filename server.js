@@ -3627,6 +3627,10 @@ async function downloadGenDownloadAudio(url, destination, signal, options = {}) 
             elapsedMs: Date.now() - startedAt
         };
     } catch (error) {
+        if (timeout.signal.aborted && !signal?.aborted) {
+            error.code = 'GENDOWNLOAD_AUDIO_TOTAL_TIMEOUT';
+            error.phase = 'total_transfer';
+        }
         await fs.promises.rm(destination, { force: true }).catch(() => {});
         console.warn('[provider audio transfer failed]', JSON.stringify({
             provider: 'gendownload', platform: options.platform || null,
