@@ -96,7 +96,7 @@ function recentServerDiagnostics(platform){
  if(!logPath||!fs.existsSync(logPath))return [];
  try{
   return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
-   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe|yt-dlp format inventory)/i.test(line))
+   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe|yt-dlp format inventory|platform format selection diagnostic|quality options empty)/i.test(line))
    .slice(-12).map(sanitizeDiagnostic);
  }catch{return []}
 }
