@@ -40,7 +40,7 @@ function loadQualitySorter() {
 const sortQuality = loadQualitySorter();
 
 function safeDiagnosticValue(value,key='') {
-    if (/(?:format.?id|token|authorization|cookie|secret|api.?key|password|credential)/i.test(key)) return value == null ? value : '[redacted]';
+    if (/^(?:format_?id|token|access_?token|refresh_?token|authorization|cookie|secret|api_?key|password|credential)$/i.test(key)) return value == null ? value : '[redacted]';
     if (typeof value === 'string') {
         const trimmed = value.trim();
         if (/^https?:\/\//i.test(trimmed)) {
