@@ -68,6 +68,18 @@ La lista de hosts permitidos sigue siendo estricta. La API documenta que algunos
 
 Los diagnósticos ahora muestran el hostname y la razón del rechazo sin revelar el enlace. Solo se debe ampliar la lista tras verificar un hostname real, su pertenencia a un CDN multimedia legítimo y su necesidad para una plataforma concreta.
 
+## Clasificación de errores expuesta al cliente
+
+- Cola local llena o sin cupo a tiempo: HTTP 503, `GENDOWNLOAD_LOCAL_QUEUE_FULL` o `GENDOWNLOAD_QUEUE_TIMEOUT`.
+- Timeout esperando cabeceras o extracción: HTTP 504 con código específico.
+- Límite upstream HTTP 429: HTTP 503, `GENDOWNLOAD_RATE_LIMITED`.
+- Error upstream 5xx: HTTP 502, `GENDOWNLOAD_UPSTREAM_HTTP_ERROR`; HTTP 504 upstream conserva una clasificación de timeout.
+- Rechazo upstream 4xx: HTTP 422, `GENDOWNLOAD_REQUEST_REJECTED`; no se interpreta como prueba de incompatibilidad de la plataforma.
+- Respuesta sin enlaces utilizables: HTTP 422, `GENDOWNLOAD_NO_USABLE_FORMATS`.
+- Fallo de conexión: HTTP 502, `GENDOWNLOAD_NETWORK_ERROR`.
+
+Los mensajes públicos no incluyen el cuerpo bruto del proveedor ni URLs firmadas. Los registros internos conservan fase, código, estado y causa de red para correlacionar el fallo.
+
 ## Diagnóstico upstream ampliado
 
 `scripts/gendownload-diagnostic.js` ahora:
