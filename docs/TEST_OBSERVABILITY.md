@@ -1,0 +1,45 @@
+# Registro integral de pruebas
+
+## Objetivo
+
+Cada ejecución E2E debe conservar lo que realmente ocurrió, aunque ningún criterio de investigación haya anticipado que un dato sería útil. La captura es neutral: no clasifica eventos por importancia, no elimina datos por parecer secundarios y no depende de una lista cerrada de eventos que el equipo haya decidido observar.
+
+## Separación obligatoria
+
+1. **Registro original de observaciones:** eventos capturados y líneas del servidor, conservados como evidencia. No se reescriben a partir de conclusiones.
+2. **Presentación en limpio:** sección adicional que organiza cronológicamente las observaciones para facilitar su lectura. No reemplaza ni resume el registro original.
+3. **Análisis:** hipótesis, filtros, categorías, criterios y conclusiones. Se mantiene separado y nunca altera los dos registros anteriores.
+
+Agregar un criterio nuevo solo puede ampliar el análisis o la instrumentación futura. No puede cambiar retroactivamente lo que fue observado.
+
+## Artefactos E2E
+
+El script `test/e2e-platform-download.js` genera:
+
+- `/tmp/provider-test-report.json`: informe estructurado, resultados de cada muestra y sección `observationLog` con eventos y líneas del servidor.
+- `/tmp/provider-test-report.md`: resumen legible que incluye una sección adicional indicando el alcance de la captura.
+- `/tmp/provider-test-events.jsonl`: eventos de la prueba en orden de emisión, uno por línea.
+- `/tmp/provider-test-clean.log`: presentación cronológica de los eventos y, después, las líneas completas del log del servidor capturadas durante la ejecución.
+
+Los eventos incluyen secuencia, timestamp, tiempo relativo, operación y datos observados. Se registran las solicitudes y respuestas HTTP del cliente E2E, el comienzo y fin de cada muestra, y se adjunta el tramo nuevo del log del servidor desde el inicio de la ejecución. El informe por muestra sigue conservando los resultados de extracción, selección, descarga y audio.
+
+## Alcance y límites de captura
+
+Para incluir la salida completa del proceso servidor, configurar `DOWNLOADER_SERVER_LOG_PATH` con la ruta del archivo de log que el proceso servidor está escribiendo. La captura lee el tramo añadido desde el comienzo de la prueba y conserva sus líneas en orden. Si la variable no está configurada, el informe declara explícitamente esa limitación; no presenta el registro como completo respecto del servidor.
+
+La instrumentación E2E registra los metadatos de las operaciones HTTP y las claves de los cuerpos JSON, no copia indiscriminadamente cuerpos de respuesta que puedan contener enlaces firmados. Los logs del servidor pasan por la redacción de secretos y URLs. Esto protege credenciales, cookies, tokens y enlaces temporales. La redacción se documenta como una limitación deliberada de privacidad, no como un descarte por irrelevancia.
+
+La captura del archivo de log presupone que el proceso servidor escribe en un archivo estable durante la prueba. Si el archivo se rota o trunca, la bitácora declara la limitación. Para cubrir varios procesos o contenedores, el runner debe consolidar sus salidas en un archivo de ejecución compartido o adjuntar cada flujo de salida sin perder su origen.
+
+## Uso en las investigaciones
+
+- Entregar primero el registro integral y su presentación en limpio.
+- Solicitar fragmentos concretos solo como complemento, nunca como sustituto.
+- Comparar las etapas usando el identificador de diagnóstico de cada extracción cuando esté disponible.
+- No inferir que una etapa no ocurrió solo porque no existe un evento instrumentado para ella: revisar las líneas originales y declarar las zonas no instrumentadas.
+- No convertir una prueba fallida en exitosa mediante filtros de logs o cambios de expectativas.
+- Mantener separados los fallos del sistema bajo prueba, los fallos del entorno de prueba y los límites de observabilidad.
+
+## Seguridad
+
+No registrar URLs completas, parámetros firmados, credenciales, cookies, cabeceras de autorización ni cuerpos binarios. Conservar host, método, estado, duración, identificadores no secretos, estructura y metadatos suficientes para reconstruir el flujo. Cualquier dato redactado debe identificarse como redactado, sin sustituirlo por un valor inventado.
