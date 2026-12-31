@@ -63,7 +63,7 @@ function recordObservation(type, data = {}) {
     if (!report.observationLog) report.observationLog = { events: [] };
     const event = safeDiagnosticValue({ sequence: report.observationLog.events.length + 1, timestamp: new Date().toISOString(), elapsedMs: Date.now() - RUN_STARTED_AT, type, ...data });
     report.observationLog.events.push(event);
-    fs.appendFileSync(EVENTS_PATH, JSON.stringify(event) + '\\n');
+    fs.appendFileSync(EVENTS_PATH, JSON.stringify(event) + '\n');
 }
 
 function safePart(value) {
@@ -195,7 +195,7 @@ function captureServerLog() {
             const length = stat.size - serverLogOffset;
             const buffer = Buffer.alloc(length);
             fs.readSync(fd, buffer, 0, length, serverLogOffset);
-            for (const line of buffer.toString('utf8').split(/\\r?\\n/)) if (line) report.observationLog.serverLines.push(safeDiagnosticValue(line));
+            for (const line of buffer.toString('utf8').split(/\r?\n/)) if (line) report.observationLog.serverLines.push(safeDiagnosticValue(line));
             serverLogOffset = stat.size;
         } finally { fs.closeSync(fd); }
     } catch (error) { report.observationLog.limitations.push('No se pudo capturar el log del servidor: ' + safeDiagnosticValue(error.message)); }
