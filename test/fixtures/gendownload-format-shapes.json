@@ -1,0 +1,116 @@
+[
+  {
+    "name": "explicit video type without any quality metadata",
+    "format": {
+      "type": "video",
+      "ext": "mp4"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video MIME alias",
+    "format": {
+      "mime_type": "VIDEO/MP4"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video container only",
+    "format": {
+      "ext": "mkv"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video extension with unknown type",
+    "format": {
+      "type": "unknown",
+      "ext": "webm"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video codec evidence",
+    "format": {
+      "vcodec": "h264"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video dimensions after zero-valued aliases",
+    "format": {
+      "width": 0,
+      "videoWidth": 1280,
+      "height": 0,
+      "videoHeight": 720
+    },
+    "expected": "video"
+  },
+  {
+    "name": "video label evidence",
+    "format": {
+      "label": "1080p"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "audio MIME alias",
+    "format": {
+      "contentType": "audio/mpeg"
+    },
+    "expected": "audio"
+  },
+  {
+    "name": "audio extension only",
+    "format": {
+      "ext": "m4a"
+    },
+    "expected": "audio"
+  },
+  {
+    "name": "audio codec evidence",
+    "format": {
+      "acodec": "aac"
+    },
+    "expected": "audio"
+  },
+  {
+    "name": "audio evidence takes precedence over generic mp4 extension",
+    "format": {
+      "ext": "mp4",
+      "acodec": "aac"
+    },
+    "expected": "audio"
+  },
+  {
+    "name": "explicit audio type takes precedence over video container extension",
+    "format": {
+      "type": "audio",
+      "ext": "mp4"
+    },
+    "expected": "audio"
+  },
+  {
+    "name": "explicit video type takes precedence over audio extension",
+    "format": {
+      "type": "video",
+      "ext": "mp3"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "image type is not a video candidate without video evidence",
+    "format": {
+      "type": "image",
+      "ext": "jpg"
+    },
+    "expected": ""
+  },
+  {
+    "name": "URL without type or extension remains unclassified",
+    "format": {
+      "url": "https://dl.gendownload.com/api/stream?t=x&i=1"
+    },
+    "expected": ""
+  }
+]
