@@ -240,3 +240,10 @@ test('GenDownload local admission queue has a configurable finite limit', () => 
     assert.ok(server.includes("GENDOWNLOAD_LOCAL_QUEUE_FULL"));
     assert.ok(server.includes("queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS"));
 });
+
+
+test('local GenDownload queue saturation is reported as a distinct 503, not provider incompatibility', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.equal((server.match(/res\.status\(queueFull \? 503 : 502\)/g) || []).length, 2);
+    assert.equal((server.match(/failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL'/g) || []).length, 2);
+});
