@@ -247,3 +247,11 @@ test('local GenDownload queue saturation is reported as a distinct 503, not prov
     assert.equal((server.match(/res\.status\(queueFull \? 503 : 502\)/g) || []).length, 2);
     assert.equal((server.match(/failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL'/g) || []).length, 2);
 });
+
+
+test('upstream health diagnostics redact proxy endpoints, credentials and signed URLs', () => {
+    const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'gendownload-diagnostic.js'), 'utf8');
+    assert.match(script, /url\|endpoint\|server\|host\|address\|ip\|token\|secret\|cookie\|auth/);
+    assert.match(script, /redacted-credential/);
+    assert.match(script, /redacted-url/);
+});
