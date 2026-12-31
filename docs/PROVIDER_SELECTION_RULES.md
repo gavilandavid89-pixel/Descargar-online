@@ -38,6 +38,8 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 - Los reintentos de transporte solo pueden reanudar la misma URL y el mismo recurso; no pueden llamar al extractor ni cambiar de proveedor.
 - Una expiración confirmada se comunica como [EXPIRO]; no se renueva automáticamente. El usuario debe volver a analizar manualmente.
 
+> Inventario factual del código existente: [docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md](CREATOR_AND_TRANSCRIPTION_INVENTORY.md). Las reglas de este archivo son el comportamiento objetivo; el inventario identifica las rutas actuales que todavía no las cumplen.
+
 ## Aislamiento de metadatos por plataforma y transcripción
 
 La selección Opción 1/Opción 2 pertenece exclusivamente al análisis y descarga de medios. **yt-dlp y GenDownload no deben utilizarse como sustitutos de las integraciones específicas de metadatos de cada plataforma ni como proveedores de transcripción.** No existe un proveedor global de perfiles/metadatos: cada plataforma tiene su propia integración y cobertura.
