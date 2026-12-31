@@ -245,7 +245,7 @@ function logPlatformFormatSelection(platform, providerOption, provider, rawForma
         };
     });
     console.info('[platform format selection diagnostic]', JSON.stringify({
-        platform, providerOption, provider,
+        platform, diagnosticId, providerOption, provider,
         rawFormatCount: raw.length,
         selectableFormatCount: selectable.length,
         publicFormatCount: Array.isArray(publicFormats) ? publicFormats.length : 0,
@@ -943,7 +943,7 @@ function normalizeFormats(output, platform = '', diagnosticId = null) {
 
     if (platform === 'xvideos' || platform === 'instagram') {
         console.info('[yt-dlp format inventory]', JSON.stringify({
-            platform,
+            platform, diagnosticId,
             rawFormatCount: all.length,
             acceptedFormatCount: candidates.length,
             hasSeparateAudioTrack,
