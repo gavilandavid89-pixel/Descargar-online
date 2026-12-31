@@ -267,7 +267,7 @@ function cleanInputUrl(value) {
   }
 
   const report = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     generatedAt: new Date().toISOString(),
     purpose: 'Metadata-only provider comparison. No media files are downloaded.',
     supportRule: 'A platform is unsupported only after two distinct public links are explicitly rejected as unsupported by both yt-dlp and GenDownload. Temporary, access-restricted, deleted-content and ambiguous failures are inconclusive.',
@@ -354,7 +354,12 @@ function cleanInputUrl(value) {
       'yt-dlp=' + sample.ytDlp.status +
       (sample.ytDlp.extractor ? '(' + sample.ytDlp.extractor + ')' : '') +
       ', GenDownload=' + sample.genDownload.status +
-      (sample.genDownload.httpStatus ? '(' + sample.genDownload.httpStatus + ')' : '')
+      (sample.genDownload.httpStatus ? '(' + sample.genDownload.httpStatus + ')' : '') +
+      (sample.genDownload.formatAudit
+        ? '(usable=' + sample.genDownload.formatAudit.usableFormatCount + '/' + sample.genDownload.formatAudit.totalFormats +
+          ', rejectedUrls=' + sample.genDownload.formatAudit.rejectedUrlCount +
+          ', unknownType=' + sample.genDownload.formatAudit.unknownTypeCount + ')'
+        : '')
     ).join(' | ');
     const providers = item.supportClassification?.providerClassifications || {};
     return item.platform + ': ' + item.status.toUpperCase() +
