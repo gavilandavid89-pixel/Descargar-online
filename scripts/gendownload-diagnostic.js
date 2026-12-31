@@ -179,6 +179,7 @@ function summarizeExtraction(name, result) {
         const rawLabel = String(format?.label || format?.quality || '');
         const safeLabel = rawLabel
             .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+            .replace(/(?:token|key|secret|cookie|authorization|password)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
             .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
             .slice(0, 60);
         return {
@@ -236,13 +237,24 @@ function numberOrNull(value) {
 }
 
 function safeScalarObject(value) {
-    return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => [
-        key, ['string', 'number', 'boolean'].includes(typeof item) || item === null
-            ? (typeof item === 'string' ? item.slice(0, 80) : item)
-            : Array.isArray(item) ? { count: item.length }
-            : item && typeof item === 'object' ? { keys: Object.keys(item).slice(0, 20) }
-            : null
-    ]));
+    return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => {
+        if (/(url|endpoint|server|host|address|ip|token|secret|cookie|auth|password|credential|api.?key|proxy)/i.test(key)) {
+            return [key, '[redacted]'];
+        }
+        if (typeof item === 'string') {
+            const safe = item
+                .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+                .replace(/(?:token|key|secret|cookie|authorization|password)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+                .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
+                .replace(/[\u0000-\u001f\u007f]/g, ' ')
+                .slice(0, 80);
+            return [key, safe];
+        }
+        if (['number', 'boolean'].includes(typeof item) || item === null) return [key, item];
+        if (Array.isArray(item)) return [key, { count: item.length }];
+        if (item && typeof item === 'object') return [key, { keys: Object.keys(item).slice(0, 20) }];
+        return [key, null];
+    }));
 }
 
 async function main() {
