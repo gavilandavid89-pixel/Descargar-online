@@ -175,8 +175,8 @@ test('audio-only GenDownload results do not report that every download link is u
 
 test('missing GenDownload extensions are resolved from the downloaded response MIME, not guessed from quality', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /if \\(!currentProviderFormat\\.ext && received\\.contentType\\)/);
-    assert.match(server, /'video\\/x-matroska': 'mkv'/);
-    assert.match(server, /'video\\/quicktime': 'mov'/);
+    assert.ok(server.includes("if (!currentProviderFormat.ext && received.contentType)"));
+    assert.ok(server.includes("'video/x-matroska': 'mkv'"));
+    assert.ok(server.includes("'video/quicktime': 'mov'"));
     assert.match(server, /gendownload missing extension resolved/);
 });
