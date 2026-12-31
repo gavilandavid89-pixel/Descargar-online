@@ -48,8 +48,10 @@ test('Opción 2 publica las etiquetas originales de GenDownload como opciones in
 
 test('Opción 2 no inventa resolución ni audio para formatos originales incompletos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
+    assert.match(server, /height > 0 ? \(height + 'p'\) : 'Formato del proveedor'/);
     assert.match(server, /const hasAudio = rawField\(\['hasAudio', 'has_audio'\], typeof internalFormat\.hasAudio === 'boolean'/);
+    assert.match(server, /rawField\(\['width'\], providerFormat\.width \?\? internalFormat\.width\)/);
+    assert.match(server, /rawField\(\['height'\], providerFormat\.height \?\? internalFormat\.height\)/);
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawSelection = true/);
     assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
@@ -58,14 +60,16 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
 test('GenDownload puede entregar directamente un vídeo mudo si el enlace es seguro y progresivo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const downloadStart = server.indexOf('async function downloadGenDownloadVideo(');
-    const downloadEnd = server.indexOf('\\nasync function ', downloadStart + 10);
+    const downloadEnd = server.indexOf('\nasync function ', downloadStart + 10);
     const downloadBlock = server.slice(downloadStart, downloadEnd > downloadStart ? downloadEnd : undefined);
     assert.ok(downloadStart >= 0 && downloadEnd > downloadStart);
     assert.match(downloadBlock, /isAllowedGenDownloadStreamUrl/);
     assert.match(downloadBlock, /openPinnedStream/);
     assert.match(server, /route:'gendownload-secure-server-download'/);
-    assert.doesNotMatch(server, /res\\.redirect\\(302, browserDirectUrl\\)/, 'GenDownload se entrega desde el servidor sin redirigir el stream');
-});test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos originales', () => {
+    assert.doesNotMatch(server, /res\.redirect\(302, browserDirectUrl\)/);
+});
+
+test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos originales', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /providerOptions,[\s\S]*?Esta opción no entregó enlaces de descarga\. Por favor, prueba otra opción\./);
