@@ -102,7 +102,7 @@ async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
  try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo de '+mediaLabel+' supera el límite de seguridad de la prueba ('+Math.round(limit/(1024*1024))+' MiB)')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
  return {bytes,buffer:Buffer.concat(chunks)};
 }
-function pickVideo(data){
+function pickVideo(data,requireSparseMetadata=false){
  if(PROVIDER_OPTION===2){
   const items=Array.isArray(data.providerOptions)?data.providerOptions:[];
   // Prefer a valid original resource whose metadata is sparse so the real transfer
@@ -116,6 +116,7 @@ function pickVideo(data){
     !String(item.acodec||item.audioCodec||'').trim()
    )
   ));
+  if(requireSparseMetadata)return sparse||null;
   return sparse||items.find(item=>item?.formatId)||null;
  }
  const options=data.downloadOptions&&typeof data.downloadOptions==='object'?data.downloadOptions:{};
@@ -190,9 +191,12 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
    report.summary.providerSelectionMismatch++;
    throw new Error('Proveedor incorrecto: opción '+PROVIDER_OPTION+' debía usar '+EXPECTED_PROVIDER+' y la API indicó '+(record.selectedProvider||'ninguno'));
   }
-  const selected=pickVideo(extracted.data);
+  const requireSparseMetadata=PROVIDER_OPTION===2&&rawUrl.includes('0ssIKgu3O-4');
+  const selected=pickVideo(extracted.data,requireSparseMetadata);
+  record.formats.sparseMetadataTest=requireSparseMetadata;
+  if(requireSparseMetadata&&!selected)throw new Error('La muestra GenDownload de metadatos escasos ya no devolvió una opción original con metadatos incompletos; no se sustituye por otra calidad.');
   if(!selected?.formatId)throw new Error('El proveedor seleccionado no devolvió un formato descargable.');
-  record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
+  record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,bitrateKbps:Number(selected.bitrateKbps||selected.bitrate||selected.tbr)||null,filesize:Number(selected.filesize||0)||null,videoCodec:selected.vcodec||selected.videoCodec||null,audioCodec:selected.acodec||selected.audioCodec||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
   const jobId=require('node:crypto').randomBytes(8).toString('hex');
   const downloaded=await postRaw('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
   record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:String(downloaded.response.headers.get('x-download-provider')||'').toLowerCase()||null};
