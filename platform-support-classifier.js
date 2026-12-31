@@ -109,6 +109,14 @@ function fingerprintDistinctUrl(value) {
     return normalized ? crypto.createHash('sha256').update(normalized).digest('hex') : '';
 }
 
+function classifyProviderSamples(results, provider) {
+    const counts = { supported: 0, unsupported: 0, temporary_or_content_restricted: 0, unknown: 0 };
+    for (const result of results) counts[result[provider]] = (counts[result[provider]] || 0) + 1;
+    const status = counts.supported > 0 ? 'supported'
+        : (results.length >= 2 && counts.unsupported === results.length ? 'unsupported' : 'inconclusive');
+    return { status, testedDistinctLinks: results.length, counts };
+}
+
 function classifyPlatformSupport(samples) {
     const byUrl = new Map();
     for (const sample of Array.isArray(samples) ? samples : []) {
@@ -119,27 +127,37 @@ function classifyPlatformSupport(samples) {
             genDownload: providerFailureClass(sample.genDownload)
         });
     }
-    const conclusive = [...byUrl.values()].filter(result =>
+    const results = [...byUrl.values()];
+    const conclusive = results.filter(result =>
         result.ytDlp === 'unsupported' && result.genDownload === 'unsupported'
     ).length;
-    const allDistinctLinksConclusive = byUrl.size >= 2 && conclusive === byUrl.size;
+    const allDistinctLinksConclusive = results.length >= 2 && conclusive === results.length;
+    const providerClassifications = {
+        ytDlp: classifyProviderSamples(results, 'ytDlp'),
+        genDownload: classifyProviderSamples(results, 'genDownload')
+    };
     if (allDistinctLinksConclusive) {
         return {
             status: 'unsupported',
+            providerClassifications,
             qualifyingDistinctLinks: conclusive,
-            testedDistinctLinks: byUrl.size,
+            testedDistinctLinks: results.length,
             requiredDistinctLinks: 2,
             rule: 'every_tested_distinct_link_rejected_by_both_providers'
         };
     }
-    if ([...byUrl.values()].some(result => result.ytDlp === 'supported' || result.genDownload === 'supported')) {
-        return { status: 'supported', qualifyingDistinctLinks: conclusive, requiredDistinctLinks: 2 };
+    if (results.some(result => result.ytDlp === 'supported' || result.genDownload === 'supported')) {
+        return {
+            status: 'supported', providerClassifications,
+            qualifyingDistinctLinks: conclusive, testedDistinctLinks: results.length, requiredDistinctLinks: 2
+        };
     }
     return {
         status: 'inconclusive',
+        providerClassifications,
         qualifyingDistinctLinks: conclusive,
         requiredDistinctLinks: 2,
-        testedDistinctLinks: byUrl.size
+        testedDistinctLinks: results.length
     };
 }
 
