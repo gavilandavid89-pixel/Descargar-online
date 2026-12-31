@@ -23,6 +23,19 @@ El script `test/e2e-platform-download.js` genera:
 
 Los eventos incluyen secuencia, timestamp, tiempo relativo, operación y datos observados. Se registran las solicitudes y respuestas HTTP del cliente E2E, el comienzo y fin de cada muestra, y se adjunta el tramo nuevo del log del servidor desde el inicio de la ejecución. El informe por muestra sigue conservando los resultados de extracción, selección, descarga y audio.
 
+## Cobertura mínima de datos en limpio
+
+La presentación en limpio debe conservar, además de los eventos cronológicos, el contenido estructurado de cada operación de prueba. No basta con registrar únicamente nombres de claves o fragmentos seleccionados por una hipótesis previa.
+
+- Para cada solicitud: método, ruta, timeout, host de origen cuando corresponda y cuerpo JSON completo después de redactar credenciales, tokens, `formatId` opacos y rutas/consultas firmadas.
+- Para cada respuesta JSON: estado HTTP, tipo y longitud de contenido, latencia, todas las claves y todos los valores estructurados recibidos, incluidos `null`, cadenas vacías, cero, booleanos, arrays vacíos y objetos anidados. Las URLs se representan por protocolo y host, ocultando rutas y consultas potencialmente firmadas.
+- Para cada formato: índice/orden original, tipo declarado y normalizado, extensión, etiqueta, dimensiones, FPS, bitrate, tamaños exactos y aproximados, códecs, canales, sample rate, presencia de URL, host, aceptación y motivo de rechazo. Un campo ausente no se debe convertir en cero ni confundirse con `null`.
+- Para cada transferencia: estado y cabeceras relevantes, redirección/host final, bytes recibidos, tamaño, hash SHA-256, firma inicial del archivo y resultado de la inspección multimedia local cuando esté disponible.
+- Para el servidor: todas las líneas producidas durante el proceso de prueba, incluyendo inicio del servidor, extracción, selección, transferencia y errores. Los logs se adjuntan en el registro limpio después de redactar secretos y enlaces firmados.
+- Los cuerpos binarios no se vuelcan al log. Se documentan como binarios y se identifican con bytes, hash y validación de medios; el archivo de prueba se conserva como artefacto separado cuando corresponde.
+
+Los artefactos JSON, JSONL y de texto limpio deben estar incluidos en el artefacto descargable del workflow, no limitarse a existir temporalmente en el runner. Un resumen Markdown no sustituye los datos completos.
+
 ## Alcance y límites de captura
 
 Para incluir la salida completa del proceso servidor, configurar `DOWNLOADER_SERVER_LOG_PATH` con la ruta del archivo de log que el proceso servidor está escribiendo. La captura lee el tramo añadido desde el comienzo de la prueba y conserva sus líneas en orden. Si la variable no está configurada, el informe declara explícitamente esa limitación; no presenta el registro como completo respecto del servidor.
