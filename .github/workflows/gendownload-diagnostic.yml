@@ -21,12 +21,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: gendownload-diagnostic-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
+  group: gendownload-diagnostic-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   diagnose:
-    name: Health and YouTube extraction timings
+    name: Multi-platform extraction timings
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -45,6 +45,7 @@ jobs:
           GENDOWNLOAD_DIAGNOSTIC_URL_3: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_TIKTOK_URL }}
           GENDOWNLOAD_DIAGNOSTIC_URL_4: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_INSTAGRAM_URL }}
           GENDOWNLOAD_DIAGNOSTIC_URL_5: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_FACEBOOK_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_URL_6: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_X_URL }}
         run: node scripts/gendownload-diagnostic.js
       - name: Upload sanitized diagnostic report
         if: always()
