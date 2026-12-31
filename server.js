@@ -4185,25 +4185,28 @@ app.post('/api/download-audio', async (req, res) => {
         await pipelineAsync(fs.createReadStream(finalPath),res);
         console.info('[audio download completed]',JSON.stringify({provider:audioProvider,platform,sourceExt,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
-        const detail = String(error?.stderr || error?.message || error || '');
+        const detail = sanitizeProviderError(String(error?.stderr || error?.message || error || '')) || '';
         if ((tokenEntry.providerName === 'gendownload' || String(tokenEntry.formatId || '').startsWith('gendownload-audio-')) && Number(error?.status) === 410) {
             const message = 'El enlace de audio del proveedor expiró. Vuelve a analizar el enlace para obtener audio nuevo.';
             updateDownloadJob(jobId, { status: 'error', phase: 'error', failureCode: 'PROVIDER_URL_EXPIRED', formatId: token, message });
             if (!clientDisconnected && !res.destroyed && !res.headersSent) return res.status(410).json({ error: message, failureCode: 'PROVIDER_URL_EXPIRED', formatId: token });
             return;
         }
-        const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+        const genDownloadFailure = tokenEntry.providerName === 'gendownload' ? buildGenDownloadPublicError(error) : null;
+        const publicError = genDownloadFailure?.body || buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         const message = publicError.error;
         console.error('[audio download failed]',JSON.stringify({
-            platform,
-            diagnosticCode: publicError.failureCode,
+            platform, diagnosticCode: publicError.failureCode || null,
             processExitCode: Number.isInteger(error?.code) ? error.code : null,
-            processSignal: error?.signal || null,
-            elapsedMs: Date.now() - startedAt,
+            processSignal: error?.signal || null, elapsedMs: Date.now() - startedAt,
             message: detail.slice(0, 800)
         }));
-        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,message:clientDisconnected?'La descarga de audio se interrumpió.':message});
-        if(!clientDisconnected && !res.destroyed && !res.headersSent) res.status(502).json({error:message});
+        updateDownloadJob(jobId,{status:clientDisconnected?'cancelled':'error',phase:'error',percent:0,
+            failureCode: publicError.failureCode || 'AUDIO_DOWNLOAD_FAILED',
+            message:clientDisconnected?'La descarga de audio se interrumpió.':message});
+        if(!clientDisconnected && !res.destroyed && !res.headersSent) {
+            res.status(genDownloadFailure?.status || 502).json({ ...publicError });
+        }
         else if(!res.destroyed && !res.writableEnded) res.destroy(error);
     } finally {
         if(tempDir) await fs.promises.rm(tempDir,{recursive:true,force:true}).catch(()=>{});
