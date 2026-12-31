@@ -1862,6 +1862,24 @@ function buildGenDownloadPublicError(error) {
             failureCode: code
         } };
     }
+    if ([
+        'GENDOWNLOAD_AUDIO_HEADERS_TIMEOUT', 'GENDOWNLOAD_AUDIO_TOTAL_TIMEOUT',
+        'GENDOWNLOAD_HEADERS_TIMEOUT', 'GENDOWNLOAD_FIRST_BYTE_TIMEOUT',
+        'GENDOWNLOAD_BODY_IDLE_TIMEOUT', 'GENDOWNLOAD_SOCKET_IDLE_TIMEOUT',
+        'GENDOWNLOAD_VIDEO_TOTAL_TIMEOUT'
+    ].includes(code)) {
+        return { status: 504, body: {
+            error: 'GenDownload entregó el enlace, pero el servidor multimedia no respondió o dejó de transmitir a tiempo.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_REDIRECT_HOST_NOT_ALLOWED' || code === 'GENDOWNLOAD_NO_PUBLIC_IPV4' ||
+        code === 'GENDOWNLOAD_UNEXPECTED_CONTENT_TYPE') {
+        return { status: 502, body: {
+            error: 'El enlace multimedia de GenDownload no superó la validación de seguridad o contenido.',
+            failureCode: code
+        } };
+    }
     if (code === 'GENDOWNLOAD_NETWORK_ERROR') {
         return { status: 502, body: {
             error: 'No se pudo completar la conexión con GenDownload. Revisa el diagnóstico de red y vuelve a intentarlo más tarde.',
