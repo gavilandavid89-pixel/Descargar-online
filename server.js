@@ -4051,7 +4051,7 @@ app.post('/api/download-best', async (req, res) => {
             }
             const providerDir = path.join(tempDir, 'provider-download');
             await fs.promises.mkdir(providerDir, { recursive: false, mode: 0o700 });
-            const providerPath = path.join(providerDir, id + '.' + extension);
+            let providerPath = path.join(providerDir, id + '.' + extension);
             updateDownloadJob(jobId, {
                 status: 'active', phase: 'descargando desde proveedor', percent: 65,
                 message: 'Recibiendo el archivo para comprobar su compatibilidad.'
@@ -4059,6 +4059,24 @@ app.post('/api/download-best', async (req, res) => {
             const receiveAndVerify = async currentProviderFormat => {
                 const received = await downloadGenDownloadVideo(currentProviderFormat.url, providerPath, downloadAbortController.signal,
                     { platform, formatId: selected.formatId, firstByteTimeoutMs: 45000 });
+                if (!currentProviderFormat.ext && received.contentType) {
+                    const extensionByContentType = {
+                        'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+                        'video/x-matroska': 'mkv', 'application/x-matroska': 'mkv',
+                        'video/mp2t': 'ts', 'video/x-msvideo': 'avi', 'video/x-flv': 'flv',
+                        'video/3gpp': '3gp', 'video/mpeg': 'mpeg', 'video/ogg': 'ogv'
+                    };
+                    const detectedExtension = extensionByContentType[received.contentType];
+                    if (detectedExtension && detectedExtension !== extension) {
+                        const correctedPath = path.join(providerDir, id + '.' + detectedExtension);
+                        await fs.promises.rename(providerPath, correctedPath);
+                        providerPath = correctedPath;
+                        console.info('[gendownload missing extension resolved]', JSON.stringify({
+                            platform, formatId: selected.formatId, contentType: received.contentType,
+                            extension: detectedExtension
+                        }));
+                    }
+                }
                 const providerStat = await fs.promises.lstat(providerPath);
                 if (!providerStat.isFile() || providerStat.isSymbolicLink() || providerStat.size !== received.bytes || providerStat.size <= 0) {
                     throw new Error('El archivo recibido del proveedor no superó la verificación de almacenamiento.');
