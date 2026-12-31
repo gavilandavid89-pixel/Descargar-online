@@ -201,6 +201,6 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
 
 test('GenDownload dimension parsing skips zero-valued aliases and preserves later valid dimensions', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /for \\(const key of \\['height', 'resolutionHeight', 'videoHeight'\\]\\)/);
-    assert.match(server, /for \\(const key of \\['width', 'resolutionWidth', 'videoWidth'\\]\\)/);
+    assert.ok(server.includes("for (const key of ['height', 'resolutionHeight', 'videoHeight'])"));
+    assert.ok(server.includes("for (const key of ['width', 'resolutionWidth', 'videoWidth'])"));
 });
