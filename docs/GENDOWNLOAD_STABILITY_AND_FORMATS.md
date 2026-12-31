@@ -44,6 +44,10 @@ Cada respuesta registra por entrada:
 
 No se registran URLs completas, rutas firmadas, tokens ni parámetros de consulta.
 
+### Auditoría de utilizabilidad
+
+`gendownload-format-audit.js` aplica el mismo clasificador de tipo y la misma allowlist que la aplicación. Cuenta por separado enlaces de vídeo/audio utilizables, tipos desconocidos, URLs ausentes/rechazadas y metadatos faltantes. Un HTTP 200 con formatos que nuestra aplicación no puede clasificar o cuyos hosts no están permitidos no cuenta como compatibilidad confirmada. La auditoría conserva el hostname y el motivo de rechazo, nunca la URL firmada.
+
 ### Conservación de opciones
 
 - La Opción 2 no deduplica formatos de vídeo ni audio por igualdad de metadatos. Cada índice original conserva su propia opción/token.
