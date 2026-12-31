@@ -255,3 +255,13 @@ test('upstream health diagnostics redact proxy endpoints, credentials and signed
     assert.match(script, /redacted-credential/);
     assert.match(script, /redacted-url/);
 });
+
+
+test('upstream diagnostics include X and serialize per PR to avoid duplicate provider load', () => {
+    const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'gendownload-diagnostic.js'), 'utf8');
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'gendownload-diagnostic.yml'), 'utf8');
+    assert.match(script, /name: 'x-broadcast'/);
+    assert.match(script, /GENDOWNLOAD_DIAGNOSTIC_URL_6/);
+    assert.match(workflow, /github\.event\.pull_request\.number \|\| github\.ref/);
+    assert.match(workflow, /cancel-in-progress: true/);
+});
