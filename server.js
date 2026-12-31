@@ -1826,6 +1826,63 @@ app.get('/api/download-status/:jobId', (req, res) => {
     });
 });
 
+function buildGenDownloadPublicError(error) {
+    const code = String(error?.code || '');
+    if (code === 'GENDOWNLOAD_LOCAL_QUEUE_FULL') {
+        return { status: 503, body: {
+            error: 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_QUEUE_TIMEOUT') {
+        return { status: 503, body: {
+            error: 'GenDownload está ocupado y no liberó un cupo a tiempo. Inténtalo de nuevo en unos instantes.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_HEADER_TIMEOUT' || code === 'GENDOWNLOAD_EXTRACTION_TIMEOUT') {
+        return { status: 504, body: {
+            error: code === 'GENDOWNLOAD_HEADER_TIMEOUT'
+                ? 'GenDownload no entregó una respuesta a tiempo.'
+                : 'GenDownload superó el tiempo máximo de extracción.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_NO_USABLE_FORMATS') {
+        return { status: 422, body: {
+            error: 'GenDownload respondió, pero no entregó enlaces de audio o vídeo utilizables con la política actual.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_INVALID_RESPONSE') {
+        return { status: 502, body: {
+            error: 'GenDownload devolvió una respuesta que no pudimos interpretar.',
+            failureCode: code
+        } };
+    }
+    const httpMatch = /^GENDOWNLOAD_HTTP_(\d{3})$/.exec(code);
+    if (httpMatch) {
+        const upstreamStatus = Number(httpMatch[1]);
+        if (upstreamStatus === 429) return { status: 503, body: {
+            error: 'GenDownload limitó temporalmente las solicitudes. Inténtalo de nuevo más tarde.',
+            failureCode: 'GENDOWNLOAD_RATE_LIMITED'
+        } };
+        if (upstreamStatus === 504) return { status: 504, body: {
+            error: 'GenDownload devolvió un timeout upstream (HTTP 504).',
+            failureCode: 'GENDOWNLOAD_UPSTREAM_TIMEOUT'
+        } };
+        if (upstreamStatus >= 500) return { status: 502, body: {
+            error: 'GenDownload respondió con un error temporal (HTTP ' + upstreamStatus + ').',
+            failureCode: 'GENDOWNLOAD_UPSTREAM_HTTP_ERROR'
+        } };
+        if (upstreamStatus >= 400) return { status: 422, body: {
+            error: 'GenDownload rechazó esta solicitud (HTTP ' + upstreamStatus + '). Esto no demuestra por sí solo que la plataforma sea incompatible.',
+            failureCode: 'GENDOWNLOAD_REQUEST_REJECTED'
+        } };
+    }
+    return null;
+}
+
 app.get('/api/health', (req, res) => {
     // Expose the deployed source revision and bounded, non-sensitive provider
     // queue counters; do not disclose runtime, tool versions or credentials.
@@ -1993,16 +2050,11 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const queueUnavailable = ['GENDOWNLOAD_LOCAL_QUEUE_FULL', 'GENDOWNLOAD_QUEUE_TIMEOUT'].includes(error?.code);
-        const queueMessage = error?.code === 'GENDOWNLOAD_QUEUE_TIMEOUT'
-            ? 'GenDownload está ocupado y no liberó un cupo a tiempo. Inténtalo de nuevo en unos instantes.'
-            : 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.';
-        const publicError = queueUnavailable
-            ? { error: queueMessage, failureCode: String(error.code) }
-            : (selectedProvider
-                ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
-                : buildPublicError(platform, detail));
-        res.status(queueUnavailable ? 503 : 502).json({ ...publicError, platform, diagnosticId });
+        const genDownloadFailure = selectedProvider === 'gendownload' ? buildGenDownloadPublicError(error) : null;
+        const publicError = genDownloadFailure?.body || (selectedProvider
+            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+            : buildPublicError(platform, detail));
+        res.status(genDownloadFailure?.status || 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
@@ -3059,16 +3111,11 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const queueUnavailable = ['GENDOWNLOAD_LOCAL_QUEUE_FULL', 'GENDOWNLOAD_QUEUE_TIMEOUT'].includes(error?.code);
-        const queueMessage = error?.code === 'GENDOWNLOAD_QUEUE_TIMEOUT'
-            ? 'GenDownload está ocupado y no liberó un cupo a tiempo. Inténtalo de nuevo en unos instantes.'
-            : 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.';
-        const publicError = queueUnavailable
-            ? { error: queueMessage, failureCode: String(error.code) }
-            : (selectedProvider
-                ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
-                : buildPublicError(platform, detail + ' ' + String(error?.code || '')));
-        res.status(queueUnavailable ? 503 : 502).json({ ...publicError, platform, diagnosticId });
+        const genDownloadFailure = selectedProvider === 'gendownload' ? buildGenDownloadPublicError(error) : null;
+        const publicError = genDownloadFailure?.body || (selectedProvider
+            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+            : buildPublicError(platform, detail + ' ' + String(error?.code || '')));
+        res.status(genDownloadFailure?.status || 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
