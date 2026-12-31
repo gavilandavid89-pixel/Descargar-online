@@ -327,7 +327,7 @@ async function main() {
     }
 
     const reportPath = process.env.GENDOWNLOAD_DIAGNOSTIC_REPORT || '/tmp/gendownload-diagnostic.json';
-    const cleanPath = process.env.GENDOWNLOAD_DIAGNOSTIC_CLEAN_REPORT || reportPath.replace(/\\.json$/i, '-clean.log');
+    const cleanPath = process.env.GENDOWNLOAD_DIAGNOSTIC_CLEAN_REPORT || reportPath.replace(/\.json$/i, '-clean.log');
     const finalReport = {
         generatedAt: new Date().toISOString(),
         timeoutMs: DEFAULT_TIMEOUT_MS,
