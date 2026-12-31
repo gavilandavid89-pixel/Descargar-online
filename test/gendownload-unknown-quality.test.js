@@ -114,3 +114,10 @@ test('GenDownload uses bounded extraction concurrency and configurable timeouts'
     assert.match(server, /response_headers_timeout/);
     assert.doesNotMatch(server, /getGenDownloadInfo\(url, platform, signal, \{ timeoutMs: 120000/);
 });
+
+
+test('GenDownload does not discard an otherwise valid original video because its label is empty', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /Formato del proveedor · calidad no verificada/);
+    assert.doesNotMatch(server, /if \(!label\.trim\(\)\) return null/);
+});
