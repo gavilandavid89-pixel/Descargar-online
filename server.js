@@ -2739,6 +2739,8 @@ function toPublicAudioFormat(format, sourceUrl, providerFormat = null, title = '
         bitDepth: result.bitDepth || null,
         channels: result.channels || null,
         filesize: result.filesize || null,
+        filesizeApprox: result.filesizeApprox || null,
+        providerIndex: Number.isInteger(Number(result.providerIndex)) ? Number(result.providerIndex) : null,
         providerUrlExpiresAt: result.providerUrlExpiresAt || null
     };
     const permissionExpiresAt = internalId && sourceUrl
