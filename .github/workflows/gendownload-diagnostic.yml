@@ -53,4 +53,4 @@ jobs:
           name: gendownload-upstream-diagnostic
           path: /tmp/gendownload-diagnostic.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 30
