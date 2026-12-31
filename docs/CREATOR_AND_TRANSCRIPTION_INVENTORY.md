@@ -51,10 +51,11 @@
 ### Entradas y preparación
 
 - La API de transcripción está en `transcription/router.js`; la cola y la ejecución están en `transcription/manager.js`.
-- Se puede enviar un archivo de audio/vídeo al endpoint de trabajos o iniciar una transcripción desde una pista de audio seleccionada en el analizador.
-- Para la ruta desde una fuente remota, el router valida actualmente URLs firmadas de GenDownload en `gendownload.com` / `dl.gendownload.com`, endpoint `/api/stream`. La URL se usa para abrir el stream de audio, no como motor ASR.
+- Se puede enviar un archivo de audio/vídeo al endpoint de trabajos o iniciar una transcripción desde una pista de audio identificada por `formatId` en el análisis.
+- La selección de proveedor de análisis (Opción 1 = yt-dlp, Opción 2 = GenDownload) es independiente del motor ASR. Si la respuesta original del proveedor seleccionado incluye una pista de audio separada, esa pista se conserva como formato/recurso disponible para que la persona pueda descargar audio. No se debe perder, ocultar ni reconstruir esa pista por tratarse de un flujo de transcripción.
+- Cuando la transcripción se inicia desde una pista del análisis, `resolveSource(formatId)` resuelve el recurso de audio que ya pertenece a esa extracción. En el estado actual, `transcription/router.js` valida streams remotos firmados de GenDownload en `gendownload.com` / `dl.gendownload.com`, endpoint `/api/stream`; esta ruta usa el recurso como entrada multimedia, no a GenDownload como motor ASR. El código actual de esta ruta remota está limitado a GenDownload; no demuestra todavía que una URL de audio de yt-dlp pueda utilizar el mismo mecanismo.
 - Los archivos locales/aportados se procesan desde su ruta temporal.
-- Cuando no se obtienen subtítulos utilizables, FFmpeg convierte el medio/audio a WAV mono de 16 kHz. FFprobe comprueba duración y validez según la ruta de entrada.
+- Cuando no se obtienen subtítulos utilizables, FFmpeg convierte el medio/audio recibido a WAV mono de 16 kHz. FFprobe comprueba duración y validez según la ruta de entrada.
 
 ### Obtención de subtítulos: orden real actual
 
@@ -93,14 +94,16 @@ Este inventario **no declara que todas las rutas actuales sean conformes**. Regi
 
 1. **Perfiles:** la rama todavía usa yt-dlp como enumerador genérico de feeds en varias plataformas y como alternativa al feed reciente de YouTube cuando la API no está disponible o falla. TikTok tiene identificación/metadatos específicos, pero su enumeración de publicaciones también usa yt-dlp.
 2. **Subtítulos:** el primer intento de subtítulos sigue siendo yt-dlp para cualquier plataforma compatible; TikTok nativo se intenta después. Esto contradice la regla objetivo de no usar yt-dlp en transcripción.
-3. **Audio remoto de transcripción:** la ruta `/jobs/from-source` acepta actualmente streams firmados de GenDownload. Aunque GenDownload no transcribe, sí participa como origen del audio en esa ruta. Esto contradice la regla objetivo de no utilizar GenDownload para obtener audio de transcripción.
+3. **Reutilización de audio:** la ruta `/jobs/from-source` acepta actualmente un `formatId` y resuelve un stream firmado de GenDownload que ya corresponde a una pista de audio del análisis. Esto es reutilización del recurso obtenido en la extracción inicial, no una segunda extracción ni un motor ASR. La implementación remota actual está limitada a GenDownload; la compatibilidad equivalente para una pista de audio de yt-dlp no queda demostrada por esta ruta.
 4. **ASR:** los motores que realizan el reconocimiento son Groq, Speechmatics y Whisper local. No se debe describir yt-dlp ni GenDownload como motores de transcripción.
 
 Por tanto, cuando se hable del **estado implementado**, usar las descripciones de las secciones 1 y 2. Cuando se hable del **comportamiento objetivo**, aplicar `docs/PROVIDER_SELECTION_RULES.md`. No afirmar que las discrepancias están corregidas hasta modificar el código y añadir pruebas que demuestren que los flujos de perfil/transcripción no llaman a los proveedores prohibidos.
 
 ## 4. Regla para futuras modificaciones
 
-- Mantener separados el perfil/feed, la extracción/descarga normal y la transcripción.
+- Mantener separados el perfil/feed, la extracción/descarga normal, la disponibilidad de formatos de audio y el reconocimiento ASR.
+- Las pistas de audio que ya entrega la extracción inicial del proveedor elegido son formatos descargables de primera clase. Conservar sus metadatos y enlaces originales para que la persona pueda seleccionar descargar audio.
+- Si la transcripción reutiliza una pista de audio ya obtenida por el análisis, debe resolver exactamente ese recurso mediante su `formatId`; no debe repetir la extracción ni cambiar de proveedor. La reutilización del recurso no convierte a yt-dlp o GenDownload en motores ASR.
 - Una integración específica de una plataforma no implica cobertura de las demás.
 - No presentar yt-dlp/GenDownload como APIs universales de perfiles, ni como motores ASR.
 - Si se retira una fuente, actualizar este inventario y las pruebas correspondientes en el mismo cambio.
