@@ -15,10 +15,14 @@ function getGenDownloadFormatHeight(format) {
     if (explicit) return explicit;
     const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
         .filter(value => value != null).join(' ');
-    const match = label.match(/(?:^|\D)(\d{3,4})\s*p(?:\b|$)/i) ||
-        label.match(/(?:^|\D)\d{3,4}\s*[x×]\s*(\d{3,4})(?:\D|$)/i);
-    if (match) {
-        const height = Number(match[1] || match[2]);
+    const qualityMatch = label.match(/(?:^|\D)(\d{3,4})\s*p(?:\b|$)/i);
+    if (qualityMatch) {
+        const height = Number(qualityMatch[1]);
+        if (height > 0 && height <= 4320) return height;
+    }
+    const dimensionsMatch = label.match(/(?:^|\D)(\d{3,4})\s*[x×]\s*(\d{3,4})(?:\D|$)/i);
+    if (dimensionsMatch) {
+        const height = Number(dimensionsMatch[2]);
         if (height > 0 && height <= 4320) return height;
     }
     if (/\b4k\b/i.test(label)) return 2160;
