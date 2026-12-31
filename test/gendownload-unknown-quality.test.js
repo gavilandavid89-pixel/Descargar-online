@@ -180,3 +180,20 @@ test('missing GenDownload extensions are resolved from the downloaded response M
     assert.ok(server.includes("'video/quicktime': 'mov'"));
     assert.match(server, /gendownload missing extension resolved/);
 });
+
+
+test('upstream diagnostics repeat representative platforms and inventory CDN rejection causes safely', () => {
+    const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'gendownload-diagnostic.js'), 'utf8');
+    const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'gendownload-diagnostic.yml'), 'utf8');
+    assert.match(script, /youtube-short-attempt-1/);
+    assert.match(script, /youtube-short-attempt-2/);
+    assert.match(script, /tiktok-post-attempt-1/);
+    assert.match(script, /tiktok-post-attempt-2/);
+    assert.match(script, /urlHost: urlInfo\.host/);
+    assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
+    assert.match(script, /hostRejections/);
+    assert.match(script, /proxyPool: proxy \? safeScalarObject\(proxy\) : null/);
+    assert.match(workflow, /timeout-minutes: 15/);
+    assert.match(workflow, /GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS:.*90000/);
+    assert.match(workflow, /retention-days: 30/);
+});
