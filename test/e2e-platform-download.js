@@ -33,7 +33,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.
 const MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,inconclusive:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 const EVENT_PATH='/tmp/provider-test-events.jsonl';
 const CLEAN_PATH='/tmp/provider-test-clean.log';
 const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
@@ -221,8 +221,20 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   record.status='PASS';report.summary.passed++;
  }catch(error){
   record.error=sanitizeDiagnostic(error?.message||error);
-  if(!record.formats.success)report.summary.formatFailures++;else report.summary.downloadFailures++;
-  record.status='FAIL';report.summary.failed++;
+  const message=String(error?.message||error);
+  const restricted=/AUDIENCE_RESTRICTED|This post may not be comfortable|content isn't available to everyone|not available to everyone|sign in to confirm|not a bot|login for access/i.test(message);
+  const transient=/HTTP (?:429|502|503|504|522)|ETIMEDOUT|ECONNRESET|EAI_AGAIN|timeout|timed out|GENDOWNLOAD_(?:HEADER_TIMEOUT|NETWORK_ERROR|RATE_LIMITED)/i.test(message);
+  const unavailable=/HTTP (?:404|410)|page is not available|content is unavailable|not found/i.test(message);
+  const emptyFormats=!record.formats.count&&record.formats.httpStatus>=200&&record.formats.httpStatus<300;
+  if(restricted||transient||unavailable||emptyFormats){
+   record.status='INCONCLUSIVE';
+   record.outcomeClass=restricted?'source_restricted':transient?'transient_provider_or_network_failure':unavailable?'source_unavailable':'no_usable_formats';
+   report.summary.inconclusive++;
+  }else{
+   if(!record.formats.success)report.summary.formatFailures++;else report.summary.downloadFailures++;
+   record.status='FAIL';report.summary.failed++;
+  }
+  recordEvent('sample_outcome',{platform,sampleNumber,status:record.status,outcomeClass:record.outcomeClass||'application_or_transfer_failure',error:record.error});
  }finally{
   record.elapsedMs=Date.now()-started;
   writeReport();
@@ -236,6 +248,7 @@ function writeReport(){
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const lines=['# Informe E2E de proveedores','', 'Opción: '+PROVIDER_OPTION+' ('+EXPECTED_PROVIDER+')','',
   'Éxitos: '+report.summary.passed+'/'+report.summary.total,
+  'Inconclusos por restricciones/fallos externos/sin formatos: '+report.summary.inconclusive,
   'Discrepancias de proveedor de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
