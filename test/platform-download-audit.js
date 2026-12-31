@@ -325,6 +325,8 @@ async function tryGenDownload(url, dir) {
       genDownload: samples[0]?.genDownload || null
     });
     console.log(platform + ': ' + supportClassification.status.toUpperCase() +
+      ' [yt-dlp=' + supportClassification.providerClassifications.ytDlp.status +
+      ', GenDownload=' + supportClassification.providerClassifications.genDownload.status + ']' +
       ' (' + supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
       ' links explicitly rejected by both providers; minimum 2 and all must reject)');
   }
