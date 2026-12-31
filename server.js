@@ -1285,7 +1285,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
             const formatId = 'gendownload-' + index;
-            const originalLabel = [format?.label, format?.quality, format?.resolution]
+            const originalLabel = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
                 .find(value => value !== undefined && value !== null && String(value).trim());
             const label = originalLabel === undefined
                 ? 'Formato del proveedor · calidad no verificada'
