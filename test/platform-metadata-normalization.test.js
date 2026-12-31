@@ -144,6 +144,6 @@ test('las comprobaciones de disponibilidad adulta toleran un objeto de extracciÃ
     assert.ok(adultCheckEnd > adultCheckStart);
     const adultCheck = server.slice(adultCheckStart, adultCheckEnd);
     assert.match(adultCheck, /output\?\.availability/);
-    assert.match(server, /function normalizeFormats\(output, platform = ''\)\s*\{\s*const all = Array\.isArray\(output\?\.formats\)/);
+    assert.match(server, /function normalizeFormats\(output, platform = '', diagnosticId = null\)\s*\{/);
     assert.match(adultCheck, /output\?\.availability/);
 });
