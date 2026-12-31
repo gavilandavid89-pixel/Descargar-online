@@ -179,7 +179,7 @@ const report = {
     generatedAt: new Date().toISOString(),
     baseUrl: BASE_URL,
     providerOption: PROVIDER_OPTION,
-    summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsFailed: 0 },
+    summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsInconclusive: 0, downloadsFailed: 0 },
     videos: [],
     observationLog: { events: [], serverLines: [], limitations: [] }
 };
@@ -411,16 +411,24 @@ async function runOne(rawUrl, index) {
             ' delivery=' + downloaded.delivery + ' actual=' + actual.width + 'x' + actual.height + ' bytes=' + downloaded.bytes);
     } catch (error) {
         const message = String(error?.message || error);
-        if (/AUDIENCE_RESTRICTED|limitada a determinadas audiencias/i.test(message)) {
+        if (/AUDIENCE_RESTRICTED|limitada a determinadas audiencias|This post may not be comfortable for some audiences|content isn't available to everyone/i.test(message)) {
             item.download = { status: 'restricted', error: message };
             report.summary.downloadsRestricted++;
+            recordObservation('download_restricted', { videoId: id, error: message });
             console.log('VIDEO_RESTRICTED ' + id + ': la plataforma limitó el acceso a esta publicación.');
+        } else if (/HTTP (?:429|502|503|504|522)|ETIMEDOUT|ECONNRESET|EAI_AGAIN|timeout|timed out/i.test(message)) {
+            item.download = { status: 'inconclusive', error: message, causeClass: 'transient_provider_or_network_failure' };
+            report.summary.downloadsInconclusive++;
+            recordObservation('download_inconclusive', { videoId: id, causeClass: item.download.causeClass, error: message });
+            console.warn('VIDEO_INCONCLUSIVE ' + id + ': fallo transitorio de proveedor/red; no se declara descarga válida.');
         } else {
             item.download = { status: 'failed', error: message };
             report.summary.downloadsFailed++;
+            recordObservation('download_failed', { videoId: id, error: message });
             console.error('VIDEO_FAILED ' + id + ': ' + item.download.error);
         }
     } finally {
+        recordObservation('sample_completed', { videoId: id, feedStatus: item.feed?.status, downloadStatus: item.download?.status });
         writeReports();
     }
 }
