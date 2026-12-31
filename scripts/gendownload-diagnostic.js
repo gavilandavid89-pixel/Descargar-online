@@ -261,11 +261,11 @@ function withoutJson(result) {
 function safeDiagnosticValue(value, key = '') {
     if (/(?:token|secret|cookie|authorization|password|credential|api.?key|formatId)/i.test(key)) return value == null ? value : '[redacted]';
     if (typeof value === 'string') {
-        return value.replace(/https?:\\/\\/[^\\s\"'<>]+/gi, raw => {
+        return value.replace(/https?:\/\/[^\s\"'<>]+/gi, raw => {
             try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
             catch { return '[redacted-url]'; }
-        }).replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi, '$1[redacted]')
-            .replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
+        }).replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\s,;]+/gi, '$1[redacted]')
+            .replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 4000);
     }
     if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, safeDiagnosticValue(item, childKey)]));
