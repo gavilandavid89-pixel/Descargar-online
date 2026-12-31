@@ -242,7 +242,8 @@ function numberOrNull(value) {
 
 function safeScalarObject(value) {
     return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => {
-        if (/(url|endpoint|server|host|address|ip|token|secret|cookie|auth|password|credential|api.?key)/i.test(key)) {
+        if (/(url|endpoint|server|address|ip|token|secret|cookie|auth|password|credential|api.?key)/i.test(key) ||
+            (/(host|hostname)/i.test(key) && typeof item === 'string')) {
             return [key, '[redacted]'];
         }
         if (typeof item === 'string') {
