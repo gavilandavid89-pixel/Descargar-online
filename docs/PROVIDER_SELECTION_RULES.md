@@ -52,3 +52,9 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 ## Retirada de lógica anterior
 
 Cualquier implementación, prueba, documentación o workflow que active proveedor principal/secundario, fallback entre yt-dlp y GenDownload, extracción adicional para inspeccionar metadatos, renovación automática de URLs o FFprobe como requisito de análisis está obsoleto y debe eliminarse o reescribirse conforme a estas reglas.
+
+## Observabilidad integral de pruebas
+
+Toda ejecución E2E debe aplicar el método documentado en `docs/TEST_OBSERVABILITY.md`: conservar el registro original de observaciones y generar una presentación en limpio como sección adicional. La recopilación no se limita a criterios previamente definidos; los criterios y conclusiones pertenecen a un análisis separado. Los registros específicos solicitados durante una investigación son complementarios y nunca sustituyen la bitácora integral.
+
+La prueba debe declarar las limitaciones de captura y proteger credenciales, cookies, tokens, URLs firmadas y cuerpos binarios. No se puede afirmar que el registro del servidor está completo si no se configuró `DOWNLOADER_SERVER_LOG_PATH` o si hubo rotación/truncado no resuelto.
