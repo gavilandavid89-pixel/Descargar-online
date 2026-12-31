@@ -134,5 +134,21 @@
       "format_note": "1080p"
     },
     "expected": "video"
+  },
+  {
+    "name": "explicit image MIME must not be inferred as video from a misleading extension",
+    "format": {
+      "mime": "image/jpeg",
+      "ext": "mp4"
+    },
+    "expected": ""
+  },
+  {
+    "name": "explicit image type must not be inferred as video from a misleading extension",
+    "format": {
+      "type": "image",
+      "ext": "mp4"
+    },
+    "expected": ""
   }
 ]
