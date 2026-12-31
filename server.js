@@ -891,6 +891,26 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false
     }));
 
+    if (platform === 'xvideos') {
+        console.info('[yt-dlp format inventory]', JSON.stringify({
+            platform,
+            rawFormatCount: all.length,
+            acceptedFormatCount: candidates.length,
+            formats: all.slice(0, 12).map(format => ({
+                formatId: String(format?.format_id ?? '').slice(0, 80),
+                ext: String(format?.ext || '').slice(0, 12),
+                width: Number(format?.width || format?.resolutionWidth || 0) || null,
+                height: Number(format?.height || format?.resolutionHeight || 0) || null,
+                vcodec: String(format?.vcodec || '').slice(0, 60),
+                acodec: String(format?.acodec || '').slice(0, 60),
+                hasUrl: typeof format?.url === 'string' && (format.url.startsWith('http://') || format.url.startsWith('https://')),
+                hasManifest: typeof format?.manifest_url === 'string' && (format.manifest_url.startsWith('http://') || format.manifest_url.startsWith('https://')),
+                formatNote: String(format?.format_note || '').slice(0, 80),
+                resolution: String(format?.resolution || '').slice(0, 80)
+            }))
+        }));
+    }
+
     // Conservamos el orden y todas las variantes válidas que entrega yt-dlp.
     // No puntuamos, reordenamos ni descartamos formatos por bitrate, resolución,
     // códec, FPS, contenedor o tamaño: son atributos independientes.
