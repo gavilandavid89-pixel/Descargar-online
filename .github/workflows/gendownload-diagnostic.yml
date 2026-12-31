@@ -10,7 +10,7 @@ on:
         description: "Maximum time per GenDownload extraction request"
         required: false
         type: choice
-        default: "90000"
+        default: "120000"
         options:
           - "45000"
           - "60000"
@@ -38,7 +38,7 @@ jobs:
         run: node --check scripts/gendownload-diagnostic.js
       - name: Probe GenDownload health and two YouTube URLs
         env:
-          GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS: ${{ inputs.timeout_ms || '90000' }}
+          GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS: ${{ inputs.timeout_ms || '120000' }}
           GENDOWNLOAD_DIAGNOSTIC_REPORT: /tmp/gendownload-diagnostic.json
           GENDOWNLOAD_DIAGNOSTIC_URL_1: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_YOUTUBE_SHORT_URL }}
           GENDOWNLOAD_DIAGNOSTIC_URL_2: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_YOUTUBE_VIDEO_URL }}
