@@ -212,3 +212,21 @@ test('unknown GenDownload codecs are omitted rather than shown as real codec met
     assert.match(server, /normalizeCodecMetadata\(rawField\(\['vcodec', 'videoCodec', 'video_codec'\]/);
     assert.match(server, /normalizeCodecMetadata\(rawField\(\['acodec', 'audioCodec', 'audio_codec'\]/);
 });
+
+
+test('GenDownload revalidates every audio and video redirect and logs the rejected CDN host', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("inspectGenDownloadStreamUrlPolicy(current)"));
+    assert.ok(server.includes("[provider audio stream host rejected]"));
+    assert.ok(server.includes("inspectGenDownloadStreamUrlPolicy(parsed.toString())"));
+    assert.ok(server.includes("[provider video stream host rejected]"));
+    assert.ok(server.includes("GENDOWNLOAD_REDIRECT_HOST_NOT_ALLOWED"));
+});
+
+test('GenDownload audio MIME is retained and used when the provider omitted its extension', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("output.contentType = response.headers.get('content-type') || null"));
+    assert.ok(server.includes("audioExtensionByMime"));
+    assert.ok(server.includes("'audio/mpeg': 'mp3'"));
+    assert.ok(server.includes("sourceExt = detectedAudioExtension"));
+});
