@@ -670,7 +670,8 @@ test('un permiso GenDownload nunca puede caer en la ruta de yt-dlp', () => {
     const audioStart = source.indexOf("app.post('/api/download-audio'");
     const audioEnd = source.indexOf("\napp.post('/api/download-best'", audioStart);
     const audioRoute = source.slice(audioStart, audioEnd);
-    assert.match(audioRoute, /const audioProvider = String\(tokenEntry\.providerName/);
+    assert.match(audioRoute, /let audioProvider = 'yt-dlp'/);
+    assert.match(audioRoute, /audioProvider = String\(tokenEntry\.providerName/);
     assert.match(audioRoute, /if \(audioProvider === 'gendownload'\)/);
     assert.match(audioRoute, /La pista de audio no corresponde al proveedor elegido/);
 });
