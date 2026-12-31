@@ -329,6 +329,15 @@ async function tryGenDownload(url, dir) {
     }
 
     const supportClassification = classifyPlatformSupport(samples);
+    const genFormatCounts = samples.reduce((total, sample) => {
+      const audit = sample.genDownload?.formatAudit;
+      if (audit) {
+        total.usable += Number(audit.usableFormatCount || 0);
+        total.total += Number(audit.totalFormats || 0);
+        total.auditedSamples++;
+      }
+      return total;
+    }, { usable: 0, total: 0, auditedSamples: 0 });
     report.results.push({
       platform, status: supportClassification.status,
       supportClassification, samples,
@@ -338,8 +347,7 @@ async function tryGenDownload(url, dir) {
     console.log(platform + ': ' + supportClassification.status.toUpperCase() +
       ' [yt-dlp=' + supportClassification.providerClassifications.ytDlp.status +
       ', GenDownload=' + supportClassification.providerClassifications.genDownload.status + ']' +
-      ' (GenDownload usable formats=' + (samples[0]?.genDownload?.formatAudit?.usableFormatCount ?? 'n/a') +
-      '/' + (samples[0]?.genDownload?.formatAudit?.totalFormats ?? 'n/a') + '; ' +
+      ' (GenDownload usable formats=' + (genFormatCounts.auditedSamples ? genFormatCounts.usable + '/' + genFormatCounts.total : 'n/a') + '; ' +
       supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
       ' links explicitly rejected by both providers; minimum 2 and all must reject)');
   }
