@@ -254,7 +254,7 @@ function writeReport(){
   'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
   'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
-  '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.','',
+  '', 'No se usa FFprobe remoto ni para seleccionar calidades; FFprobe local se ejecuta solo después de transferir el archivo para confirmar que contiene vídeo. No existe fallback automático.','',
   '## Registro integral adicional','',
   'Eventos observados: '+report.observationLog.events.length,
   'Líneas originales del servidor capturadas: '+report.observationLog.serverLines.length,
