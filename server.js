@@ -943,6 +943,7 @@ function normalizeFormats(output, platform = '') {
             platform,
             rawFormatCount: all.length,
             acceptedFormatCount: candidates.length,
+            hasSeparateAudioTrack,
             formats: all.slice(0, 12).map(format => ({
                 formatId: String(format?.format_id ?? '').slice(0, 80),
                 ext: String(format?.ext || '').slice(0, 12),
@@ -953,7 +954,16 @@ function normalizeFormats(output, platform = '') {
                 hasUrl: typeof format?.url === 'string' && (format.url.startsWith('http://') || format.url.startsWith('https://')),
                 hasManifest: typeof format?.manifest_url === 'string' && (format.manifest_url.startsWith('http://') || format.manifest_url.startsWith('https://')),
                 formatNote: String(format?.format_note || '').slice(0, 80),
-                resolution: String(format?.resolution || '').slice(0, 80)
+                resolution: String(format?.resolution || '').slice(0, 80),
+                format: String(format?.format || '').slice(0, 100),
+                quality: String(format?.quality ?? '').slice(0, 40),
+                protocol: String(format?.protocol || '').slice(0, 40),
+                filesize: Number(format?.filesize || 0) || null,
+                filesizeApprox: Number(format?.filesize_approx || 0) || null,
+                tbr: Number(format?.tbr || 0) || null,
+                vbr: Number(format?.vbr || 0) || null,
+                fps: Number(format?.fps || 0) || null,
+                audioChannels: Number(format?.audio_channels || 0) || null
             }))
         }));
     }
