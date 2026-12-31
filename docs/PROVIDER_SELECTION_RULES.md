@@ -38,31 +38,31 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 - Los reintentos de transporte solo pueden reanudar la misma URL y el mismo recurso; no pueden llamar al extractor ni cambiar de proveedor.
 - Una expiración confirmada se comunica como [EXPIRO]; no se renueva automáticamente. El usuario debe volver a analizar manualmente.
 
-## Aislamiento obligatorio: perfiles y transcripción
+## Aislamiento de metadatos por plataforma y transcripción
 
-La selección Opción 1/Opción 2 pertenece exclusivamente al análisis y descarga normal de medios. **No se debe invocar yt-dlp ni GenDownload como proveedores de extracción de perfiles ni como motores de transcripción.** Tampoco se deben reutilizar sus respuestas de formatos/metadatos para completar esos flujos.
+La selección Opción 1/Opción 2 pertenece exclusivamente al análisis y descarga de medios. **yt-dlp y GenDownload no deben utilizarse como sustitutos de las integraciones específicas de metadatos de cada plataforma ni como proveedores de transcripción.** No existe un proveedor global de perfiles/metadatos: cada plataforma tiene su propia integración y cobertura.
 
-### Perfiles y publicaciones
-- El perfil debe obtener identidad, biografía, avatar, estadísticas y publicaciones mediante conectores específicos de perfil o APIs públicas de la plataforma.
-- YouTube debe usar YouTube Data API cuando esté configurada.
-- TikTok debe usar sus fuentes nativas/de perfil ya integradas (oEmbed y el extractor nativo de metadatos); los datos de autoría no se deben derivar de una extracción de formatos de vídeo.
-- Para cualquier otra plataforma, solo se permite un conector específico de perfil que esté implementado, documentado y probado. Si no existe o no está disponible, se devuelve un estado explícito de información parcial/no disponible. No se debe recurrir a yt-dlp ni GenDownload para rellenar el perfil.
-- La lectura de publicaciones/feed también forma parte del flujo de perfiles: no se permite ejecutar yt-dlp en modo `--flat-playlist` ni GenDownload para construir el feed.
-- No inventar campos ni convertir una respuesta vacía en un perfil/feed válido. Conservar por separado los datos ausentes, nulos y vacíos.
+### Metadatos y perfiles: integración independiente por plataforma
+- **YouTube:** utiliza YouTube Data API con `YOUTUBE_API_KEY` para los metadatos que esa API proporciona (por ejemplo, miniatura, duración y otros campos disponibles). Esta consulta es independiente de la extracción de formatos y de la descarga.
+- **TikTok:** utiliza su integración específica ya existente para consultar los metadatos que expone esa plataforma. No se debe sustituir por una llamada a yt-dlp o GenDownload.
+- **Otras plataformas compatibles con análisis/descarga:** que una plataforma funcione con los proveedores de medios no significa que ya tenga integrada la obtención adicional de metadatos o perfiles. Esa cobertura todavía debe implementarse plataforma por plataforma. Mientras no exista, los campos no disponibles deben permanecer ausentes/nulos y la interfaz debe reflejar esa limitación; no se debe invocar yt-dlp ni GenDownload para simular una integración de metadatos.
+- No se debe presentar esta arquitectura como un sistema global de perfiles ni asumir que una integración disponible para una plataforma cubre las demás.
+- Las publicaciones/feed de creador, cuando estén soportadas, también requieren una integración específica de la plataforma. No se permite utilizar yt-dlp en modo `--flat-playlist` ni GenDownload como sustituto genérico para plataformas sin integración propia.
+- Conservar la diferencia entre campos ausentes, nulos, vacíos y valores cero. No inventar ni completar datos no entregados por la fuente específica.
 
-### Transcripción
-- La transcripción usa sus propios métodos: subtítulos nativos obtenidos mediante conectores específicos de la plataforma, Groq, Speechmatics y Whisper local, según configuración y consentimiento.
-- No usar GenDownload ni yt-dlp como proveedor de transcripción, ni para obtener subtítulos/audio dentro del flujo de transcripción. No se deben mezclar las opciones de descarga con la selección de motor de transcripción.
-- La obtención de audio para ASR debe provenir del archivo aportado por la persona o de una fuente de audio/transcripción específica autorizada para ese flujo. No se debe llamar a los proveedores de descarga para resolver o renovar un recurso.
+### Transcripción: flujo independiente
+- La transcripción utiliza fuentes nativas de subtítulos por plataforma cuando exista una integración específica, y motores ASR independientes como Groq, Speechmatics o Whisper local según configuración y consentimiento.
+- No utilizar yt-dlp ni GenDownload como proveedores de transcripción, ni para buscar subtítulos, extraer audio o resolver recursos dentro de ese flujo.
+- La obtención de audio para ASR debe provenir de una fuente de audio/transcripción autorizada e independiente de los proveedores de descarga, o del archivo aportado por la persona.
 - Si no existe una fuente de subtítulos o audio permitida, informar la limitación; no activar silenciosamente un proveedor de descarga.
 
 ### Estado de conformidad observado en la rama
-En la revisión de esta rama se detectaron rutas que todavía contradicen esta regla:
-- `/api/creator/feed` usa `getFlatCreatorPage()`, que ejecuta yt-dlp en `--flat-playlist` para varias plataformas; también puede usar yt-dlp para descubrir el perfil desde una URL de publicación. YouTube Data API y las fuentes nativas de TikTok sí existen, pero no cubren actualmente todas las plataformas.
-- `transcription/subtitles.js` usa yt-dlp para buscar subtítulos antes de continuar con la transcripción; TikTok tiene además un extractor nativo. Groq, Speechmatics y Whisper local son motores ASR independientes.
-- No se encontró una llamada a GenDownload desde el flujo de perfiles ni desde los motores ASR en las rutas revisadas.
+La revisión encontró estas brechas respecto de la separación anterior:
+- La ruta de feed/perfiles todavía utiliza `getFlatCreatorPage()`, que ejecuta yt-dlp en `--flat-playlist` para plataformas sin una integración específica completa. Esta implementación no debe confundirse con una integración global: hay que sustituirla por integraciones individuales cuando se incorporen, y mientras tanto devolver información parcial/no disponible.
+- `transcription/subtitles.js` todavía llama a yt-dlp para buscar subtítulos. Debe migrarse a fuentes nativas específicas de plataforma que estén implementadas, o declarar que no hay subtítulos disponibles y continuar únicamente con los motores/fuentes de transcripción permitidos.
+- En las rutas revisadas no se encontró una llamada a GenDownload desde perfiles ni desde los motores ASR.
 
-Estos hallazgos son brechas de implementación, no excepciones a la regla. No se debe declarar conformidad hasta retirar las llamadas no permitidas y verificar el flujo completo con pruebas que fallen si se invoca yt-dlp o GenDownload desde perfiles/transcripción. Las pruebas de descarga normal deben seguir verificando Opción 1 = yt-dlp y Opción 2 = GenDownload, sin cambios.
+Estos hallazgos son brechas de implementación, no excepciones a la regla. No se debe declarar conformidad hasta retirar las llamadas no permitidas y verificar con pruebas que fallen si se invoca yt-dlp o GenDownload desde metadatos/perfiles/transcripción. Las pruebas de descarga normal deben seguir verificando Opción 1 = yt-dlp y Opción 2 = GenDownload, sin cambios.
 
 ## Pruebas obligatorias
 
