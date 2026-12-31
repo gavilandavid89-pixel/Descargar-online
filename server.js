@@ -3463,9 +3463,14 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
     async function openPinnedStream(currentUrl) {
         let parsed;
         try { parsed = new URL(currentUrl); } catch { throw new Error('La URL del proveedor no es válida.'); }
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-            !isAllowedGenDownloadStreamUrl(parsed.toString())) {
-            throw new Error('La URL o redirección del proveedor no superó la política HTTPS.');
+        const streamPolicy = inspectGenDownloadStreamUrlPolicy(parsed.toString());
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !streamPolicy.allowed) {
+            console.warn('[provider video stream host rejected]', JSON.stringify({
+                platform: options.platform || null, host: streamPolicy.host, reason: streamPolicy.reason
+            }));
+            const error = new Error('La URL o redirección del proveedor no superó la política HTTPS.');
+            error.code = 'GENDOWNLOAD_REDIRECT_HOST_NOT_ALLOWED';
+            throw error;
         }
         phase = 'dns';
         const records = await resolveAndAssertPublicHost(parsed.hostname);
