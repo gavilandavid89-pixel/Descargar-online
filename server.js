@@ -2599,6 +2599,12 @@ app.post('/api/image/download', async (req, res) => {
     }
 });
 
+function normalizeCodecMetadata(value) {
+    const codec = String(value || '').trim();
+    if (!codec || ['unknown', 'none', 'null', 'n/a', 'not available'].includes(codec.toLowerCase())) return null;
+    return codec.slice(0, 40);
+}
+
 function getAudioFormatMetadata(format) {
     const firstPositive = keys => {
         for (const key of keys) {
@@ -2607,7 +2613,7 @@ function getAudioFormatMetadata(format) {
         }
         return null;
     };
-    const codec = String(format?.acodec || format?.audioCodec || format?.audio_codec || '').trim().slice(0, 40);
+    const codec = normalizeCodecMetadata(format?.acodec || format?.audioCodec || format?.audio_codec);
     const bitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'bitrateKbps', 'bitrate_kbps']);
     const sampleRateHz = firstPositive(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate']);
     const bitDepth = firstPositive(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']);
@@ -2663,8 +2669,8 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const height = rawField(['height'], providerFormat.height ?? internalFormat.height);
                 const fps = rawField(['fps', 'frameRate', 'framerate'], providerFormat.fps ?? internalFormat.fps);
                 const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
-                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec);
-                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec);
+                const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
+                const audioCodec = normalizeCodecMetadata(rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec));
                 const normalizedAudioCodec = String(audioCodec || '').trim().toLowerCase();
                 const hasAudio = rawField(['hasAudio', 'has_audio'], typeof internalFormat.hasAudio === 'boolean'
                     ? internalFormat.hasAudio
