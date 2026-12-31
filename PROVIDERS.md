@@ -165,7 +165,7 @@ Fuentes:
 - YouTube captions API: https://developers.google.com/youtube/v3/docs/captions/download
 
 
-## Separación de metadatos por plataforma y transcripción
+## Separación de metadatos por plataforma, audio y transcripción
 
 No existe un proveedor global de perfiles/metadatos. Cada plataforma requiere su propia integración:
 - **YouTube:** YouTube Data API mediante `YOUTUBE_API_KEY` para miniatura, duración y demás metadatos que la API exponga. Es independiente de la extracción de formatos.
@@ -173,6 +173,13 @@ No existe un proveedor global de perfiles/metadatos. Cada plataforma requiere su
 - **Otras plataformas:** aunque estén soportadas para análisis y descarga, la obtención adicional de metadatos/perfiles todavía debe añadirse individualmente. Hasta entonces se dejan los campos no disponibles como ausentes/nulos; no se recurre a yt-dlp ni GenDownload para rellenarlos.
 - Los feeds de creador también necesitan una integración específica por plataforma. No se debe utilizar yt-dlp `--flat-playlist` ni GenDownload como sustituto genérico.
 
-La transcripción es otro flujo independiente: usa conectores nativos de subtítulos por plataforma cuando existan y motores ASR como Groq, Speechmatics o Whisper local según configuración/consentimiento. **yt-dlp y GenDownload no se deben utilizar para buscar subtítulos, extraer audio ni transcribir.**
+### Recursos de audio y transcripción
 
-Brechas detectadas en la revisión de esta rama: `getFlatCreatorPage()` todavía usa yt-dlp para feeds de plataformas sin integración propia, y `transcription/subtitles.js` todavía usa yt-dlp para buscar subtítulos. La documentación no declara estas rutas conformes: deben retirarse y probarse. No se debe presentar una integración específica de YouTube o TikTok como cobertura de todas las plataformas.
+La selección Opción 1/Opción 2 también rige los formatos de audio:
+- Si la extracción inicial de **yt-dlp** o **GenDownload** devuelve una pista de audio separada, se conserva en la respuesta original como formato disponible y se ofrece para descarga de audio. No se elimina, oculta ni descarta por estar trabajando con transcripción.
+- La descarga de esa pista usa el recurso/enlace de la extracción inicial, sin volver a analizar ni extraer.
+- Si se inicia una transcripción desde esa pista, se reutiliza el recurso asociado al `formatId` de la extracción original. No se hace una segunda extracción ni se cambia de proveedor.
+- Esto no convierte a yt-dlp ni GenDownload en motores de transcripción: son proveedores de análisis/formatos/descarga. El reconocimiento de voz lo realizan Groq, Speechmatics o Whisper local.
+- La búsqueda de subtítulos debe usar integraciones nativas específicas de la plataforma cuando existan. No confundir esa búsqueda con la disponibilidad de una pista de audio separada.
+
+Brechas detectadas en la revisión de esta rama: `getFlatCreatorPage()` todavía usa yt-dlp para feeds de plataformas sin integración propia, y `transcription/subtitles.js` todavía usa yt-dlp para buscar subtítulos. La documentación no declara estas rutas conformes: deben retirarse y probarse. La ruta remota actual de transcripción reutiliza un stream firmado de GenDownload resuelto desde un `formatId` ya existente; no es una nueva extracción. La ruta equivalente para recursos de audio de yt-dlp no queda demostrada en el código actual. No se debe presentar una integración específica de YouTube o TikTok como cobertura de todas las plataformas.
