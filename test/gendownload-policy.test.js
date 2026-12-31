@@ -28,3 +28,21 @@ test('rejects untrusted hosts, protocols, credentials and malformed URLs', () =>
         'not a URL'
     ]) assert.equal(isAllowedGenDownloadStreamUrl(url), false, url);
 });
+
+
+test('inspects rejected URLs without exposing signed paths or query strings', () => {
+    const { inspectGenDownloadStreamUrl } = require('../gendownload-policy');
+    const result = inspectGenDownloadStreamUrl('https://unknown-cdn.example/private/file.mp4?token=secret');
+    assert.deepEqual(result, { allowed: false, host: 'unknown-cdn.example', protocol: 'https:', reason: 'host_not_allowlisted' });
+    assert.equal(JSON.stringify(result).includes('secret'), false);
+});
+
+test('recognizes explicit media MIME types and safe metadata aliases', () => {
+    const { getGenDownloadFormatType } = require('../gendownload-policy');
+    assert.equal(getGenDownloadFormatType({ mime_type: 'video/mp4' }), 'video');
+    assert.equal(getGenDownloadFormatType({ contentType: 'audio/mp4' }), 'audio');
+    assert.equal(getGenDownloadFormatType({ type: 'Video' }), 'video');
+    assert.equal(getGenDownloadFormatType({ vcodec: 'h264' }), 'video');
+    assert.equal(getGenDownloadFormatType({ acodec: 'aac' }), 'audio');
+    assert.equal(getGenDownloadFormatType({ ext: 'mp4' }), '');
+});
