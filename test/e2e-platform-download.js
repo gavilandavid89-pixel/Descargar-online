@@ -192,6 +192,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  }
 }
 function writeReport(){
+ captureServerLog();
  report.generatedAt=new Date().toISOString();
  fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
  const lines=['# Informe E2E de proveedores','', 'Opción: '+PROVIDER_OPTION+' ('+EXPECTED_PROVIDER+')','',
@@ -216,6 +217,8 @@ function writeReport(){
    ...(p.error?['- Error: '+p.error]:[]),'');
  }
  fs.writeFileSync(MD_PATH,lines.join('\n'));
+ const cleanLines=['REGISTRO EN LIMPIO — observaciones cronológicas','', 'EVENTOS E2E (orden de emisión)', ...report.observationLog.events.map(event=>JSON.stringify(event)), '', 'LOG ORIGINAL DEL SERVIDOR (líneas capturadas en orden)', ...report.observationLog.serverLines, '', 'LIMITACIONES DE CAPTURA', ...(report.observationLog.limitations.length?report.observationLog.limitations:['Ninguna declarada'])];
+ fs.writeFileSync(CLEAN_PATH,cleanLines.join('\n')+'\n');
 }
 async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
