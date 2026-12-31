@@ -1156,7 +1156,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
     let releaseSlot = null;
     let queueMs = 0;
     console.info('[gendownload extraction request started]', JSON.stringify({
-        platform, timeoutMs, headerTimeoutMs, concurrencyLimit: MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS
+        platform, timeoutMs, headerTimeoutMs, queueTimeoutMs,
+        concurrencyLimit: MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS,
+        queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS
     }));
     try {
         const admissionStats = genDownloadExtractionSemaphore.getStats();
@@ -1812,6 +1814,10 @@ app.get('/api/download-status/:jobId', (req, res) => {
 app.get('/api/health', (req, res) => {
     // Expose the deployed source revision and bounded, non-sensitive provider
     // queue counters; do not disclose runtime, tool versions or credentials.
+    const configuredQueueTimeoutMs = Number.parseInt(process.env.GENDOWNLOAD_QUEUE_TIMEOUT_MS || '90000', 10);
+    const queueTimeoutMs = Number.isFinite(configuredQueueTimeoutMs)
+        ? Math.max(1000, Math.min(120000, configuredQueueTimeoutMs))
+        : 90000;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
         ok: true, commit: process.env.RENDER_GIT_COMMIT || null,
@@ -1819,8 +1825,7 @@ app.get('/api/health', (req, res) => {
             gendownload: {
                 ...genDownloadExtractionSemaphore.getStats(),
                 queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS,
-                queueTimeoutMs: Math.max(1000, Math.min(120000,
-                    Number.parseInt(process.env.GENDOWNLOAD_QUEUE_TIMEOUT_MS || '90000', 10) || 90000))
+                queueTimeoutMs
             }
         }
     });
