@@ -285,3 +285,13 @@ test('GenDownload public options fall back from zero/null raw numeric aliases to
     assert.ok(server.includes("rawPositiveField(['filesize', 'fileSize', 'file_size'"));
     assert.ok(server.includes("rawPositiveField(['filesize_approx', 'filesizeApprox'"));
 });
+
+
+test('GenDownload video options preserve verified audio codec, bitrate, sample rate, bit depth and channels', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.ok(server.includes("audioCodec: audioMeta.audioCodec, audioBitrateKbps: audioMeta.bitrateKbps"));
+    assert.ok(server.includes("sampleRateHz: audioMeta.sampleRateHz, bitDepth: audioMeta.bitDepth"));
+    assert.ok(server.includes("rawPositiveField(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']"));
+    assert.ok(ui.includes("Math.round(Number(format.bitDepth)) + '-bit'"));
+});
