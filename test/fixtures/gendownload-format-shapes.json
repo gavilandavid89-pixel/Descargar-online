@@ -112,5 +112,20 @@
       "url": "https://dl.gendownload.com/api/stream?t=x&i=1"
     },
     "expected": ""
+  },
+  {
+    "name": "generic MIME alias",
+    "format": {
+      "mime": "video/mp4"
+    },
+    "expected": "video"
+  },
+  {
+    "name": "snake-case dimension aliases",
+    "format": {
+      "video_width": 1280,
+      "video_height": 720
+    },
+    "expected": "video"
   }
 ]
