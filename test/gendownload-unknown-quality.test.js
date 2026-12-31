@@ -275,3 +275,13 @@ test('GenDownload header timeout starts after queue admission, while total timeo
     const totalTimerIndex = server.indexOf('const timer = setTimeout', genStart);
     assert.ok(totalTimerIndex >= 0 && admissionIndex > totalTimerIndex && headerTimerIndex > admissionIndex);
 });
+
+
+test('GenDownload public options fall back from zero/null raw numeric aliases to validated normalized metadata', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("const rawPositiveField = (keys, fallback) =>"));
+    assert.ok(server.includes("rawPositiveField(['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width']"));
+    assert.ok(server.includes("rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height']"));
+    assert.ok(server.includes("rawPositiveField(['filesize', 'fileSize', 'file_size'"));
+    assert.ok(server.includes("rawPositiveField(['filesize_approx', 'filesizeApprox'"));
+});
