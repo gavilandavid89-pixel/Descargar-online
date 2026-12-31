@@ -108,6 +108,10 @@ const configuredMaxConcurrentGenDownloadExtractors = Number.parseInt(process.env
 const MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS = Number.isFinite(configuredMaxConcurrentGenDownloadExtractors)
     ? Math.max(1, Math.min(4, configuredMaxConcurrentGenDownloadExtractors))
     : 2;
+const configuredMaxQueuedGenDownloadExtractors = Number.parseInt(process.env.MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '8', 10);
+const MAX_QUEUED_GENDOWNLOAD_EXTRACTORS = Number.isFinite(configuredMaxQueuedGenDownloadExtractors)
+    ? Math.max(0, Math.min(32, configuredMaxQueuedGenDownloadExtractors))
+    : 8;
 const genDownloadExtractionSemaphore = createSemaphore(MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS);
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
@@ -1149,6 +1153,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         platform, timeoutMs, headerTimeoutMs, concurrencyLimit: MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS
     }));
     try {
+        const admissionStats = genDownloadExtractionSemaphore.getStats();
+        if (admissionStats.queued >= MAX_QUEUED_GENDOWNLOAD_EXTRACTORS) {
+            const error = new Error('La cola local de GenDownload está llena; inténtalo de nuevo en unos instantes.');
+            error.code = 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
+            error.status = 503;
+            throw error;
+        }
         const slot = await genDownloadExtractionSemaphore.acquire(controller.signal, stats => {
             console.info('[gendownload extraction queued]', JSON.stringify({
                 platform, active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit
@@ -1771,7 +1782,12 @@ app.get('/api/health', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
         ok: true, commit: process.env.RENDER_GIT_COMMIT || null,
-        providers: { gendownload: genDownloadExtractionSemaphore.getStats() }
+        providers: {
+            gendownload: {
+                ...genDownloadExtractionSemaphore.getStats(),
+                queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS
+            }
+        }
     });
 });
 
