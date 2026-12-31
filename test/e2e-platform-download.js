@@ -28,7 +28,8 @@ const EXPECTED_PROVIDER=PROVIDER_OPTION===1?'yt-dlp':'gendownload';
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
-const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.\nconst MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
+const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.
+const MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
 const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 const EVENT_PATH='/tmp/provider-test-events.jsonl';
