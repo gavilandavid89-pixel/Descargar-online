@@ -259,7 +259,7 @@ function withoutJson(result) {
 }
 
 function safeDiagnosticValue(value, key = '') {
-    if (/(?:token|secret|cookie|authorization|password|credential|api.?key|formatId)/i.test(key)) return value == null ? value : '[redacted]';
+    if (/^(?:format_?id|token|access_?token|refresh_?token|authorization|cookie|secret|api_?key|password|credential)$/i.test(key)) return value == null ? value : '[redacted]';
     if (typeof value === 'string') {
         return value.replace(/https?:\/\/[^\s\"'<>]+/gi, raw => {
             try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
