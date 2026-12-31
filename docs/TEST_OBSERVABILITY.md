@@ -49,7 +49,7 @@ Los informes de soporte deben mostrar el estado global de la plataforma y, por s
 - `inconclusive`: timeouts, 403/429, 5xx, restricciones de acceso, formatos ausentes o errores ambiguos.
 - El estado global solo es `unsupported` cuando ambos proveedores rechazan explícitamente todos los enlaces distintos requeridos.
 
-Los resúmenes de auditoría imprimen ahora `yt-dlp=...` y `GenDownload=...` junto al estado global.
+Los resúmenes de auditoría imprimen ahora `yt-dlp=...` y `GenDownload=...` junto al estado global. En GenDownload, un HTTP 200 solo cuenta como compatible si al menos un formato tiene tipo multimedia reconocible y una URL aceptada por la misma política de hosts que usa la aplicación; los formatos recibidos pero no utilizables se informan como inconclusos y se detallan por causa.
 
 ## Seguridad
 
