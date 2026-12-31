@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
+const { auditGenDownloadFormats } = require('../gendownload-format-audit');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
@@ -215,6 +216,7 @@ async function runGenDownload(url) {
       status: response.ok ? 'ok' : 'http_error',
       httpStatus: response.status,
       elapsedMs: Date.now() - startedAt,
+      formatAudit: auditGenDownloadFormats(payload && Array.isArray(payload.formats) ? payload.formats : []),
       metadata: sanitize(payload)
     };
   } catch (error) {
