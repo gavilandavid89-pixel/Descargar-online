@@ -279,6 +279,6 @@ async function main(){
  writeReport();
  captureServerLog();writeReport();
  console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
- if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed)process.exitCode=1;
+ if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed||report.summary.passed===0)process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
