@@ -59,3 +59,13 @@ test('selects explicit or labeled height without mistaking width for height', ()
     assert.equal(getGenDownloadFormatHeight({ label: '4K video' }), 2160);
     assert.equal(getGenDownloadFormatHeight({ label: 'unlabeled video' }), 0);
 });
+
+test('does not count unknown codec placeholders as codec metadata', () => {
+    const result = auditGenDownloadFormats([
+        { type: 'video', ext: 'mp4', vcodec: 'unknown', url: allowedVideoUrl },
+        { type: 'audio', ext: 'm4a', acodec: 'none', url: allowedAudioUrl }
+    ]);
+    assert.equal(result.usableFormatCount, 2);
+    assert.equal(result.missingVideoCodecCount, 1);
+    assert.equal(result.missingAudioCodecCount, 1);
+});
