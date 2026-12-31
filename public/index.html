@@ -980,30 +980,10 @@
             } else {
                 const providerOptions = Array.isArray(data.providerOptions) ? data.providerOptions : [];
                 if (Array.isArray(data.providerOptions)) {
-                    // Deduplicate only exact metadata matches. Format IDs are
-                    // opaque download tokens, not quality attributes; differences
-                    // in codecs, rates, dimensions, FPS, size or audio remain visible.
-                    const canonicalizeProviderOption = value => {
-                        if (Array.isArray(value)) return '[' + value.map(canonicalizeProviderOption).join(',') + ']';
-                        if (value && typeof value === 'object') {
-                            return '{' + Object.keys(value)
-                                .filter(key => !['formatId', 'permissionExpiresAt', 'providerUrlExpiresAt'].includes(key))
-                                .sort()
-                                .map(key => JSON.stringify(key) + ':' + canonicalizeProviderOption(value[key]))
-                                .join(',') + '}';
-                        }
-                        const serialized = JSON.stringify(value);
-                        return serialized === undefined ? 'null' : serialized;
-                    };
-                    const seenProviderVariants = new Set();
-                    const distinctProviderOptions = providerOptions.filter(format => {
-                        const key = canonicalizeProviderOption(format);
-                        if (seenProviderVariants.has(key)) return false;
-                        seenProviderVariants.add(key);
-                        return true;
-                    });
-                    hasDownloadOptions = distinctProviderOptions.length > 0;
-                    distinctProviderOptions.forEach(format => {
+                    // No deduplicar por metadatos: dos entradas originales pueden
+                    // compartir datos visibles y aun así tener enlaces distintos.
+                    hasDownloadOptions = providerOptions.length > 0;
+                    providerOptions.forEach(format => {
                         const row = document.createElement('div');
                         row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
                         const label = document.createElement('span');
@@ -1051,8 +1031,12 @@
                         if (format.dynamicRange) details.push(String(format.dynamicRange));
                         if (format.formatNote && String(format.formatNote) !== String(format.label || format.quality || '')) details.push(String(format.formatNote));
                         if (Array.isArray(format.technicalExtras)) details.push(...format.technicalExtras.map(value => String(value)));
-                        if (Number(format.filesize) > 0) details.push(formatBytes(Number(format.filesize)));
+                        if (Number(format.filesize) > 0) details.push((format.filesizeApprox ? '≈' : '') + formatBytes(Number(format.filesize)));
+                        else if (Number(format.filesizeApprox) > 0) details.push('≈' + formatBytes(Number(format.filesizeApprox)));
                         if (format.ext) details.push(String(format.ext).toUpperCase());
+                        if (Number.isInteger(Number(format.providerIndex)) && Number(format.providerIndex) >= 0) {
+                            details.push('Formato original #' + (Number(format.providerIndex) + 1));
+                        }
                         meta.textContent = details.join(' · ');
                         meta.hidden = details.length === 0;
                         const expiry = document.createElement('span');
