@@ -1074,3 +1074,8 @@ test('GenDownload conserva las dimensiones y metadatos de su primera respuesta s
     assert.match(extraction, /providerUrlExpiresAt: getProviderUrlExpiresAt\(format\)/);
     assert.doesNotMatch(extraction, /probeGenDownloadFormats|ffprobe\s*\(/i);
 });
+
+test('a format is mergeable only when its own audio codec is explicitly absent', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /canCombineAudio: hasSeparateAudioTrack && String\(f\.acodec \|\| ''\)\.toLowerCase\(\) === 'none'/);
+});
