@@ -139,7 +139,7 @@ test('conserva pista de audio separada y trata metadatos nulos como desconocidos
 
 test('las comprobaciones de disponibilidad adulta toleran un objeto de extracción nulo', () => {
     const adultCheckStart = server.indexOf('if (isAdultVideoPlatform(platform)) {', server.indexOf('async function getInfo('));
-    const adultCheckEnd = server.indexOf('const formats = normalizeFormats(output, platform);', adultCheckStart);
+    const adultCheckEnd = server.indexOf('const formats = normalizeFormats(output, platform, diagnosticId);', adultCheckStart);
     assert.ok(adultCheckStart >= 0);
     assert.ok(adultCheckEnd > adultCheckStart);
     const adultCheck = server.slice(adultCheckStart, adultCheckEnd);
