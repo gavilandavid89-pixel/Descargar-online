@@ -3426,7 +3426,15 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 error.permanent = true;
                 throw error;
             }
-            await assertPublicHttpsUrl(current);
+            try {
+                await assertPublicHttpsUrl(current);
+            } catch (error) {
+                console.warn('[provider audio host resolution rejected]', JSON.stringify({
+                    host: redirectPolicy.host, code: String(error?.code || error?.cause?.code || ''),
+                    message: String(error?.message || error).slice(0, 180), redirectCount: redirects
+                }));
+                throw error;
+            }
             const connectTimeout = createTimeoutSignal(signal, 120000);
             let response;
             try {
@@ -3627,7 +3635,17 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
             throw error;
         }
         phase = 'dns';
-        const records = await resolveAndAssertPublicHost(parsed.hostname);
+        let records;
+        try {
+            records = await resolveAndAssertPublicHost(parsed.hostname);
+        } catch (error) {
+            console.warn('[provider video DNS rejected]', JSON.stringify({
+                provider: 'gendownload', platform: options.platform || null,
+                host: parsed.hostname, code: String(error?.code || error?.cause?.code || ''),
+                message: String(error?.message || error).slice(0, 180)
+            }));
+            throw error;
+        }
         const ipv4 = records.find(record => record.family === 4);
         if (!ipv4) {
             const error = new Error('El host de GenDownload no ofreció una ruta IPv4 pública.');
