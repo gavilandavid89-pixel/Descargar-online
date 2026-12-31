@@ -46,12 +46,14 @@ function isAllowedGenDownloadStreamUrl(value) {
 
 function getGenDownloadFormatType(format) {
     if (!format || typeof format !== 'object') return '';
-    for (const candidate of [format.type, format.kind, format.mediaType, format.media_type,
-        format.mime, format.mimeType, format.mime_type, format.contentType, format.content_type]) {
-        const value = String(candidate || '').trim().toLowerCase();
+    const declaredTypes = [format.type, format.kind, format.mediaType, format.media_type,
+        format.mime, format.mimeType, format.mime_type, format.contentType, format.content_type]
+        .map(candidate => String(candidate || '').trim().toLowerCase()).filter(Boolean);
+    for (const value of declaredTypes) {
         if (value === 'video' || value.startsWith('video/')) return 'video';
         if (value === 'audio' || value.startsWith('audio/')) return 'audio';
     }
+    if (declaredTypes.some(value => /^(image|photo|picture|document|text|subtitle|playlist|archive)(\/|$)/.test(value))) return '';
     const videoCodec = String(format.vcodec || format.videoCodec || format.video_codec || '').trim().toLowerCase();
     const audioCodec = String(format.acodec || format.audioCodec || format.audio_codec || '').trim().toLowerCase();
     const label = [format.label, format.quality, format.resolution, format.format_note, format.formatNote]
