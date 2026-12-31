@@ -4192,7 +4192,7 @@ app.post('/api/download-audio', async (req, res) => {
             if (!clientDisconnected && !res.destroyed && !res.headersSent) return res.status(410).json({ error: message, failureCode: 'PROVIDER_URL_EXPIRED', formatId: token });
             return;
         }
-        const genDownloadFailure = tokenEntry.providerName === 'gendownload' ? buildGenDownloadPublicError(error) : null;
+        const genDownloadFailure = audioProvider === 'gendownload' ? buildGenDownloadPublicError(error) : null;
         const publicError = genDownloadFailure?.body || buildPublicError(platform, detail + ' ' + String(error?.code || ''));
         const message = publicError.error;
         console.error('[audio download failed]',JSON.stringify({
