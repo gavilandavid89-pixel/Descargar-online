@@ -23,13 +23,15 @@ test('cada plataforma conserva su propio criterio para desempatar calidades', ()
 test('el índice original se conserva internamente y se elimina de la respuesta pública', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = server.indexOf('function normalizeFormats(');
-    const end = server.indexOf('\\nfunction normalizeAudioFormats', start);
+    const end = server.indexOf('\nfunction normalizeAudioFormats', start);
     const normalization = server.slice(start, end);
-    assert.match(normalization, /all\\.map\\(\\(f, providerIndex\\) =>/);
+    assert.match(normalization, /all\.map\(\(f, providerIndex\) =>/);
     assert.match(normalization, /_providerIndex: providerIndex/);
-    assert.match(normalization, /providerIndex: Number\\(f\\._providerIndex\\)/);
-    assert.match(server, /'providerIndex', 'videoEvidenceVerified'[\\s\\S]*?delete publicFormat\\[key\\]/);
-});test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', () => {
+    assert.match(normalization, /providerIndex: Number\(f\._providerIndex\)/);
+    assert.match(server, /'providerIndex', 'videoEvidenceVerified'[\s\S]*?delete publicFormat\[key\]/);
+});
+
+test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /const mayInferVideoWithoutCodec = !\['instagram', 'x'\]\.includes\(platform\)/);
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
@@ -127,15 +129,17 @@ test('TikTok reutiliza la URL del análisis inicial y no vuelve a extraer al des
 test('GenDownload descarga su URL inicial por la ruta segura del servidor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('async function downloadGenDownloadVideo(');
-    const end = source.indexOf('\\nasync function ', start + 10);
+    const end = source.indexOf('\nasync function ', start + 10);
     const block = source.slice(start, end > start ? end : undefined);
     assert.ok(start >= 0 && end > start);
     assert.match(block, /isAllowedGenDownloadStreamUrl/);
     assert.match(block, /openPinnedStream/);
     assert.match(block, /firstByteTimeoutMs/);
     assert.match(source, /route:'gendownload-secure-server-download'/);
-    assert.doesNotMatch(source, /res\\.redirect\\(302, browserDirectUrl\\)/);
-});test('yt-dlp descarga el formato exacto seleccionado sin cambiar de calidad ni proveedor', () => {
+    assert.doesNotMatch(source, /res\.redirect\(302, browserDirectUrl\)/);
+});
+
+test('yt-dlp descarga el formato exacto seleccionado sin cambiar de calidad ni proveedor', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('async function downloadWithHeight(');
     const end = source.indexOf('\nasync function ', start + 10);
@@ -782,7 +786,7 @@ test('las categorías se presentan en orden Estándar, HD y 2K', () => {
     const categoryBlock = ui.slice(start, end);
     assert.ok(categoryBlock.indexOf('standard') < categoryBlock.indexOf('hd'));
     assert.ok(categoryBlock.indexOf('hd') < categoryBlock.indexOf('twoK'));
-    assert.match(ui, /const options = data\\.downloadOptions && typeof data\\.downloadOptions === 'object'/);
+    assert.match(ui, /const options = data\.downloadOptions && typeof data\.downloadOptions === 'object'/);
 });
 
 test('YouTube no instala PO Tokens obsoletos y mantiene separada la política de cookies', () => {
@@ -839,12 +843,14 @@ test('la API no anuncia opciones de calidad sin archivo seleccionable y la UI om
 
 test('los catálogos públicos exponen ganadores exactos y conservan las variantes originales', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(source, /function buildPublicDownloadOptions\\(internalFormats, publicFormats, unresolvedCandidates, platform\\)/);
-    assert.match(source, /selectQualityCategories\\(internalFormats, unresolvedCandidates, platform\\)/);
-    assert.match(source, /const publicFormat = publicByInternalId\\.get/);
-    assert.match(source, /downloadOptions: buildPublicDownloadOptions\\(/);
+    assert.match(source, /function buildPublicDownloadOptions\(internalFormats, publicFormats, unresolvedCandidates, platform\)/);
+    assert.match(source, /selectQualityCategories\(internalFormats, unresolvedCandidates, platform\)/);
+    assert.match(source, /const publicFormat = publicByInternalId\.get/);
+    assert.match(source, /downloadOptions: buildPublicDownloadOptions\(/);
     assert.match(source, /providerOptions/);
-});test('las opciones de audio de /api/formats reciben un token vinculado a la URL original', () => {
+});
+
+test('las opciones de audio de /api/formats reciben un token vinculado a la URL original', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const routeStart = source.indexOf("app.post('/api/formats'");
     const routeEnd = source.indexOf('function validHeight(', routeStart);
@@ -902,17 +908,21 @@ test('la descarga GenDownload se entrega en servidor y no redirige al navegador'
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const direct = fs.readFileSync(path.join(__dirname, '..', 'browser-direct-delivery.js'), 'utf8');
     assert.doesNotMatch(server, /getBrowserDirectDecision|browserDirectUrl/);
-    assert.doesNotMatch(server, /res\\.redirect\\(302/);
+    assert.doesNotMatch(server, /res\.redirect\(302/);
     assert.match(server, /async function downloadGenDownloadVideo/);
     assert.match(server, /isAllowedGenDownloadStreamUrl/);
     assert.match(server, /route:'gendownload-secure-server-download'/);
     assert.match(direct, /usedAlternateFormat: false/);
-});test('la auditoría de navegador retirada ya no se referencia', () => {
+});
+
+test('la auditoría de navegador retirada ya no se referencia', () => {
     const probePath = path.join(__dirname, 'gendownload-direct-browser-audit.js');
     assert.equal(fs.existsSync(probePath), false);
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.doesNotMatch(server, /getBrowserDirectDecision|browserDirectUrl/);
-});test('touching a quality button submits its existing winner token without calling the analysis endpoint again', () => {
+});
+
+test('touching a quality button submits its existing winner token without calling the analysis endpoint again', () => {
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     const start = ui.indexOf('function ejecutarDescargaDirecta(');
     const end = ui.indexOf('let transcriptionJobId', start);
@@ -953,16 +963,18 @@ test('the interface exposes numbered options above the URL field without naming 
 test('the chosen numbered option locks extraction and subsequent download to the same provider', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const policy = fs.readFileSync(path.join(__dirname, '..', 'platform-provider-policy.js'), 'utf8');
-    assert.match(policy, /function getProviderForOption\\(platform, optionValue\\)/);
-    assert.match(server, /getProviderForOption\\(platform, providerOption\\)/);
+    assert.match(policy, /function getProviderForOption\(platform, optionValue\)/);
+    assert.match(server, /getProviderForOption\(platform, providerOption\)/);
     assert.match(server, /selectedProvider === 'gendownload'/);
-    assert.match(server, /const provider = selectedProvider \\|\\| 'yt-dlp'/);
-    assert.match(server, /runYtDlp\\(extractArgs/);
+    assert.match(server, /const provider = selectedProvider \|\| 'yt-dlp'/);
+    assert.match(server, /runYtDlp\(extractArgs/);
     assert.match(server, /tokenEntry.providerName === 'gendownload'/);
     assert.match(server, /requestedTokenEntry = tokenEntry/);
-    assert.match(server, /sourceUrl: url, formatId: String\\(providerFormat\\.formatId\\)/);
+    assert.match(server, /sourceUrl: url, formatId: String\(providerFormat\.formatId\)/);
     assert.match(server, /diagnosticId, providerName: 'gendownload'/);
-});test('las opciones de proveedor son fijas e independientes de la plataforma', () => {
+});
+
+test('las opciones de proveedor son fijas e independientes de la plataforma', () => {
     const { getProviderForOption, getPlatformProviderPolicy } = require('../platform-provider-policy');
     for (const platform of ['youtube', 'tiktok', 'instagram', 'facebook', 'x', 'xhamster', 'generic']) {
         assert.equal(getProviderForOption(platform, 1), 'yt-dlp', platform + ' opción 1');
@@ -996,10 +1008,12 @@ test('el análisis GenDownload no inicia una segunda extracción ni FFprobe remo
     const genEnd = body.indexOf('const extractArgs', genStart);
     const genBranch = body.slice(genStart, genEnd);
     assert.ok(genStart >= 0 && genEnd > genStart);
-    assert.equal((genBranch.match(/getGenDownloadInfo\\(/g) || []).length, 1);
+    assert.equal((genBranch.match(/getGenDownloadInfo\(/g) || []).length, 1);
     assert.doesNotMatch(genBranch, /probeGenDownloadFormats|ffprobe/);
     assert.doesNotMatch(server, /startGenDownloadAnalysis|releaseGenDownloadAnalysisProviderUrls/);
-});test('la descarga reutiliza el contexto de la extracción inicial sin volver a llamar al proveedor', () => {
+});
+
+test('la descarga reutiliza el contexto de la extracción inicial sin volver a llamar al proveedor', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /providerContextByDiagnosticId = new Map/);
     assert.match(server, /rememberProviderContext\(diagnosticId, data, context\)/);
