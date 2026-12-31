@@ -2483,21 +2483,24 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 if (!label.trim()) return null;
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-                const width = rawField(['width'], undefined);
-                const height = rawField(['height'], undefined);
-                const fps = rawField(['fps', 'frameRate', 'framerate'], undefined);
-                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], undefined);
-                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], undefined);
-                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], undefined);
-                const hasAudio = rawField(['hasAudio', 'has_audio'], audioCodec !== undefined ? String(audioCodec).toLowerCase() !== 'none' : undefined);
-                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], undefined);
-                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], undefined);
-                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], undefined);
-                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], undefined);
-                const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], undefined);
-                const formatNote = rawField(['formatNote', 'format_note', 'note'], undefined);
-                const filesize = rawField(['filesize'], undefined);
-                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], undefined);
+                const width = rawField(['width'], providerFormat.width ?? internalFormat.width);
+                const height = rawField(['height'], providerFormat.height ?? internalFormat.height);
+                const fps = rawField(['fps', 'frameRate', 'framerate'], providerFormat.fps ?? internalFormat.fps);
+                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
+                const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec);
+                const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec);
+                const hasAudio = rawField(['hasAudio', 'has_audio'], typeof internalFormat.hasAudio === 'boolean'
+                    ? internalFormat.hasAudio
+                    : (audioCodec !== undefined && audioCodec !== null
+                        ? String(audioCodec).toLowerCase() !== 'none' : undefined));
+                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
+                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
+                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
+                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], providerFormat.audioChannels ?? internalFormat.audioChannels);
+                const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
+                const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
+                const filesize = rawField(['filesize'], providerFormat.filesize ?? internalFormat.filesize);
+                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
