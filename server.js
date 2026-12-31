@@ -3262,6 +3262,13 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
     async function requestRange(offset) {
         let current = url;
         for (let redirects = 0; redirects <= 4; redirects++) {
+            const redirectPolicy = inspectGenDownloadStreamUrlPolicy(current);
+            if (!redirectPolicy.allowed) {
+                console.warn('[provider audio stream host rejected]', JSON.stringify({
+                    host: redirectPolicy.host, reason: redirectPolicy.reason, redirectCount: redirects
+                }));
+                throw new Error('El host de redirección del audio no está permitido.');
+            }
             await assertPublicHttpsUrl(current);
             const connectTimeout = createTimeoutSignal(signal, 120000);
             let response;
@@ -3404,7 +3411,11 @@ async function downloadGenDownloadAudio(url, destination, signal, options = {}) 
             formatId: options.formatId || null, sourceHost: opened.sourceHost,
             bytes: stat.size, elapsedMs: Date.now() - startedAt
         }));
-        return { bytes: stat.size, sourceHost: opened.sourceHost, elapsedMs: Date.now() - startedAt };
+        return {
+            bytes: stat.size, sourceHost: opened.stream.sourceHost || opened.sourceHost,
+            contentType: opened.stream.contentType || null,
+            elapsedMs: Date.now() - startedAt
+        };
     } catch (error) {
         await fs.promises.rm(destination, { force: true }).catch(() => {});
         console.warn('[provider audio transfer failed]', JSON.stringify({
