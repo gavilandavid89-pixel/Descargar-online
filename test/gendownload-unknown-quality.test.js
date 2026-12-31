@@ -193,7 +193,7 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
     assert.match(script, /hostRejections/);
     assert.match(script, /proxyPool: proxy \? safeScalarObject\(proxy\) : null/);
-    assert.match(workflow, /timeout-minutes: 15/);
+    assert.match(workflow, /timeout-minutes: 20/);
     assert.match(workflow, /GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS:.*90000/);
     assert.match(workflow, /retention-days: 30/);
 });
@@ -234,7 +234,7 @@ test('GenDownload audio MIME is retained and used when the provider omitted its 
 
 test('GenDownload local admission queue has a configurable finite limit', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.ok(server.includes("MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '8'"));
+    assert.ok(server.includes("MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '2'"));
     assert.ok(server.includes("admissionStats.active >= admissionStats.limit"));
     assert.ok(server.includes("admissionStats.queued >= MAX_QUEUED_GENDOWNLOAD_EXTRACTORS"));
     assert.ok(server.includes("GENDOWNLOAD_LOCAL_QUEUE_FULL"));
@@ -244,8 +244,9 @@ test('GenDownload local admission queue has a configurable finite limit', () => 
 
 test('local GenDownload queue saturation is reported as a distinct 503, not provider incompatibility', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((server.match(/res\.status\(queueFull \? 503 : 502\)/g) || []).length, 2);
-    assert.equal((server.match(/failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL'/g) || []).length, 2);
+    assert.equal((server.match(/res\.status\(queueUnavailable \? 503 : 502\)/g) || []).length, 2);
+    assert.equal((server.match(/GENDOWNLOAD_LOCAL_QUEUE_FULL/g) || []).length >= 2, true);
+    assert.equal((server.match(/GENDOWNLOAD_QUEUE_TIMEOUT/g) || []).length >= 2, true);
 });
 
 
@@ -270,10 +271,13 @@ test('upstream diagnostics include X and serialize per PR to avoid duplicate pro
 test('GenDownload header timeout starts after queue admission, while total timeout includes queue wait', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const genStart = server.indexOf('async function getGenDownloadInfo(');
+    const queueTimerIndex = server.indexOf('queueTimer = setTimeout', genStart);
     const admissionIndex = server.indexOf('genDownloadExtractionSemaphore.acquire', genStart);
+    const totalTimerIndex = server.indexOf('timer = setTimeout', admissionIndex);
     const headerTimerIndex = server.indexOf('headerTimer = setTimeout', genStart);
-    const totalTimerIndex = server.indexOf('const timer = setTimeout', genStart);
-    assert.ok(totalTimerIndex >= 0 && admissionIndex > totalTimerIndex && headerTimerIndex > admissionIndex);
+    assert.ok(queueTimerIndex >= 0 && admissionIndex > queueTimerIndex &&
+        totalTimerIndex > admissionIndex && headerTimerIndex > totalTimerIndex);
+    assert.ok(server.includes("GENDOWNLOAD_QUEUE_TIMEOUT_MS || '90000'"));
 });
 
 
