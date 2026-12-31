@@ -231,7 +231,7 @@ function redactDiagnosticText(value) {
     .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
       try {
         const parsed = new URL(match);
-        return parsed.origin + parsed.pathname + (parsed.search ? '?[query-redacted]' : '');
+        return parsed.origin + '/[path-redacted]' + (parsed.search ? '?[query-redacted]' : '');
       } catch {
         return '[url-redacted]';
       }
