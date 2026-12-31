@@ -802,7 +802,9 @@
                 parts.push('Formato original #' + (Number(format.providerIndex) + 1));
             }
             if (includeSize) {
-                const size = formatBytes(format.filesize || format.filesizeApprox);
+                const exactSize = Number(format.filesize) || 0;
+                const approximateSize = Number(format.filesizeApprox) || 0;
+                const size = exactSize > 0 ? formatBytes(exactSize) : (approximateSize > 0 ? '≈' + formatBytes(approximateSize) : '');
                 if (size) parts.push(size);
             }
             return parts.join(' · ') || 'Datos técnicos no informados';
