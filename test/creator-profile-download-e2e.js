@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const { resolveTikTokVideoUrl } = require('../transcription/tiktok_creator');
 
 const BASE_URL = process.env.DOWNLOADER_BASE_URL || 'http://127.0.0.1:3000';
@@ -14,6 +15,9 @@ const OUTPUT_DIR = path.join(process.cwd(), 'artifacts', 'creator-profile-downlo
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 const REPORT_PATH = path.join(OUTPUT_DIR, 'report.json');
 const MARKDOWN_PATH = path.join(OUTPUT_DIR, 'report.md');
+const CLEAN_PATH = path.join(OUTPUT_DIR, 'clean-observations.log');
+const EVENTS_PATH = path.join(OUTPUT_DIR, 'events.jsonl');
+const RUN_STARTED_AT = Date.now();
 
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
@@ -32,6 +36,32 @@ function loadQualitySorter() {
     };
 }
 const sortQuality = loadQualitySorter();
+
+function safeDiagnosticValue(value,key='') {
+    if (/^(?:formatId|token|accessToken|refreshToken|authorization|cookie|secret|apiKey|password)$/i.test(key)) return value == null ? value : '[redacted]';
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (/^https?:\\/\\//i.test(trimmed)) {
+            try { const u = new URL(trimmed); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
+            catch { return '[redacted-url]'; }
+        }
+        return value.replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi, '$1[redacted]')
+            .replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
+    }
+    if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, safeDiagnosticValue(item, childKey)]));
+    return value;
+}
+function safeUrl(value) {
+    try { const u = new URL(value); return { protocol: u.protocol, host: u.hostname, path: '[redacted]' }; }
+    catch { return { invalid: true }; }
+}
+function recordObservation(type, data = {}) {
+    if (!report.observationLog) report.observationLog = { events: [] };
+    const event = safeDiagnosticValue({ sequence: report.observationLog.events.length + 1, timestamp: new Date().toISOString(), elapsedMs: Date.now() - RUN_STARTED_AT, type, ...data });
+    report.observationLog.events.push(event);
+    fs.appendFileSync(EVENTS_PATH, JSON.stringify(event) + '\\n');
+}
 
 function safePart(value) {
     return String(value || 'video').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'video';
@@ -55,6 +85,8 @@ function formatSummary(format) {
     };
 }
 async function postJson(route, body, timeoutMs) {
+    recordObservation('http_request', { method: 'POST', route, timeoutMs, body: safeDiagnosticValue(body) });
+    const started = Date.now();
     const response = await fetch(BASE_URL + route, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -62,6 +94,7 @@ async function postJson(route, body, timeoutMs) {
         signal: AbortSignal.timeout(timeoutMs)
     });
     const data = await response.json().catch(() => ({}));
+    recordObservation('http_response', { route, status: response.status, elapsedMs: Date.now() - started, contentType: response.headers.get('content-type'), responseData: safeDiagnosticValue(data) });
     return { response, data };
 }
 async function downloadVideo(url, format, filename) {
@@ -107,6 +140,8 @@ async function downloadVideo(url, format, filename) {
     }
     if (total < 1024) throw new Error('El archivo descargado está vacío o incompleto.');
     fs.writeFileSync(outputPath, Buffer.concat(chunks));
+    const fileBuffer = fs.readFileSync(outputPath);
+    const sha256 = crypto.createHash('sha256').update(fileBuffer).digest('hex');
     const probe = JSON.parse(execFileSync('ffprobe', [
         '-v', 'error',
         '-show_entries', 'format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate,pix_fmt,sample_rate,channels',
@@ -120,6 +155,8 @@ async function downloadVideo(url, format, filename) {
     return {
         file: path.basename(outputPath),
         bytes: total,
+        sha256,
+        signature: fileBuffer.subarray(0, 16).toString('hex'),
         contentType,
         delivery,
         deliveryHost: delivery === 'provider-direct' ? deliveryHost : null,
@@ -136,8 +173,10 @@ const report = {
     baseUrl: BASE_URL,
     providerOption: PROVIDER_OPTION,
     summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsFailed: 0 },
-    videos: []
+    videos: [],
+    observationLog: { events: [] }
 };
+fs.writeFileSync(EVENTS_PATH, '');
 
 function writeReports() {
     report.generatedAt = new Date().toISOString();
@@ -179,6 +218,15 @@ function writeReports() {
         lines.push('');
     }
     fs.writeFileSync(MARKDOWN_PATH, lines.join('\n'));
+    const clean = [
+        'REGISTRO EN LIMPIO — observaciones cronológicas', '',
+        'EVENTOS E2E (JSON completo; valores sensibles redactados)',
+        ...report.observationLog.events.map(event => JSON.stringify(event)), '',
+        'RESULTADOS POR MUESTRA (JSON completo; valores sensibles redactados)',
+        ...report.videos.map(item => JSON.stringify(safeDiagnosticValue(item))), '',
+        'LIMITACIONES: los cuerpos binarios no se serializan; se conservan bytes, SHA-256, firma inicial y resultado FFprobe.'
+    ];
+    fs.writeFileSync(CLEAN_PATH, clean.join('\n') + '\n');
 }
 
 async function runOne(rawUrl, index) {
@@ -186,13 +234,14 @@ async function runOne(rawUrl, index) {
     const item = {
         index: index + 1,
         label: id,
-        inputUrl: rawUrl,
+        inputUrl: safeUrl(rawUrl),
         creator: null,
         feed: { status: 'not_checked', entryCount: 0 },
         formats: { items: [] },
         download: { status: 'not_started' }
     };
     report.videos.push(item);
+    recordObservation('sample_started', { index: index + 1, videoId: id, inputUrl: safeUrl(rawUrl), providerOption: PROVIDER_OPTION });
     console.log('\n=== TikTok ' + (index + 1) + ' ' + id + ' ===');
 
     try {
@@ -354,10 +403,10 @@ async function main() {
     for (let i = 0; i < INPUT_URLS.length; i++) await runOne(INPUT_URLS[i], i);
     writeReports();
     console.log('\nSUMMARY ' + JSON.stringify(report.summary));
-    console.log('Artifacts: ' + OUTPUT_DIR);
+    console.log('Artifacts: ' + OUTPUT_DIR + ' (report.json, report.md, clean-observations.log, events.jsonl)');
     const minimumAuthors = Math.min(4, INPUT_URLS.length);
     if (!report.summary.downloadsOk || report.summary.authorResolved < minimumAuthors) {
-        console.error('PROFILE_VALIDATION_FAILED authors=' + report.summary.authorResolved + '/' + INPUT_URLS.length + ' minimum=' + minimumAuthors);
+        console.error('PROFILE_VALIDATION_FAILED downloadsOk=' + report.summary.downloadsOk + ' authors=' + report.summary.authorResolved + '/' + INPUT_URLS.length + ' minimum=' + minimumAuthors);
         process.exitCode = 1;
     }
 }
