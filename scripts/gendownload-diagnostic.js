@@ -241,6 +241,13 @@ function numberOrNull(value) {
 }
 
 function safeScalarObject(value) {
+    if (Array.isArray(value)) return { count: value.length };
+    if (typeof value === 'string') return {
+        status: value.replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+            .replace(/(?:token|key|secret|cookie|authorization|password)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+            .slice(0, 80)
+    };
+    if (!value || typeof value !== 'object') return null;
     return Object.fromEntries(Object.entries(value).slice(0, 20).map(([key, item]) => {
         if (/(url|endpoint|server|address|ip|token|secret|cookie|auth|password|credential|api.?key)/i.test(key) ||
             (/(host|hostname)/i.test(key) && typeof item === 'string')) {
