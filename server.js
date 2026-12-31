@@ -1901,7 +1901,9 @@ app.post('/api/info', async (req, res) => {
             ...publicData,
             ...(providerOptions !== null ? {
                 providerOptions,
-                ...(!providerOptions.length ? { notice: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' } : {})
+                ...(!providerOptions.length && !(publicData.audioFormats || []).length
+                    ? { notice: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+                    : {})
             } : {}),
             diagnosticId, providerOption,
         });
@@ -2936,7 +2938,7 @@ app.post('/api/formats', async (req, res) => {
             ...(providerOption === 2 && selectedProvider === 'gendownload'
                 ? {
                     providerOptions,
-                    ...(!providerOptions.length
+                    ...(!providerOptions.length && !(publicData.audioFormats || []).length
                         ? { notice: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
                         : {})
                 }
