@@ -1034,6 +1034,7 @@
                         if (format.audioCodec) details.push(String(format.audioCodec).split('.')[0].toUpperCase());
                         if (Number(format.audioBitrateKbps) > 0) details.push('Audio ' + Math.round(Number(format.audioBitrateKbps)) + ' kbps');
                         if (Number(format.sampleRateHz) > 0) details.push((Number(format.sampleRateHz) / 1000).toFixed(1) + ' kHz');
+                        if (Number(format.bitDepth) > 0) details.push(Math.round(Number(format.bitDepth)) + '-bit');
                         if (Number(format.audioChannels) > 0) details.push(Number(format.audioChannels) + (Number(format.audioChannels) === 1 ? ' canal' : ' canales'));
                         if (format.dynamicRange) details.push(String(format.dynamicRange));
                         if (format.formatNote && String(format.formatNote) !== String(format.label || format.quality || '')) details.push(String(format.formatNote));
