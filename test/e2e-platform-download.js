@@ -71,8 +71,11 @@ async function post(pathname,body,timeoutMs=150000){
 }
 async function postRaw(pathname,body,timeoutMs=600000){
  const started=Date.now();
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
  const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
- return {response,elapsedMs:Date.now()-started};
+ const result={response,elapsedMs:Date.now()-started};
+ recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null});
+ return result;
 }
 async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
  const reader=response.body?.getReader();if(!reader)throw new Error('La respuesta no contiene archivo');
