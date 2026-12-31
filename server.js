@@ -1939,10 +1939,13 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const publicError = selectedProvider
-            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
-            : buildPublicError(platform, detail);
-        res.status(502).json({ ...publicError, platform, diagnosticId });
+        const queueFull = error?.code === 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
+        const publicError = queueFull
+            ? { error: 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.', failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL' }
+            : (selectedProvider
+                ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+                : buildPublicError(platform, detail));
+        res.status(queueFull ? 503 : 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
@@ -2985,10 +2988,13 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const publicError = selectedProvider
-            ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
-            : buildPublicError(platform, detail + ' ' + String(error?.code || ''));
-        res.status(502).json({ ...publicError, platform, diagnosticId });
+        const queueFull = error?.code === 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
+        const publicError = queueFull
+            ? { error: 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.', failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL' }
+            : (selectedProvider
+                ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
+                : buildPublicError(platform, detail + ' ' + String(error?.code || '')));
+        res.status(queueFull ? 503 : 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
