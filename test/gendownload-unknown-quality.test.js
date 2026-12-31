@@ -82,9 +82,35 @@ test('Opción 2 conserva variantes con la misma etiqueta si difieren sus metadat
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /rawFingerprint/);
     assert.match(server, /currentFingerprint !== String\(requestedTokenEntry\.rawFingerprint/);
-    assert.match(ui, /filter\(key => !\['formatId', 'permissionExpiresAt', 'providerUrlExpiresAt'\]\.includes\(key\)\)/);
+    assert.match(ui, /providerOptions\.forEach\(format =>/);
+    assert.doesNotMatch(ui, /seenProviderVariants|canonicalizeProviderOption/);
+    assert.match(server, /providerIndex: Number\(providerFormat\.providerIndex\)/);
     assert.match(ui, /details\.push\(width \+ '×' \+ height \+ ' px'\)/);
     assert.match(ui, /details\.push\(Number\(format\.fps\) \+ ' fps'\)/);
     assert.match(ui, /format\.videoCodec/);
     assert.match(ui, /format\.audioBitrateKbps/);
+});
+
+
+test('GenDownload keeps separate original formats with identical visible metadata', () => {
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(ui, /providerOptions\.forEach\(format =>/);
+    assert.doesNotMatch(ui, /distinctProviderOptions|seenProviderVariants/);
+});
+
+test('GenDownload inventories rejected URL hosts and reasons without recording signed URLs', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /\[gendownload format inventory\]/);
+    assert.match(server, /urlHost: urlInfo\.host/);
+    assert.match(server, /urlRejectionReason: urlInfo\.reason/);
+});
+
+test('GenDownload uses bounded extraction concurrency and configurable timeouts', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS/);
+    assert.match(server, /genDownloadExtractionSemaphore\.acquire/);
+    assert.match(server, /GENDOWNLOAD_TIMEOUT_MS/);
+    assert.match(server, /GENDOWNLOAD_HEADER_TIMEOUT_MS/);
+    assert.match(server, /response_headers_timeout/);
+    assert.doesNotMatch(server, /getGenDownloadInfo\(url, platform, signal, \{ timeoutMs: 120000/);
 });
