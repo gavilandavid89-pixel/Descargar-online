@@ -31,6 +31,29 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.\nconst MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
 const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const EVENT_PATH='/tmp/provider-test-events.jsonl';
+const CLEAN_PATH='/tmp/provider-test-clean.log';
+const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
+let serverLogOffset=SERVER_LOG_PATH&&fs.existsSync(SERVER_LOG_PATH)?fs.statSync(SERVER_LOG_PATH).size:0;
+report.observationLog={events:[],serverLines:[],limitations:[]};
+function recordEvent(type,data={}){
+ const event={sequence:report.observationLog.events.length+1,timestamp:new Date().toISOString(),elapsedMs:Date.now()-runStartedAt,type,...data};
+ const safe=JSON.parse(JSON.stringify(event,(key,value)=>typeof value==='string'?sanitizeDiagnostic(value):value));
+ report.observationLog.events.push(safe);
+ fs.appendFileSync(EVENT_PATH,JSON.stringify(safe)+'\\n');
+}
+const runStartedAt=Date.now();
+fs.writeFileSync(EVENT_PATH,'');
+function captureServerLog(){
+ if(!SERVER_LOG_PATH){if(!report.observationLog.limitations.includes('DOWNLOADER_SERVER_LOG_PATH no configurado; no se pudo adjuntar la salida completa del servidor.'))report.observationLog.limitations.push('DOWNLOADER_SERVER_LOG_PATH no configurado; no se pudo adjuntar la salida completa del servidor.');return;}
+ try{
+  if(!fs.existsSync(SERVER_LOG_PATH))return;
+  const stat=fs.statSync(SERVER_LOG_PATH);
+  if(stat.size<serverLogOffset){report.observationLog.limitations.push('El archivo de log del servidor se truncó o rotó durante la prueba.');serverLogOffset=0;}
+  const fd=fs.openSync(SERVER_LOG_PATH,'r');
+  try{const length=stat.size-serverLogOffset;const buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,serverLogOffset);const chunk=buffer.toString('utf8');for(const line of chunk.split(/\\r?\\n/)){if(line)report.observationLog.serverLines.push(sanitizeDiagnostic(line));}serverLogOffset=stat.size;}finally{fs.closeSync(fd);}
+ }catch(error){report.observationLog.limitations.push('No se pudo leer el log del servidor: '+sanitizeDiagnostic(error.message));}
+}
 
 function allowedUrl(platform,raw,hosts){
  let u;try{u=new URL(raw)}catch{throw new Error('URL inválida')}
@@ -41,10 +64,10 @@ function allowedUrl(platform,raw,hosts){
 }
 async function post(pathname,body,timeoutMs=150000){
  const started=Date.now();
- const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});\n recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});\n const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});\n recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
  const text=await response.text();
  let data;try{data=JSON.parse(text)}catch{data={error:text.slice(0,1000)}}
- return {response,data,elapsedMs:Date.now()-started};
+ const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseKeys:Object.keys(data||{})});\n return result;
 }
 async function postRaw(pathname,body,timeoutMs=600000){
  const started=Date.now();
@@ -109,7 +132,7 @@ function countProviderExtractions(diagnosticId){
  }catch{return null}
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber){
- const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
+ recordEvent('sample_started',{platform,sampleNumber,providerOption:PROVIDER_OPTION});\n const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
  report.platforms.push(record);
  const started=Date.now();
  try{
@@ -170,7 +193,7 @@ function writeReport(){
   'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
   'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
-  '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.',''];
+  '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.','',\n  '## Registro integral adicional','',\n  'Eventos observados: '+report.observationLog.events.length,\n  'Líneas originales del servidor capturadas: '+report.observationLog.serverLines.length,\n  'Limitaciones de captura: '+(report.observationLog.limitations.join(' | ')||'ninguna declarada'),\n  'El registro integral se conserva en provider-test-report.json y provider-test-clean.log; el análisis no modifica los eventos observados.',''];
  for(const p of report.platforms){
   lines.push('## '+p.platform+' #'+p.sampleNumber+' — '+p.status,'',
    '- URL: '+p.url,'- Opción solicitada: '+p.providerOption,'- Proveedor esperado: '+p.expectedProvider,
@@ -186,7 +209,7 @@ async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
  for(const [platform,url,hosts,index] of PLATFORM_TESTS)await testPlatform(platform,url,hosts,index);
  writeReport();
- console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH);
+ captureServerLog();writeReport();\n console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
  if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed)process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
