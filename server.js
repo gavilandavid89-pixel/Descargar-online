@@ -1261,7 +1261,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 urlPresent: Boolean(format?.url), urlHost: urlInfo.host,
                 urlProtocol: urlInfo.protocol, urlAllowed: urlInfo.allowed,
                 urlRejectionReason: urlInfo.reason,
-                hasLabel: Boolean([format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote].some(value => value != null && String(value).trim())),
+                hasLabel: Boolean([format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote, format?.format].some(value => value != null && String(value).trim())),
                 ext: String(format?.ext || format?.extension || '').slice(0, 12) || null,
                 hasWidth: ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'].some(key => Number(format?.[key]) > 0),
                 hasHeight: ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'].some(key => Number(format?.[key]) > 0),
@@ -1312,7 +1312,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
             const formatId = 'gendownload-' + index;
-            const originalLabel = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
+            const originalLabel = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote, format?.format]
                 .find(value => value !== undefined && value !== null && String(value).trim());
             const label = originalLabel === undefined
                 ? 'Formato del proveedor · calidad no verificada'
