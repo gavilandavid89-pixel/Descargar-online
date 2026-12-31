@@ -1220,8 +1220,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 urlRejectionReason: urlInfo.reason,
                 hasLabel: Boolean([format?.label, format?.quality, format?.resolution].some(value => value != null && String(value).trim())),
                 ext: String(format?.ext || '').slice(0, 12) || null,
-                hasWidth: Number(format?.width || format?.videoWidth || 0) > 0,
-                hasHeight: Number(format?.height || format?.videoHeight || 0) > 0,
+                hasWidth: ['width', 'videoWidth', 'resolutionWidth'].some(key => Number(format?.[key]) > 0),
+                hasHeight: ['height', 'videoHeight', 'resolutionHeight'].some(key => Number(format?.[key]) > 0),
                 hasFilesize: getFormatFilesize(format) != null,
                 hasApproxFilesize: getFormatApproxFilesize(format) != null
             };
