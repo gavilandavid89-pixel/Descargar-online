@@ -189,3 +189,12 @@ Fuentes:
 - Supadata pricing: https://supadata.ai/pricing
 - Supadata terms: https://supadata.ai/legal/terms
 - YouTube captions API: https://developers.google.com/youtube/v3/docs/captions/download
+
+
+## Límite de proveedores para perfiles y transcripción (norma obligatoria)
+
+La matriz Opción 1/Opción 2 de arriba se limita a la extracción de medios. **No autoriza yt-dlp ni GenDownload en el buscador de perfiles/feed ni en la transcripción.** Esos recorridos deben usar exclusivamente conectores propios de perfil, fuentes nativas de subtítulos y motores ASR (Groq, Speechmatics o Whisper local), sin consultar a los proveedores de descarga.
+
+Fuentes de perfil identificadas en esta rama: YouTube Data API y las fuentes nativas de TikTok (oEmbed/metadatos del autor). Para las demás plataformas, la revisión encontró que el feed aún recurre a yt-dlp; hasta que exista un conector específico implementado y probado, debe mostrarse como no disponible/parcial, nunca completarse con yt-dlp o GenDownload.
+
+La revisión también encontró que el primer intento de subtítulos de transcripción aún llama a yt-dlp en `transcription/subtitles.js`. Esto contradice la regla anterior y debe retirarse; Groq/Speechmatics/Whisper no dependen de esa extracción. La documentación registra esta brecha para evitar confundir el aislamiento conceptual con conformidad real del código. No se considera corregida solo por estar documentada.
