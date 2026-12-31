@@ -9,6 +9,9 @@ function providerFailureClass(result) {
     const metadata = result.metadata && typeof result.metadata === 'object' ? result.metadata : {};
     if (result.status === 'downloaded' || result.downloadStatus === 'downloaded') return 'supported';
     if (result.status === 'ok') {
+        if (result.formatAudit && typeof result.formatAudit === 'object') {
+            return Number(result.formatAudit.usableFormatCount || 0) > 0 ? 'supported' : 'unknown';
+        }
         return Array.isArray(metadata.formats) && metadata.formats.length > 0 ? 'supported' : 'unknown';
     }
     const providerResponse = result.providerResponse && typeof result.providerResponse === 'object'
