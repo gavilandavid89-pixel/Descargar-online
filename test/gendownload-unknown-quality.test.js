@@ -204,3 +204,11 @@ test('GenDownload dimension parsing skips zero-valued aliases and preserves late
     assert.ok(server.includes("for (const key of ['height', 'resolutionHeight', 'videoHeight'])"));
     assert.ok(server.includes("for (const key of ['width', 'resolutionWidth', 'videoWidth'])"));
 });
+
+
+test('unknown GenDownload codecs are omitted rather than shown as real codec metadata', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("['unknown', 'none', 'null', 'n/a', 'not available']"));
+    assert.match(server, /normalizeCodecMetadata\(rawField\(\['vcodec', 'videoCodec', 'video_codec'\]/);
+    assert.match(server, /normalizeCodecMetadata\(rawField\(\['acodec', 'audioCodec', 'audio_codec'\]/);
+});
