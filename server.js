@@ -1192,11 +1192,15 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         }));
         timer = setTimeout(() => {
             timedOutStage = 'total_timeout';
-            controller.abort(new Error('GenDownload superó el límite de extracción de ' + timeoutMs + ' ms.'));
+            const error = new Error('GenDownload superó el límite de extracción de ' + timeoutMs + ' ms.');
+            error.code = 'GENDOWNLOAD_EXTRACTION_TIMEOUT';
+            controller.abort(error);
         }, timeoutMs);
         headerTimer = setTimeout(() => {
             timedOutStage = 'response_headers_timeout';
-            controller.abort(new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.'));
+            const error = new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.');
+            error.code = 'GENDOWNLOAD_HEADER_TIMEOUT';
+            controller.abort(error);
         }, headerTimeoutMs);
         const response = await fetch('https://gendownload.com/api/extract', {
             method: 'POST',
@@ -1224,9 +1228,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 contentLength: Number(response.headers.get('content-length') || 0) || null,
                 ...errorSummary
             }));
-            throw new Error('GenDownload respondió HTTP ' + response.status +
+            const error = new Error('GenDownload respondió HTTP ' + response.status +
                 (errorSummary.providerCode ? ' (' + errorSummary.providerCode + ')' : '') +
                 (errorSummary.providerError ? ': ' + errorSummary.providerError : ''));
+            error.code = 'GENDOWNLOAD_HTTP_' + response.status;
+            error.status = response.status;
+            throw error;
         }
         const responseRead = await readJsonResponseLimited(response, 2 * 1024 * 1024);
         const payload = responseRead.payload;
@@ -1238,7 +1245,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             formatCount: Array.isArray(payload?.formats) ? payload.formats.length : null
         }));
         if (!payload || typeof payload !== 'object' || !Array.isArray(payload.formats) || payload.formats.length > 100) {
-            throw new Error('GenDownload devolvió una respuesta sin formatos válidos.');
+            const error = new Error('GenDownload devolvió una respuesta sin formatos válidos.');
+            error.code = 'GENDOWNLOAD_INVALID_RESPONSE';
+            throw error;
         }
 
         const duration = normalizeDurationSeconds(payload.duration, payload.duration_string, payload.durationString);
@@ -1373,7 +1382,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             format.qualityUnverified = !(format.providerReportedHeight);
         }
 
-        if (!formats.length && !audioFormats.length) throw new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
+        if (!formats.length && !audioFormats.length) {
+            const error = new Error('GenDownload no devolvió enlaces de audio o vídeo utilizables.');
+            error.code = 'GENDOWNLOAD_NO_USABLE_FORMATS';
+            throw error;
+        }
 
         // No hacemos peticiones adicionales para inspeccionar formatos ni estimar tamaños.
         // Se conserva el tamaño informado por la extracción inicial; el tamaño real se conoce
