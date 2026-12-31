@@ -257,7 +257,7 @@ async function tryGenDownload(url, dir) {
   }
 
   const report = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     generatedAt: new Date().toISOString(),
     purpose: 'Independent real-download probes for both providers. At most ' + CLIP_SECONDS + ' seconds per provider/link; temporary media is deleted after each sample.',
     providerPolicy: 'yt-dlp and GenDownload are tested independently for every distinct public link. A platform is unsupported only after both explicitly reject two distinct links. Temporary, access-restricted, deleted-content and ambiguous failures are inconclusive.',
@@ -338,7 +338,9 @@ async function tryGenDownload(url, dir) {
     console.log(platform + ': ' + supportClassification.status.toUpperCase() +
       ' [yt-dlp=' + supportClassification.providerClassifications.ytDlp.status +
       ', GenDownload=' + supportClassification.providerClassifications.genDownload.status + ']' +
-      ' (' + supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
+      ' (GenDownload usable formats=' + (samples[0]?.genDownload?.formatAudit?.usableFormatCount ?? 'n/a') +
+      '/' + (samples[0]?.genDownload?.formatAudit?.totalFormats ?? 'n/a') + '; ' +
+      supportClassification.qualifyingDistinctLinks + '/' + supportClassification.testedDistinctLinks +
       ' links explicitly rejected by both providers; minimum 2 and all must reject)');
   }
 
