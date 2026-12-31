@@ -28,7 +28,7 @@ const EXPECTED_PROVIDER=PROVIDER_OPTION===1?'yt-dlp':'gendownload';
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
-const MAX_BYTES=512*1024*1024; // Límite de seguridad del test; coincide con el máximo explícito de vídeo GenDownload en el servidor.
+const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.\nconst MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
 const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
@@ -51,10 +51,10 @@ async function postRaw(pathname,body,timeoutMs=600000){
  const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
  return {response,elapsedMs:Date.now()-started};
 }
-async function readBounded(response,limit=MAX_BYTES){
+async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
  const reader=response.body?.getReader();if(!reader)throw new Error('La respuesta no contiene archivo');
  const chunks=[];let bytes=0;
- try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo supera el límite de 512 MiB de seguridad de la prueba')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
+ try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo de '+mediaLabel+' supera el límite de seguridad de la prueba ('+Math.round(limit/(1024*1024))+' MiB)')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
  return {bytes,buffer:Buffer.concat(chunks)};
 }
 function pickVideo(data){
@@ -78,7 +78,7 @@ async function verifyAudio(platform,url,formats,record){
    if(audioProvider!==EXPECTED_PROVIDER)throw new Error('Proveedor de audio incorrecto: '+(audioProvider||'sin header'));
    if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+(await response.response.text()).slice(0,500));
    if(!item.contentType.startsWith('audio/mpeg'))throw new Error('MIME de audio inesperado: '+item.contentType);
-   const file=await readBounded(response.response);if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
+   const file=await readBounded(response.response,MAX_AUDIO_BYTES,'audio');if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
    const name=platform+'-'+record.sampleNumber+'-audio-'+(i+1)+'.mp3';
    fs.writeFileSync(path.join(DOWNLOAD_DIR,name),file.buffer);
    item.success=true;item.bytes=file.bytes;item.file=name;report.summary.audioPassed++;
@@ -139,7 +139,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+(await downloaded.response.text()).slice(0,900));
   if(record.download.selectedProvider!==EXPECTED_PROVIDER){report.summary.downloadProviderMismatch++;throw new Error('Proveedor de descarga incorrecto: esperado '+EXPECTED_PROVIDER+', recibido '+(record.download.selectedProvider||'ninguno'));}
   if(!(record.download.contentType.startsWith('video/')||record.download.contentType==='application/octet-stream'||record.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+record.download.contentType);
-  const file=await readBounded(downloaded.response);if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
+  const file=await readBounded(downloaded.response,MAX_VIDEO_BYTES,'vídeo');if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
   const extension=record.download.contentType.includes('webm')?'webm':record.download.contentType.includes('quicktime')?'mov':record.download.contentType.includes('mpeg')?'mpg':record.download.contentType.includes('mp4')?'mp4':'bin';
   record.download.bytes=file.bytes;record.download.file=platform+'-'+sampleNumber+'.'+extension;
   fs.writeFileSync(path.join(DOWNLOAD_DIR,record.download.file),file.buffer);
