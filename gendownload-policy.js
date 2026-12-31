@@ -60,6 +60,9 @@ function getGenDownloadFormatType(format) {
     const hasVideoLabel = /\b(?:\d{3,4}\s*p|\d{3,4}\s*[x×]\s*\d{3,4}|4k|2k)\b/i.test(label) || /\bvideo\b/i.test(label);
     if ((videoCodec && videoCodec !== 'none' && videoCodec !== 'unknown') || hasVideoDimensions || hasVideoLabel) return 'video';
     if ((audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown') || /\baudio\b/i.test(label)) return 'audio';
+    const ext = String(format.ext || format.extension || '').trim().toLowerCase().replace(/^\./, '');
+    if (['mp4', 'm4v', 'webm', 'mov', 'mkv', 'ts', 'mts', 'm2ts', 'avi', 'flv', '3gp', 'mpeg', 'mpg', 'ogv'].includes(ext)) return 'video';
+    if (['m4a', 'mp3', 'aac', 'opus', 'ogg', 'oga', 'flac', 'wav', 'wma'].includes(ext)) return 'audio';
     return '';
 }
 
