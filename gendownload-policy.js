@@ -46,7 +46,7 @@ function isAllowedGenDownloadStreamUrl(value) {
 function getGenDownloadFormatType(format) {
     if (!format || typeof format !== 'object') return '';
     for (const candidate of [format.type, format.kind, format.mediaType, format.media_type,
-        format.mimeType, format.mime_type, format.contentType, format.content_type]) {
+        format.mime, format.mimeType, format.mime_type, format.contentType, format.content_type]) {
         const value = String(candidate || '').trim().toLowerCase();
         if (value === 'video' || value.startsWith('video/')) return 'video';
         if (value === 'audio' || value.startsWith('audio/')) return 'audio';
@@ -55,7 +55,7 @@ function getGenDownloadFormatType(format) {
     const audioCodec = String(format.acodec || format.audioCodec || format.audio_codec || '').trim().toLowerCase();
     const label = [format.label, format.quality, format.resolution, format.format_note, format.formatNote]
         .filter(value => value !== undefined && value !== null).join(' ').trim();
-    const hasVideoDimensions = ['width', 'videoWidth', 'resolutionWidth', 'height', 'videoHeight', 'resolutionHeight']
+    const hasVideoDimensions = ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width', 'height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height']
         .some(key => Number(format[key]) > 0);
     const hasVideoLabel = /\b(?:\d{3,4}\s*p|\d{3,4}\s*[x×]\s*\d{3,4}|4k|2k)\b/i.test(label) || /\bvideo\b/i.test(label);
     if ((videoCodec && videoCodec !== 'none' && videoCodec !== 'unknown') || hasVideoDimensions || hasVideoLabel) return 'video';
