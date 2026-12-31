@@ -127,5 +127,12 @@
       "video_height": 720
     },
     "expected": "video"
+  },
+  {
+    "name": "provider format note as video label",
+    "format": {
+      "format_note": "1080p"
+    },
+    "expected": "video"
   }
 ]
