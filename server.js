@@ -2636,8 +2636,10 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 };
                 const labelValue = [raw.label, raw.quality, raw.resolution, providerFormat.label, internalFormat.quality]
                     .find(value => value !== undefined && value !== null && String(value).trim());
-                const label = labelValue === undefined ? '' : String(labelValue);
-                if (!label.trim()) return null;
+                // An absent label is missing metadata, not evidence that the
+                // original video URL is unusable. Keep the link without inventing
+                // a resolution or quality tier.
+                const label = labelValue === undefined ? 'Formato del proveedor · calidad no verificada' : String(labelValue).trim();
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
                 const width = rawField(['width'], providerFormat.width ?? internalFormat.width);
