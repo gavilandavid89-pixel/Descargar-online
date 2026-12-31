@@ -27,6 +27,7 @@ function inspectGenDownloadStreamUrl(value) {
     const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
     const protocol = parsed.protocol;
     if (protocol !== 'https:') return { allowed: false, host: hostname || null, protocol, reason: 'https_required' };
+    if (parsed.port && parsed.port !== '443') return { allowed: false, host: hostname || null, protocol, reason: 'port_not_allowed' };
     if (parsed.username || parsed.password) return { allowed: false, host: hostname || null, protocol, reason: 'credentials_not_allowed' };
     if (!isAllowedGenDownloadMediaHost(hostname)) return { allowed: false, host: hostname || null, protocol, reason: 'host_not_allowlisted' };
     if (hostname === 'gendownload.com' || hostname.endsWith('.gendownload.com')) {
