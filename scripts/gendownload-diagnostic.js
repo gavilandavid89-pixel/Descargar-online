@@ -192,6 +192,17 @@ function summarizeExtraction(name, result) {
             keys: Object.keys(format || {}).filter(key => key !== 'url').slice(0, 30),
             hasUrl: Boolean(format?.url), urlHost: urlInfo.host,
             urlAllowedByApp: urlInfo.allowed, urlRejectionReason: urlInfo.reason,
+            width: numberOrNull(format?.width), height: numberOrNull(format?.height),
+            fps: numberOrNull(format?.fps || format?.frameRate),
+            filesize: numberOrNull(format?.filesize), filesizeApprox: numberOrNull(format?.filesize_approx),
+            bitrate: numberOrNull(format?.bitrate), bitrateKbps: numberOrNull(format?.bitrateKbps),
+            totalBitrate: numberOrNull(format?.tbr), videoBitrate: numberOrNull(format?.vbr), audioBitrate: numberOrNull(format?.abr),
+            videoCodec: format?.vcodec || format?.videoCodec || null,
+            audioCodec: format?.acodec || format?.audioCodec || null,
+            mimeType: format?.mimeType || format?.mime_type || null,
+            protocol: format?.protocol || null,
+            audioChannels: numberOrNull(format?.audio_channels || format?.channels),
+            sampleRate: numberOrNull(format?.asr || format?.sample_rate),
             hasWidth: Number(format?.width || 0) > 0, hasHeight: Number(format?.height || 0) > 0,
             hasExactSize: Number(format?.filesize || 0) > 0,
             hasApproxSize: Number(format?.filesize_approx || 0) > 0,
@@ -213,6 +224,10 @@ function summarizeExtraction(name, result) {
             source: typeof data.source === 'string' ? data.source : null,
             providerError: safeProviderError(data),
             hasTitle: typeof data.title === 'string' && data.title.length > 0,
+            title: typeof data.title === 'string' ? data.title.slice(0, 500) : null,
+            id: data.id == null ? null : String(data.id).slice(0, 120),
+            extractor: data.extractor || data.extractor_key || null,
+            duration: numberOrNull(data.duration),
             durationType: data.duration === null ? 'null' : typeof data.duration,
             formatCount: formats.length,
             formatTypeCounts: typeCounts,
@@ -226,7 +241,8 @@ function summarizeExtraction(name, result) {
             missingVideoDimensionsCount: formatInventory.filter(item =>
                 item.normalizedKind === 'video' && (!item.hasWidth || !item.hasHeight)).length,
             missingExactAndApproxSizeCount: formatInventory.filter(item => !item.hasExactSize && !item.hasApproxSize).length,
-            formats: formatInventory
+            formats: formatInventory,
+            sanitizedProviderPayload: safeDiagnosticValue(data)
         }
     };
 }
@@ -234,6 +250,19 @@ function summarizeExtraction(name, result) {
 function withoutJson(result) {
     const { json, ...safe } = result;
     return safe;
+}
+
+function safeDiagnosticValue(value, key = '') {
+    if (/(?:token|secret|cookie|authorization|password|credential|api.?key|formatId)/i.test(key)) return value == null ? value : '[redacted]';
+    if (typeof value === 'string') {
+        return value.replace(/https?:\\/\\/[^\\s\"'<>]+/gi, raw => {
+            try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
+            catch { return '[redacted-url]'; }
+        }).replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
+    }
+    if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, safeDiagnosticValue(item, childKey)]));
+    return value;
 }
 
 function numberOrNull(value) {
@@ -290,12 +319,20 @@ async function main() {
     }
 
     const reportPath = process.env.GENDOWNLOAD_DIAGNOSTIC_REPORT || '/tmp/gendownload-diagnostic.json';
-    fs.writeFileSync(reportPath, JSON.stringify({
+    const cleanPath = process.env.GENDOWNLOAD_DIAGNOSTIC_CLEAN_REPORT || reportPath.replace(/\\.json$/i, '-clean.log');
+    const finalReport = {
         generatedAt: new Date().toISOString(),
         timeoutMs: DEFAULT_TIMEOUT_MS,
         results
-    }, null, 2));
+    };
+    fs.writeFileSync(reportPath, JSON.stringify(finalReport, null, 2));
+    fs.writeFileSync(cleanPath, [
+        'GENDOWNLOAD DIAGNOSTIC — COMPLETE SANITIZED OBSERVATIONS', '',
+        ...results.map(item => JSON.stringify(item)), '',
+        'Raw binary bodies are intentionally not stored; response bytes, timing, status, format inventory and sanitized payload are retained.'
+    ].join('\\n') + '\\n');
     console.log('Diagnostic report written:', reportPath);
+    console.log('Clean diagnostic log written:', cleanPath);
 }
 
 main().catch((error) => {
