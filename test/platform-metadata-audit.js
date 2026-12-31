@@ -354,7 +354,10 @@ function cleanInputUrl(value) {
       ', GenDownload=' + sample.genDownload.status +
       (sample.genDownload.httpStatus ? '(' + sample.genDownload.httpStatus + ')' : '')
     ).join(' | ');
+    const providers = item.supportClassification?.providerClassifications || {};
     return item.platform + ': ' + item.status.toUpperCase() +
+      ' [yt-dlp=' + (providers.ytDlp?.status || 'unknown') +
+      ', GenDownload=' + (providers.genDownload?.status || 'unknown') + ']' +
       ' (' + (item.supportClassification?.qualifyingDistinctLinks || 0) + '/' +
       (item.supportClassification?.testedDistinctLinks || 0) + ' links explicitly rejected by both providers; minimum 2 and all must reject)' +
       (details ? ' — ' + details : '');
