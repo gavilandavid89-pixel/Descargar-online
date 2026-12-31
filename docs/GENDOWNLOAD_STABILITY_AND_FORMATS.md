@@ -1,0 +1,99 @@
+# GenDownload: estabilidad, inventario y conservación de formatos
+
+## Alcance
+
+Este documento separa tres etapas que no deben confundirse:
+
+1. Extracción de metadatos y enlaces mediante `POST /api/extract`.
+2. Normalización y presentación de las entradas de vídeo/audio devueltas.
+3. Transferencia del enlace original mediante `/api/stream` o un CDN directo.
+
+Un HTTP 200 en la primera etapa no demuestra que existan formatos descargables; un formato presentado tampoco demuestra que su transferencia vaya a terminar correctamente. Las pruebas deben medir las tres etapas por separado.
+
+## Evidencia de partida
+
+- En pruebas anteriores, la API respondió correctamente a algunas solicitudes, pero otras quedaron esperando cabeceras y terminaron en timeout.
+- En registros de producción se observaron respuestas exitosas con latencias muy distintas y respuestas que contenían metadatos incompletos.
+- La prueba de salud ejecutada anteriormente recibió únicamente `{"ok":true}`; no incluyó los datos de cola/proxy que la documentación pública muestra como parte del estado de servicio.
+- La auditoría de proveedores registró errores HTTP 504 generalizados en muestras de varias plataformas. No es suficiente para declarar que esas plataformas no son compatibles: también hay que separar fallo de extracción, timeout upstream y respuesta no utilizable.
+
+Estas observaciones son muestras históricas, no un benchmark estadístico ni una afirmación de que el proveedor esté actualmente caído.
+
+## Cambios implementados en esta rama
+
+### Estabilidad de extracción
+
+- Se limita a dos las extracciones GenDownload simultáneas por instancia por defecto. Se puede ajustar mediante `MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS` (1–4).
+- Las solicitudes que esperan cupo quedan en una cola acotada por el timeout global y registran espera, profundidad y concurrencia.
+- `GENDOWNLOAD_TIMEOUT_MS` controla el tiempo total (por defecto 120 s).
+- `GENDOWNLOAD_YOUTUBE_TIMEOUT_MS` permite un límite específico de YouTube.
+- `GENDOWNLOAD_HEADER_TIMEOUT_MS` limita la espera de cabeceras (por defecto 90 s), iniciándose después de obtener cupo. Así una espera de cola no se etiqueta erróneamente como timeout de cabeceras.
+- No se agregan reintentos ni reextracciones: se mantiene la regla de una extracción por análisis y el proveedor elegido por el usuario.
+- `GET /api/health` muestra los contadores locales no sensibles de GenDownload: activo, en cola y límite.
+
+### Inventario de formatos
+
+Cada respuesta registra por entrada:
+
+- Índice original, tipo declarado y tipo normalizado.
+- Claves originales presentes, extensión y presencia de etiqueta/dimensiones/tamaño exacto/tamaño aproximado.
+- Host y protocolo de la URL, decisión de la política y motivo de rechazo.
+- Conteos de formatos aceptados, rechazados y de tipo no reconocido.
+
+No se registran URLs completas, rutas firmadas, tokens ni parámetros de consulta.
+
+### Conservación de opciones
+
+- La Opción 2 no deduplica formatos de vídeo ni audio por igualdad de metadatos. Cada índice original conserva su propia opción/token.
+- Una etiqueta ausente ya no elimina una URL de vídeo validada; se presenta como formato del proveedor con calidad no verificada.
+- No se fabrica una etiqueta de resolución a partir de una dimensión aislada.
+- Un códec `unknown` no se presenta como prueba de que exista audio.
+- Los tamaños aproximados se conservan y se muestran con `≈`; si hay tamaño exacto, se muestra el exacto.
+- El tipo puede normalizarse desde MIME/códecs/dimensiones/etiqueta o, como último recurso, desde una extensión multimedia explícita. Una URL sin tipo ni extensión sigue sin clasificarse.
+- Los formatos MKV, MPEG-TS, AVI, FLV, 3GP, MPEG y OGV se admiten cuando su extensión/MIME corresponde a un contenedor de vídeo compatible. Si la extensión original falta, se deriva de un MIME de vídeo explícito recibido durante la transferencia.
+
+### Política de hosts
+
+La lista de hosts permitidos sigue siendo estricta. La API documenta que algunos formatos devuelven enlaces CDN directos y otros enlaces de streaming. Por tanto, no se debe asumir que todos los enlaces usan `gendownload.com`, ni permitir cualquier host.
+
+Los diagnósticos ahora muestran el hostname y la razón del rechazo sin revelar el enlace. Solo se debe ampliar la lista tras verificar un hostname real, su pertenencia a un CDN multimedia legítimo y su necesidad para una plataforma concreta.
+
+## Diagnóstico upstream ampliado
+
+`scripts/gendownload-diagnostic.js` ahora:
+
+- Consulta `GET /api/health` y conserva todos los campos escalares de cola y pool de proxies disponibles.
+- Repite solicitudes iguales de YouTube y TikTok para detectar variación entre intentos.
+- Incluye muestras de YouTube, TikTok, Instagram y Facebook.
+- Permite 90 s por defecto y hasta 120 s por intento, evitando cortar antes de tiempo extracciones que ya se observaron exitosas tras aproximadamente 69 s.
+- Registra tiempo hasta cabeceras, lectura del cuerpo, estado HTTP, tipos de formato, campos disponibles, hostname, aceptación por nuestra política y motivos de rechazo.
+- Redacta URLs y consultas firmadas.
+- Sube un artefacto de diagnóstico con retención de 30 días.
+
+La prueba es secuencial para no generar una ráfaga artificial de solicitudes al proveedor.
+
+## Cómo interpretar los resultados
+
+| Resultado | Interpretación |
+|---|---|
+| DNS/TCP/TLS lentos | Problema de red o ruta hacia GenDownload |
+| TLS rápido y cabeceras lentas | El servidor aceptó la conexión, pero la extracción/proxy/cola no respondió a tiempo |
+| HTTP 429 | Límite de frecuencia o protección del proveedor |
+| HTTP 5xx | Error upstream; no equivale a plataforma no compatible |
+| HTTP 200, cero formatos | Extracción parcial o sin medios publicados |
+| HTTP 200, URL rechazada por host | Investigar el CDN observado; no ampliar la allowlist a ciegas |
+| HTTP 200, formato aceptado pero sin dimensiones/tamaño | Conservar el enlace; metadatos desconocidos no invalidan el recurso |
+| Descarga HTTP 2xx y archivo inválido | Fallo de transferencia o contenido, separado de la extracción |
+| Descarga y validación local correctas | Recurso utilizable confirmado |
+
+## Estado de verificación
+
+Los cambios están en la rama del PR #86. No se ha hecho merge ni despliegue. Los workflows que se ejecutaron antes de las últimas correcciones usaron un SHA anterior y fallaron en cuatro aserciones estáticas que esperaban la deduplicación anterior, un timeout hardcodeado y los campos de tamaño antiguos. Esas aserciones se actualizaron; todavía hace falta una ejecución CI nueva sobre el SHA actual para confirmar el conjunto final.
+
+La causa upstream dominante (cola interna, pool de proxies o extractor específico de plataforma) sigue pendiente de confirmación mediante los nuevos artefactos. No se debe atribuir definitivamente a uno de esos componentes sin esos datos.
+
+## Referencias
+
+- [Documentación oficial de GenDownload API](https://gendownload.com/api-docs)
+- [Workflow de diagnóstico upstream](../.github/workflows/gendownload-diagnostic.yml)
+- [Reglas de selección y conservación de formatos](./PROVIDER_SELECTION_RULES.md)
