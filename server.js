@@ -18,7 +18,7 @@ const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
 const { buildPublicError } = require('./extraction-errors');
-const { readProviderErrorSummary } = require('./gendownload-error-response');
+const { readProviderErrorSummary, sanitizeProviderError } = require('./gendownload-error-response');
 const { createTranscriptionRouter } = require('./transcription/router');
 const { getTranscriptionFormatSelector } = require('./transcription/source-format');
 const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl, mergeTikTokVideoIntoEntries } = require('./transcription/tiktok_creator');
@@ -1474,7 +1474,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             causeName: String(error?.cause?.name || ''), causeCode: String(error?.cause?.code || ''),
             status: Number(error?.status || 0) || null,
             timedOutStage, headerTimeoutMs, queueMs,
-            message: String(error?.message || error).slice(0, 300)
+            message: sanitizeProviderError(String(error?.message || error)) || ''
         }));
         throw error;
     } finally {
@@ -3414,7 +3414,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
         onRetry?.({
             attempt: retryCount, bytesReceived: received,
             errorType: error?.name || 'Error', errorCode: error?.code || error?.cause?.code || '',
-            phase: error?.phase || '', message: String(error?.message || error).slice(0, 160)
+            phase: error?.phase || '', message: sanitizeProviderError(String(error?.message || error)) || ''
         });
         const delay = Math.min(1000 * retryCount, 5000);
         const timer = setTimeout(() => pump(received).catch(retryOrFail), delay);
@@ -3439,7 +3439,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
             } catch (error) {
                 console.warn('[provider audio host resolution rejected]', JSON.stringify({
                     host: redirectPolicy.host, code: String(error?.code || error?.cause?.code || ''),
-                    message: String(error?.message || error).slice(0, 180), redirectCount: redirects
+                    message: sanitizeProviderError(String(error?.message || error)) || '', redirectCount: redirects
                 }));
                 throw error;
             }
@@ -3481,7 +3481,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                         elapsedMs: Date.now() - requestStartedAt,
                         errorType: error?.name || 'Error',
                         errorCode: error?.code || error?.cause?.code || '',
-                        message: String(error?.message || error).slice(0, 160)
+                        message: sanitizeProviderError(String(error?.message || error)) || ''
                     }));
                 }
                 throw error;
@@ -3636,7 +3636,7 @@ async function downloadGenDownloadAudio(url, destination, signal, options = {}) 
             code: error?.code || error?.cause?.code || error?.name || 'GENDOWNLOAD_AUDIO_TRANSFER_FAILED',
             phase: error?.phase || null, causeCode: error?.cause?.code || null,
             elapsedMs: Date.now() - startedAt,
-            message: String(error?.message || error).slice(0, 240)
+            message: sanitizeProviderError(String(error?.message || error)) || ''
         }));
         throw error;
     } finally {
@@ -3687,7 +3687,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
             console.warn('[provider video DNS rejected]', JSON.stringify({
                 provider: 'gendownload', platform: options.platform || null,
                 host: parsed.hostname, code: String(error?.code || error?.cause?.code || ''),
-                message: String(error?.message || error).slice(0, 180)
+                message: sanitizeProviderError(String(error?.message || error)) || ''
             }));
             throw error;
         }
