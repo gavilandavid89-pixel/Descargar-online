@@ -37,7 +37,9 @@ test('analysis caches stay in the browser and provider context is request-scoped
     assert.match(server, /providerAudioFormats: external\.providerAudioFormats \|\| \[\]/);
     assert.match(server, /const remembered = providerContextByDiagnosticId\.get\(String\(requestedTokenEntry\?\.diagnosticId \|\| ''\)\)/);
     assert.match(server, /providerContext\?\.providerAudioFormats/);
-    assert.match(server, /function releaseGenDownloadAnalysisProviderUrls\(\)/);
+    assert.doesNotMatch(server, /startGenDownloadAnalysis|releaseGenDownloadAnalysisProviderUrls/);
+    assert.match(server, /for \\(const \\[key, entry\\] of providerContextByDiagnosticId\\)/);
+    assert.match(server, /entry\\.expiresAt <= now/);
     assert.doesNotMatch(server, /providerRawMetadata|rawProviderMetadata/);
     assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, providerName, expiresAt: permissionExpiresAt/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
