@@ -269,8 +269,9 @@ test('upstream diagnostics include X and serialize per PR to avoid duplicate pro
 
 test('GenDownload header timeout starts after queue admission, while total timeout includes queue wait', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const admissionIndex = server.indexOf('genDownloadExtractionSemaphore.acquire');
-    const headerTimerIndex = server.indexOf('headerTimer = setTimeout');
-    const totalTimerIndex = server.indexOf('const timer = setTimeout');
+    const genStart = server.indexOf('async function getGenDownloadInfo(');
+    const admissionIndex = server.indexOf('genDownloadExtractionSemaphore.acquire', genStart);
+    const headerTimerIndex = server.indexOf('headerTimer = setTimeout', genStart);
+    const totalTimerIndex = server.indexOf('const timer = setTimeout', genStart);
     assert.ok(totalTimerIndex >= 0 && admissionIndex > totalTimerIndex && headerTimerIndex > admissionIndex);
 });
