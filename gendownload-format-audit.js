@@ -2,16 +2,16 @@
 
 const { getGenDownloadFormatType, inspectGenDownloadStreamUrl } = require('./gendownload-policy');
 
-function positiveNumber(format, keys, maximum = Number.MAX_SAFE_INTEGER) {
+function positiveNumber(format, keys, maximum = Number.MAX_SAFE_INTEGER, integerOnly = false) {
     for (const key of keys) {
         const value = Number(format?.[key]);
-        if (Number.isInteger(value) && value > 0 && value <= maximum) return value;
+        if (Number.isFinite(value) && value > 0 && value <= maximum && (!integerOnly || Number.isInteger(value))) return value;
     }
     return 0;
 }
 
 function getGenDownloadFormatHeight(format) {
-    const explicit = positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320);
+    const explicit = positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320, true);
     if (explicit) return explicit;
     const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
         .filter(value => value != null).join(' ');
@@ -63,8 +63,8 @@ function auditGenDownloadFormats(formats) {
         if (!label) audit.missingLabelCount++;
         if (!ext) audit.missingExtensionCount++;
         if (kind === 'video') {
-            if (!positiveNumber(format, ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], 7680) ||
-                !positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320)) {
+            if (!positiveNumber(format, ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], 7680, true) ||
+                !positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320, true)) {
                 audit.missingVideoDimensionsCount++;
             }
             if (!positiveNumber(format, ['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate_bps', 'bitrateBps', 'video_bitrate_bps', 'bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth'])) {
