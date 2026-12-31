@@ -674,14 +674,14 @@ test('un permiso GenDownload nunca puede caer en la ruta de yt-dlp', () => {
     assert.match(audioRoute, /if \(audioProvider === 'gendownload'\)/);
     assert.match(audioRoute, /La pista de audio no corresponde al proveedor elegido/);
 });
-test('GenDownload conserva labels, dimensiones y tamaños originales, incluidos cero y null', () => {
+test('GenDownload conserva labels y elige dimensiones y tamaños numéricos válidos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = source.indexOf('function buildPublicGenDownloadOptions(');
     const end = source.indexOf('\nfunction toPublicAudioFormat', start);
     const helper = source.slice(start, end);
-    assert.match(helper, /rawField\(\['width'\]/);
-    assert.match(helper, /rawField\(\['height'\]/);
-    assert.match(helper, /rawField\(\['filesize', 'fileSize'/);
+    assert.match(helper, /rawPositiveField\(\['width'/);
+    assert.match(helper, /rawPositiveField\(\['height'/);
+    assert.match(helper, /rawPositiveField\(\['filesize', 'fileSize'/);
     assert.match(helper, /filesize_approx/);
     assert.match(helper, /width !== undefined/);
     assert.match(helper, /filesize !== undefined/);
