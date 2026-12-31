@@ -105,7 +105,18 @@ async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
 function pickVideo(data){
  if(PROVIDER_OPTION===2){
   const items=Array.isArray(data.providerOptions)?data.providerOptions:[];
-  return items.find(item=>item?.formatId)||null;
+  // Prefer a valid original resource whose metadata is sparse so the real transfer
+  // proves whether it contains video; missing metadata is not an invalid-link signal.
+  const sparse=items.find(item=>item?.formatId&&(
+   item.qualityUnverified===true||(
+    !(Number(item.width)>0&&Number(item.height)>0)&&
+    !(Number(item.bitrateKbps||item.bitrate||item.tbr)>0)&&
+    !(Number(item.filesize||item.filesizeExact||item.filesizeApprox)>0)&&
+    !String(item.vcodec||item.videoCodec||'').trim()&&
+    !String(item.acodec||item.audioCodec||'').trim()
+   )
+  ));
+  return sparse||items.find(item=>item?.formatId)||null;
  }
  const options=data.downloadOptions&&typeof data.downloadOptions==='object'?data.downloadOptions:{};
  for(const key of ['twoK','hd','standard','unverified','null']){
@@ -166,7 +177,7 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const downloadOptions=extracted.data.downloadOptions&&typeof extracted.data.downloadOptions==='object'?extracted.data.downloadOptions:{};
   const usableCategoryCount=Object.values(downloadOptions).filter(option=>option&&option.formatId).length;
   const providerOptionCount=Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.filter(option=>option&&option.formatId).length:0;
-  record.formats={success:false,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,rawFormatCount:Array.isArray(extracted.data.formats)?extracted.data.formats.length:0,downloadOptionCount:usableCategoryCount,providerOptionCount,count:PROVIDER_OPTION===2?providerOptionCount:usableCategoryCount,diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null,topLevelKeys:Object.keys(extracted.data||{}),downloadOptionCategories:Object.keys(downloadOptions)};
+  record.formats={success:false,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,rawFormatCount:Array.isArray(extracted.data.formats)?extracted.data.formats.length:0,downloadOptionCount:usableCategoryCount,providerOptionCount,count:PROVIDER_OPTION===2?providerOptionCount:usableCategoryCount,diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null,topLevelKeys:Object.keys(extracted.data||{}),downloadOptionCategories:Object.keys(downloadOptions),providerInventory:PROVIDER_OPTION===2?(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.map(item=>({label:item.label||null,quality:item.quality||null,ext:item.ext||null,width:Number(item.width)||null,height:Number(item.height)||null,bitrateKbps:Number(item.bitrateKbps||item.bitrate||item.tbr)||null,filesize:Number(item.filesize)||null,filesizeApprox:Number(item.filesizeApprox||item.filesize_approx)||null,vcodec:item.vcodec||item.videoCodec||null,acodec:item.acodec||item.audioCodec||null,qualityUnverified:item.qualityUnverified===true,formatIdPresent:Boolean(item.formatId)})):[]):[]};
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
   if(!record.formats.count)throw new Error('El proveedor seleccionado no devolvió opciones de descarga seleccionables para esta plataforma.');
