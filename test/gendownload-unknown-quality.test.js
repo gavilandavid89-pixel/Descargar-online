@@ -149,3 +149,13 @@ test('GenDownload can classify a media link by its explicit container extension 
     assert.equal(getGenDownloadFormatType({ ext: 'm4a' }), 'audio');
     assert.equal(getGenDownloadFormatType({}), '');
 });
+
+
+test('GenDownload audio tracks are not deduplicated when their metadata matches', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(server, /selectedProvider === 'gendownload' \\? data\\.audioFormats : deduplicateAudioFormats/);
+    assert.match(server, /providerIndex: index, ext, \\...audioMeta/);
+    assert.match(ui, /Number\\(data\\.providerOption\\) === 2\\s*\\?\\s*\\(Array\\.isArray\\(data\\.audioFormats\\)/);
+    assert.match(ui, /renderTranscriptionAudioOptions\\(availableAudioFormats, data\\.transcriptionSource, Number\\(data\\.providerOption\\) === 2\\)/);
+});
