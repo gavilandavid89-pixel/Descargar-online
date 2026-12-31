@@ -18,6 +18,8 @@ const MARKDOWN_PATH = path.join(OUTPUT_DIR, 'report.md');
 const CLEAN_PATH = path.join(OUTPUT_DIR, 'clean-observations.log');
 const EVENTS_PATH = path.join(OUTPUT_DIR, 'events.jsonl');
 const RUN_STARTED_AT = Date.now();
+const SERVER_LOG_PATH = process.env.DOWNLOADER_SERVER_LOG_PATH || '/tmp/creator-profile-server.log';
+let serverLogOffset = 0;
 
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
@@ -45,7 +47,8 @@ function safeDiagnosticValue(value,key='') {
             try { const u = new URL(trimmed); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
             catch { return '[redacted-url]'; }
         }
-        return value.replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi, '$1[redacted]')
+        return value.replace(/https?:\\/\\/[^\\s\"'<>]+/gi, raw => { try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; } catch { return '[redacted-url]'; } })
+            .replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi, '$1[redacted]')
             .replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
     }
     if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
@@ -174,11 +177,28 @@ const report = {
     providerOption: PROVIDER_OPTION,
     summary: { total: INPUT_URLS.length, authorResolved: 0, feedLoaded: 0, feedEmpty: 0, feedFailed: 0, downloadsOk: 0, downloadsRestricted: 0, downloadsFailed: 0 },
     videos: [],
-    observationLog: { events: [] }
+    observationLog: { events: [], serverLines: [], limitations: [] }
 };
 fs.writeFileSync(EVENTS_PATH, '');
 
+function captureServerLog() {
+    try {
+        if (!fs.existsSync(SERVER_LOG_PATH)) return;
+        const stat = fs.statSync(SERVER_LOG_PATH);
+        if (stat.size < serverLogOffset) { report.observationLog.limitations.push('El log del servidor se truncó o rotó durante la prueba.'); serverLogOffset = 0; }
+        const fd = fs.openSync(SERVER_LOG_PATH, 'r');
+        try {
+            const length = stat.size - serverLogOffset;
+            const buffer = Buffer.alloc(length);
+            fs.readSync(fd, buffer, 0, length, serverLogOffset);
+            for (const line of buffer.toString('utf8').split(/\\r?\\n/)) if (line) report.observationLog.serverLines.push(safeDiagnosticValue(line));
+            serverLogOffset = stat.size;
+        } finally { fs.closeSync(fd); }
+    } catch (error) { report.observationLog.limitations.push('No se pudo capturar el log del servidor: ' + safeDiagnosticValue(error.message)); }
+}
+
 function writeReports() {
+    captureServerLog();
     report.generatedAt = new Date().toISOString();
     fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2));
     const lines = [
@@ -224,7 +244,10 @@ function writeReports() {
         ...report.observationLog.events.map(event => JSON.stringify(event)), '',
         'RESULTADOS POR MUESTRA (JSON completo; valores sensibles redactados)',
         ...report.videos.map(item => JSON.stringify(safeDiagnosticValue(item))), '',
-        'LIMITACIONES: los cuerpos binarios no se serializan; se conservan bytes, SHA-256, firma inicial y resultado FFprobe.'
+        'LOG ORIGINAL DEL SERVIDOR (líneas completas capturadas y redactadas)',
+        ...report.observationLog.serverLines, '',
+        'LIMITACIONES DE CAPTURA', ...(report.observationLog.limitations.length ? report.observationLog.limitations : ['Ninguna declarada']),
+        'Los cuerpos binarios no se serializan; se conservan bytes, SHA-256, firma inicial y resultado FFprobe.'
     ];
     fs.writeFileSync(CLEAN_PATH, clean.join('\n') + '\n');
 }
