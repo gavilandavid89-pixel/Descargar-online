@@ -49,7 +49,7 @@ function safeDiagnosticValue(value,key='') {
         }
         return value.replace(/https?:\/\/[^\s\"'<>]+/gi, raw => { try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; } catch { return '[redacted-url]'; } })
             .replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\s,;]+/gi, '$1[redacted]')
-            .replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 4000);
+            .replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 30000);
     }
     if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, safeDiagnosticValue(item, childKey)]));
