@@ -2696,7 +2696,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const width = rawPositiveField(['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], providerFormat.width ?? internalFormat.width);
                 const height = rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], providerFormat.height ?? internalFormat.height);
                 const fps = rawPositiveField(['fps', 'frameRate', 'framerate', 'frame_rate', 'frame_rate_fps'], providerFormat.fps ?? internalFormat.fps);
-                const bitrateKbps = rawPositiveField(['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate', 'bit_rate', 'bitrate_bps', 'bitrateBps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
+                const bitrateKbps = rawPositiveField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
                 const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
                 const audioCodec = normalizeCodecMetadata(rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec));
                 const normalizedAudioCodec = String(audioCodec || '').trim().toLowerCase();
@@ -2704,7 +2704,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     ? internalFormat.hasAudio
                     : (normalizedAudioCodec === 'none' ? false
                         : (normalizedAudioCodec && !['unknown', 'null'].includes(normalizedAudioCodec) ? true : undefined)));
-                const audioBitrateKbps = rawPositiveField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'audio_bitrate_bps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
+                const audioBitrateKbps = rawPositiveField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
                 const totalBitrateKbps = rawPositiveField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
                 const sampleRateHz = rawPositiveField(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
                 const audioChannels = rawPositiveField(['audioChannels', 'audio_channels', 'channels', 'channel_count'], providerFormat.audioChannels ?? internalFormat.audioChannels);
