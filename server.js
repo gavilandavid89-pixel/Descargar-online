@@ -3411,7 +3411,11 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
             return;
         }
         retryCount++;
-        onRetry?.({ attempt: retryCount, bytesReceived: received, errorType: error?.name || 'Error' });
+        onRetry?.({
+            attempt: retryCount, bytesReceived: received,
+            errorType: error?.name || 'Error', errorCode: error?.code || error?.cause?.code || '',
+            phase: error?.phase || '', message: String(error?.message || error).slice(0, 160)
+        });
         const delay = Math.min(1000 * retryCount, 5000);
         const timer = setTimeout(() => pump(received).catch(retryOrFail), delay);
         timer.unref?.();
@@ -3440,6 +3444,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 throw error;
             }
             const connectTimeout = createTimeoutSignal(signal, 120000);
+            const requestStartedAt = Date.now();
             let response;
             try {
                 response = await fetch(current, {
@@ -3451,6 +3456,35 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                         Range: 'bytes=' + offset + '-'
                     }
                 });
+                console.info('[provider audio response headers]', JSON.stringify({
+                    provider: 'gendownload', host: redirectPolicy.host,
+                    redirectCount: redirects, attempt: retryCount, offset,
+                    status: response.status, headerWaitMs: Date.now() - requestStartedAt,
+                    contentType: response.headers.get('content-type') || null,
+                    contentLength: Number(response.headers.get('content-length') || 0) || null,
+                    contentRange: response.headers.get('content-range') || null
+                }));
+            } catch (error) {
+                if (connectTimeout.signal.aborted && !signal?.aborted) {
+                    error.code = 'GENDOWNLOAD_AUDIO_HEADERS_TIMEOUT';
+                    error.phase = 'response_headers';
+                    console.warn('[provider audio response headers timeout]', JSON.stringify({
+                        provider: 'gendownload', host: redirectPolicy.host,
+                        redirectCount: redirects, attempt: retryCount, offset,
+                        headerWaitMs: Date.now() - requestStartedAt,
+                        timeoutMs: 120000, errorType: error?.name || 'Error'
+                    }));
+                } else {
+                    console.warn('[provider audio request failed]', JSON.stringify({
+                        provider: 'gendownload', host: redirectPolicy.host,
+                        redirectCount: redirects, attempt: retryCount, offset,
+                        elapsedMs: Date.now() - requestStartedAt,
+                        errorType: error?.name || 'Error',
+                        errorCode: error?.code || error?.cause?.code || '',
+                        message: String(error?.message || error).slice(0, 160)
+                    }));
+                }
+                throw error;
             } finally {
                 connectTimeout.cleanup();
             }
@@ -3458,7 +3492,12 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 const location = response.headers.get('location');
                 await response.body?.cancel().catch(() => {});
                 if (!location || redirects === 4) throw new Error('El proveedor redirigió demasiadas veces el audio.');
-                current = new URL(location, current).toString();
+                const next = new URL(location, current);
+                console.info('[provider audio redirect]', JSON.stringify({
+                    provider: 'gendownload', fromHost: redirectPolicy.host,
+                    toHost: next.hostname, redirectCount: redirects + 1, status: response.status
+                }));
+                current = next.toString();
                 continue;
             }
             if (!response.ok || !response.body) {
@@ -3566,7 +3605,8 @@ async function downloadGenDownloadAudio(url, destination, signal, options = {}) 
             console.warn('[provider audio stream retry]', JSON.stringify({
                 provider: 'gendownload', platform: options.platform || null,
                 formatId: options.formatId || null, attempt: event.attempt,
-                bytesReceived: event.bytesReceived, errorType: event.errorType
+                bytesReceived: event.bytesReceived, errorType: event.errorType,
+                errorCode: event.errorCode, phase: event.phase, message: event.message
             }));
         });
         await pipelineAsync(opened.stream, fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }), {
@@ -3593,7 +3633,8 @@ async function downloadGenDownloadAudio(url, destination, signal, options = {}) 
             formatId: options.formatId || null,
             sourceHost: (() => { try { return new URL(url).hostname; } catch { return null; } })(),
             status: Number.isInteger(error?.status) ? error.status : null,
-            code: error?.code || error?.name || 'GENDOWNLOAD_AUDIO_TRANSFER_FAILED',
+            code: error?.code || error?.cause?.code || error?.name || 'GENDOWNLOAD_AUDIO_TRANSFER_FAILED',
+            phase: error?.phase || null, causeCode: error?.cause?.code || null,
             elapsedMs: Date.now() - startedAt,
             message: String(error?.message || error).slice(0, 240)
         }));
