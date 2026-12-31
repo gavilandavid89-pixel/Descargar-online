@@ -166,7 +166,12 @@ function safeProviderError(data) {
         .slice(0, 300);
 }
 
-function summarizeExtraction(name, result) {
+function safeUrlReference(value) {
+    try { const url = new URL(value); return { protocol: url.protocol, host: url.hostname, path: '[redacted]' }; }
+    catch { return { invalid: true }; }
+}
+
+function summarizeExtraction(name, result, inputUrl) {
     const data = result.json && typeof result.json === 'object' ? result.json : {};
     const formats = Array.isArray(data.formats) ? data.formats : [];
     const typeCounts = {};
@@ -216,6 +221,7 @@ function summarizeExtraction(name, result) {
     const acceptedAudio = formatInventory.filter(item => item.normalizedKind === 'audio' && item.urlAllowedByApp).length;
     return {
         name,
+        input: safeUrlReference(inputUrl),
         ...withoutJson(result),
         extraction: {
             parsedJson: Boolean(result.json),
@@ -258,7 +264,8 @@ function safeDiagnosticValue(value, key = '') {
         return value.replace(/https?:\\/\\/[^\\s\"'<>]+/gi, raw => {
             try { const u = new URL(raw); return u.protocol + '//' + u.hostname + '/[path-redacted]'; }
             catch { return '[redacted-url]'; }
-        }).replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
+        }).replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi, '$1[redacted]')
+            .replace(/[\\u0000-\\u001f\\u007f]/g, ' ').slice(0, 4000);
     }
     if (Array.isArray(value)) return value.map(item => safeDiagnosticValue(item, key));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([childKey, item]) => [childKey, safeDiagnosticValue(item, childKey)]));
@@ -266,6 +273,7 @@ function safeDiagnosticValue(value, key = '') {
 }
 
 function numberOrNull(value) {
+    if (value === null || value === undefined || value === '') return null;
     return Number.isFinite(Number(value)) ? Number(value) : null;
 }
 
@@ -313,7 +321,7 @@ async function main() {
             body: { url: testCase.url },
             timeoutMs: DEFAULT_TIMEOUT_MS
         });
-        const summary = summarizeExtraction(testCase.name, response);
+        const summary = summarizeExtraction(testCase.name, response, testCase.url);
         results.push({ kind: 'extract', startedAt, ...summary });
         console.log(JSON.stringify({ kind: 'extract', startedAt, ...summary }, null, 2));
     }
