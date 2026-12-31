@@ -171,3 +171,12 @@ test('audio-only GenDownload results do not report that every download link is u
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.equal((server.match(/providerOptions\.length && !\(publicData\.audioFormats \|\| \[\]\)\.length/g) || []).length, 2);
 });
+
+
+test('missing GenDownload extensions are resolved from the downloaded response MIME, not guessed from quality', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /if \\(!currentProviderFormat\\.ext && received\\.contentType\\)/);
+    assert.match(server, /'video\\/x-matroska': 'mkv'/);
+    assert.match(server, /'video\\/quicktime': 'mov'/);
+    assert.match(server, /gendownload missing extension resolved/);
+});
