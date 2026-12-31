@@ -4139,7 +4139,8 @@ app.post('/api/download-best', async (req, res) => {
                         'video/mp2t': 'ts', 'video/x-msvideo': 'avi', 'video/x-flv': 'flv',
                         'video/3gpp': '3gp', 'video/mpeg': 'mpeg', 'video/ogg': 'ogv'
                     };
-                    const detectedExtension = extensionByContentType[received.contentType];
+                    const normalizedContentType = String(received.contentType).split(';')[0].trim().toLowerCase();
+                    const detectedExtension = extensionByContentType[normalizedContentType];
                     if (detectedExtension && detectedExtension !== extension) {
                         const correctedPath = path.join(providerDir, id + '.' + detectedExtension);
                         await fs.promises.rename(providerPath, correctedPath);
