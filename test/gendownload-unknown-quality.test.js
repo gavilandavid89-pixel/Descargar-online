@@ -295,3 +295,9 @@ test('GenDownload video options preserve verified audio codec, bitrate, sample r
     assert.ok(server.includes("rawPositiveField(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']"));
     assert.ok(ui.includes("Math.round(Number(format.bitDepth)) + '-bit'"));
 });
+
+
+test('GenDownload uses the provider format note as a label only when the primary label fields are missing', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("[format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]"));
+});
