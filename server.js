@@ -212,7 +212,7 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
     return options;
 }
 
-function logPlatformFormatSelection(platform, providerOption, provider, rawFormats, internalFormats, publicFormats) {
+function logPlatformFormatSelection(platform, providerOption, provider, rawFormats, internalFormats, publicFormats, diagnosticId) {
     if (!['instagram', 'xvideos', 'x'].includes(platform)) return;
     const raw = Array.isArray(rawFormats) ? rawFormats : [];
     const selectable = Array.isArray(internalFormats) ? internalFormats : [];
@@ -858,7 +858,7 @@ async function runYtDlp(args, options = {}) {
     }
 }
 
-function normalizeFormats(output, platform = '') {
+function normalizeFormats(output, platform = '', diagnosticId = null) {
     const all = Array.isArray(output?.formats)
         ? output.formats.filter(f => f && typeof f === 'object' && !Array.isArray(f))
         : [];
@@ -1606,7 +1606,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
             throw error;
         }
     }
-    const formats = normalizeFormats(output, platform);
+    const formats = normalizeFormats(output, platform, diagnosticId);
     const audioFormats = normalizeAudioFormats(output);
     if (!formats.length && !audioFormats.length) {
         if (platform === 'x') {
@@ -1795,7 +1795,7 @@ app.post('/api/info', async (req, res) => {
             ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
                 .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider))
             : [];
-        logPlatformFormatSelection(platform, providerOption, selectedProvider, data.formats, internalFormats, publicFormats);
+        logPlatformFormatSelection(platform, providerOption, selectedProvider, data.formats, internalFormats, publicFormats, diagnosticId);
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
