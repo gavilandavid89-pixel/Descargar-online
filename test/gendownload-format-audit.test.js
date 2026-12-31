@@ -69,3 +69,11 @@ test('does not count unknown codec placeholders as codec metadata', () => {
     assert.equal(result.missingVideoCodecCount, 1);
     assert.equal(result.missingAudioCodecCount, 1);
 });
+
+test('accepts fractional positive bitrate values while requiring integer dimensions', () => {
+    const result = auditGenDownloadFormats([
+        { type: 'video', ext: 'mp4', url: allowedVideoUrl, width: 1920, height: 1080, bitrateKbps: 128.5 }
+    ]);
+    assert.equal(result.missingBitrateCount, 0);
+    assert.equal(result.missingVideoDimensionsCount, 0);
+});
