@@ -46,7 +46,7 @@ function safeDiagnosticValue(value,key=''){
   if(/^https?:\/\//i.test(trimmed)){try{const u=new URL(trimmed);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}}
   return value.replace(/https?:\/\/[^\s\"'<>]+/gi,raw=>{try{const u=new URL(raw);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}})
    .replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\s,;]+/gi,'$1[redacted]')
-   .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,4000);
+   .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,30000);
  }
  if(Array.isArray(value))return value.map(item=>safeDiagnosticValue(item,key));
  if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([childKey,item])=>[childKey,safeDiagnosticValue(item,childKey)]));
@@ -144,7 +144,7 @@ async function verifyAudio(platform,url,formats,record){
  }
 }
 function sanitizeDiagnostic(value){
- return String(safeDiagnosticValue(String(value||''))).slice(0,4000);
+ return String(safeDiagnosticValue(String(value||''))).slice(0,30000);
 }
 function recentServerDiagnostics(platform){
  const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
