@@ -59,7 +59,9 @@ function auditGenDownloadFormats(formats) {
         if (!ext) audit.missingExtensionCount++;
         if (kind === 'video') {
             if (!positiveNumber(format, ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], 7680) ||
-                !getGenDownloadFormatHeight(format)) audit.missingVideoDimensionsCount++;
+                !positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320)) {
+                audit.missingVideoDimensionsCount++;
+            }
             if (!positiveNumber(format, ['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate_bps', 'bitrateBps', 'bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth'])) {
                 audit.missingBitrateCount++;
             }
