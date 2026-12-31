@@ -30,6 +30,11 @@ function getGenDownloadFormatHeight(format) {
     return 0;
 }
 
+function hasKnownCodec(value) {
+    const codec = String(value || '').trim().toLowerCase();
+    return Boolean(codec) && !['unknown', 'none', 'null', 'n/a', 'not available'].includes(codec);
+}
+
 function auditGenDownloadFormats(formats) {
     const input = Array.isArray(formats) ? formats : [];
     const audit = {
@@ -62,12 +67,12 @@ function auditGenDownloadFormats(formats) {
                 !positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320)) {
                 audit.missingVideoDimensionsCount++;
             }
-            if (!positiveNumber(format, ['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate_bps', 'bitrateBps', 'bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth'])) {
+            if (!positiveNumber(format, ['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate_bps', 'bitrateBps', 'video_bitrate_bps', 'bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth'])) {
                 audit.missingBitrateCount++;
             }
-            if (!(format?.vcodec || format?.videoCodec || format?.video_codec)) audit.missingVideoCodecCount++;
+            if (!hasKnownCodec(format?.vcodec || format?.videoCodec || format?.video_codec)) audit.missingVideoCodecCount++;
         }
-        if (kind === 'audio' && !(format?.acodec || format?.audioCodec || format?.audio_codec)) audit.missingAudioCodecCount++;
+        if (kind === 'audio' && !hasKnownCodec(format?.acodec || format?.audioCodec || format?.audio_codec)) audit.missingAudioCodecCount++;
         if (!positiveNumber(format, ['filesize', 'fileSize', 'file_size', 'filesizeBytes', 'filesize_bytes', 'file_size_bytes', 'size_bytes', 'sizeBytes', 'contentLength', 'content_length']) &&
             !positiveNumber(format, ['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes', 'approxSizeBytes', 'size_approx'])) {
             audit.missingExactAndApproxSizeCount++;
