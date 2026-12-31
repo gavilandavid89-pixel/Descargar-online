@@ -89,7 +89,7 @@ test('el E2E de proveedores ejecuta la revisión de la PR en un servidor local a
     assert.ok(workflow.includes('node server.js'));
     assert.ok(workflow.includes('PROVIDER_OPTION:'));
     assert.ok(workflow.includes('workflow_dispatch:'));
-    assert.doesNotMatch(workflow, /EXPECTED_RENDER_COMMIT|descargar-online\\.onrender\\.com/);
+    assert.doesNotMatch(workflow, /EXPECTED_RENDER_COMMIT|descargar-online\.onrender\.com/);
 });
 
 test('la selección de calidad usa una política centralizada y nunca degrada la resolución', () => {
