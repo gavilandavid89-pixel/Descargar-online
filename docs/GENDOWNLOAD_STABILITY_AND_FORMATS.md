@@ -72,7 +72,7 @@ Los diagnósticos ahora muestran el hostname y la razón del rechazo sin revelar
 
 - Consulta `GET /api/health` y conserva todos los campos escalares de cola y pool de proxies disponibles.
 - Repite solicitudes iguales de YouTube y TikTok para detectar variación entre intentos.
-- Incluye muestras de YouTube, TikTok, Instagram y Facebook.
+- Incluye muestras de YouTube, TikTok, Instagram, Facebook y X.
 - Permite 90 s por defecto y hasta 120 s por intento, evitando cortar antes de tiempo extracciones que ya se observaron exitosas tras aproximadamente 69 s.
 - Registra tiempo hasta cabeceras, lectura del cuerpo, estado HTTP, tipos de formato, campos disponibles, hostname, aceptación por nuestra política y motivos de rechazo.
 - Redacta URLs y consultas firmadas.
