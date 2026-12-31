@@ -24,7 +24,7 @@ Estas observaciones son muestras históricas, no un benchmark estadístico ni un
 ### Estabilidad de extracción
 
 - Se limita a dos las extracciones GenDownload simultáneas por instancia por defecto. Se puede ajustar mediante `MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS` (1–4).
-- Las solicitudes que esperan cupo quedan en una cola acotada por el timeout global y registran espera, profundidad y concurrencia.
+- Las solicitudes que esperan cupo quedan en una cola local finita (8 por defecto, ajustable mediante `MAX_QUEUED_GENDOWNLOAD_EXTRACTORS`, 0–32), además del timeout global. Si está llena, se rechaza temprano con un código identificable en lugar de acumular esperas indefinidas. Se registran espera, profundidad y concurrencia.
 - `GENDOWNLOAD_TIMEOUT_MS` controla el tiempo total (por defecto 120 s).
 - `GENDOWNLOAD_YOUTUBE_TIMEOUT_MS` permite un límite específico de YouTube.
 - `GENDOWNLOAD_HEADER_TIMEOUT_MS` limita la espera de cabeceras (por defecto 90 s), iniciándose después de obtener cupo. Así una espera de cola no se etiqueta erróneamente como timeout de cabeceras.
