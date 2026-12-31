@@ -1463,7 +1463,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         if (timedOutStage === 'queue_timeout') error.code = 'GENDOWNLOAD_QUEUE_TIMEOUT';
         else if (timedOutStage === 'response_headers_timeout') error.code = 'GENDOWNLOAD_HEADER_TIMEOUT';
         else if (timedOutStage === 'total_timeout') error.code = 'GENDOWNLOAD_EXTRACTION_TIMEOUT';
-        else if (!error?.code && (error?.name === 'TypeError' || error?.cause?.code)) error.code = 'GENDOWNLOAD_NETWORK_ERROR';
+        else {
+            const networkCode = String(error?.code || error?.cause?.code || '');
+            if (/^(ECONN|ENOTFOUND|EAI_|ETIMEDOUT|UND_ERR|EHOST|ENET|EPIPE|ERR_TLS)/i.test(networkCode) ||
+                (!networkCode && error?.name === 'TypeError')) error.code = 'GENDOWNLOAD_NETWORK_ERROR';
+        }
         console.warn('[gendownload extraction request failed]', JSON.stringify({
             platform, stage, timeoutMs, queueTimeoutMs, elapsedMs: Date.now() - requestStartedAt,
             name: String(error?.name || 'Error'), code: String(error?.code || ''),
