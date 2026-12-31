@@ -65,7 +65,6 @@ function allowedUrl(platform,raw,hosts){
 async function post(pathname,body,timeoutMs=150000){
  const started=Date.now();
  recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
- recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
  const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
  recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
  const text=await response.text();
