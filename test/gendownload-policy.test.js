@@ -44,5 +44,7 @@ test('recognizes explicit media MIME types and safe metadata aliases', () => {
     assert.equal(getGenDownloadFormatType({ type: 'Video' }), 'video');
     assert.equal(getGenDownloadFormatType({ vcodec: 'h264' }), 'video');
     assert.equal(getGenDownloadFormatType({ acodec: 'aac' }), 'audio');
-    assert.equal(getGenDownloadFormatType({ ext: 'mp4' }), '');
+    assert.equal(getGenDownloadFormatType({ ext: 'mp4' }), 'video');
+    assert.equal(getGenDownloadFormatType({ ext: 'm4a' }), 'audio');
+    assert.equal(getGenDownloadFormatType({ url: 'https://dl.gendownload.com/api/stream?t=x&i=1' }), '');
 });
