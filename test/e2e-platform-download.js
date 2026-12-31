@@ -28,7 +28,7 @@ const EXPECTED_PROVIDER=PROVIDER_OPTION===1?'yt-dlp':'gendownload';
 const DOWNLOAD_DIR='/tmp/provider-downloads';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
-const MAX_BYTES=50*1024*1024;
+const MAX_BYTES=512*1024*1024; // Límite de seguridad del test; coincide con el máximo explícito de vídeo GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
 const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
 
@@ -54,7 +54,7 @@ async function postRaw(pathname,body,timeoutMs=600000){
 async function readBounded(response,limit=MAX_BYTES){
  const reader=response.body?.getReader();if(!reader)throw new Error('La respuesta no contiene archivo');
  const chunks=[];let bytes=0;
- try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo supera el límite de 50 MB de la prueba')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
+ try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo supera el límite de 512 MiB de seguridad de la prueba')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
  return {bytes,buffer:Buffer.concat(chunks)};
 }
 function pickVideo(data){
@@ -96,7 +96,7 @@ function recentServerDiagnostics(platform){
  if(!logPath||!fs.existsSync(logPath))return [];
  try{
   return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
-   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe)/i.test(line))
+   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe|yt-dlp format inventory)/i.test(line))
    .slice(-12).map(sanitizeDiagnostic);
  }catch{return []}
 }
