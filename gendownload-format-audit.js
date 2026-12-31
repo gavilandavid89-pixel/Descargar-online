@@ -13,16 +13,16 @@ function positiveNumber(format, keys, maximum = Number.MAX_SAFE_INTEGER, integer
 function getGenDownloadFormatHeight(format) {
     const explicit = positiveNumber(format, ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], 4320, true);
     if (explicit) return explicit;
-    const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
+    const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote, format?.format]
         .filter(value => value != null).join(' ');
-    const qualityMatch = label.match(/(?:^|\D)(\d{3,4})\s*p(?:\b|$)/i);
-    if (qualityMatch) {
-        const height = Number(qualityMatch[1]);
-        if (height > 0 && height <= 4320) return height;
-    }
-    const dimensionsMatch = label.match(/(?:^|\D)(\d{3,4})\s*[x×]\s*(\d{3,4})(?:\D|$)/i);
+    const dimensionsMatch = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
     if (dimensionsMatch) {
         const height = Number(dimensionsMatch[2]);
+        if (height > 0 && height <= 4320) return height;
+    }
+    const qualityMatch = /(\d{3,4})\s*p\b/i.exec(label);
+    if (qualityMatch) {
+        const height = Number(qualityMatch[1]);
         if (height > 0 && height <= 4320) return height;
     }
     if (/\b4k\b/i.test(label)) return 2160;
