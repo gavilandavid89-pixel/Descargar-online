@@ -64,3 +64,10 @@ test('normalizes incomplete GenDownload format shapes without inventing unsuppor
         assert.equal(getGenDownloadFormatType(fixture.format), fixture.expected, fixture.name);
     }
 });
+
+test('rejects non-standard ports on otherwise allowlisted GenDownload media hosts', () => {
+    const { inspectGenDownloadStreamUrl } = require('../gendownload-policy');
+    const result = inspectGenDownloadStreamUrl('https://dl.gendownload.com:8443/api/stream?t=x&i=0');
+    assert.equal(result.allowed, false);
+    assert.equal(result.reason, 'port_not_allowed');
+});
