@@ -48,7 +48,9 @@ test('Opción 2 publica las etiquetas originales de GenDownload como opciones in
 
 test('Opción 2 no inventa resolución ni audio para formatos originales incompletos', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /height > 0 \? \(height \+ 'p'\) : 'Formato del proveedor'/);
+    assert.match(server, /Formato del proveedor · calidad no verificada/);
+    assert.doesNotMatch(server, /height > 0 \? \(height \+ 'p'\)/);
+    assert.match(server, /normalizedAudioCodec && !\['unknown', 'null'\]/);
     assert.match(server, /const hasAudio = rawField\(\['hasAudio', 'has_audio'\], typeof internalFormat\.hasAudio === 'boolean'/);
     assert.match(server, /rawField\(\['width'\], providerFormat\.width \?\? internalFormat\.width\)/);
     assert.match(server, /rawField\(\['height'\], providerFormat\.height \?\? internalFormat\.height\)/);
@@ -128,4 +130,12 @@ test('GenDownload accepts supported original MKV and transport-stream video cont
     assert.match(server, /mp4\|m4v\|webm\|mov\|mkv\|ts/);
     assert.match(server, /video\\/x-matroska/);
     assert.match(server, /video\\/mp2t/);
+});
+
+
+test('missing labels do not become fabricated resolution labels and unknown audio remains unknown', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /Formato del proveedor · calidad no verificada/);
+    assert.match(server, /normalizedAudioCodec && !\['unknown', 'null'\]/);
+    assert.match(server, /typeof format\?\.hasAudio === 'boolean'/);
 });
