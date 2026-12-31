@@ -343,3 +343,26 @@ test('single dimensions produce honest SD HD Full HD 2K and 4K labels', () => {
     assert.equal(getQualityLabel({ quality: '1440p' }), '2K');
     assert.equal(getQualityLabel({ quality: '2160p' }), '4K');
 });
+
+test('unknown-audio Instagram formats do not block a known split-track quality', () => {
+    const splitVideo = {
+        formatId: 'ig-dash-video-360',
+        width: 360, height: 640,
+        videoEvidenceVerified: true,
+        vcodec: 'avc1.4d001e', acodec: 'none',
+        hasAudio: false, canCombineAudio: true
+    };
+    const unknownAudio = {
+        formatId: 'ig-direct-unknown-audio',
+        width: 0, height: 0,
+        videoEvidenceVerified: true,
+        vcodec: 'unknown', acodec: '',
+        hasAudio: null, canCombineAudio: false,
+        bitrateKbps: 650, qualityUnverified: true
+    };
+    const formats = [unknownAudio, splitVideo];
+    const options = selectQualityCategories(formats, formats, 'instagram');
+    assert.equal(options.standard.formatId, 'ig-dash-video-360');
+    assert.equal(options.unverified.formatId, 'ig-direct-unknown-audio');
+    assert.equal(isUnclassifiedQualityFormat(unknownAudio), true);
+});
