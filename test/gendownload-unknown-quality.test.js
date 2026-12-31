@@ -128,10 +128,10 @@ test('GenDownload does not discard an otherwise valid original video because its
 test('GenDownload accepts supported original MKV and transport-stream video containers', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /mp4\|m4v\|webm\|mov\|mkv\|ts\|mts\|m2ts\|avi\|flv\|3gp\|mpeg\|mpg\|ogv/);
-    assert.match(server, /video\\/x-matroska/);
-    assert.match(server, /video\\/mp2t/);
-    assert.match(server, /video\\/x-msvideo/);
-    assert.match(server, /application\\/x-matroska/);
+    assert.ok(server.includes("'video/x-matroska'"));
+    assert.ok(server.includes("'video/mp2t'"));
+    assert.ok(server.includes("'video/x-msvideo'"));
+    assert.ok(server.includes("'application/x-matroska'"));
 });
 
 
