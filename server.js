@@ -3607,7 +3607,7 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
         }
         const contentType = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
         const allowedVideoContentTypes = new Set([
-            'video/mp4', 'video/webm', 'video/quicktime',
+            'video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v',
             'video/x-matroska', 'application/x-matroska',
             'video/mp2t', 'video/x-msvideo', 'video/x-flv',
             'video/3gpp', 'video/mpeg', 'video/ogg',
