@@ -4625,22 +4625,30 @@ app.post('/api/download-best', async (req, res) => {
     } catch (error) {
         // Detalle completo solo en el servidor. El usuario recibe un mensaje
         // limpio y sin URLs internas, comandos, cookies o trazas.
-        console.error('[download failed]', JSON.stringify({ platform, height, elapsedMs: Date.now() - requestStartedAt, headersSent: res.headersSent, clientDisconnected, message: String(error?.stderr || error?.message || error).slice(0, 1200), providerError: String(error?.providerError || '').slice(0, 1000) }));
+        console.error('[download failed]', JSON.stringify({
+            platform, height, elapsedMs: Date.now() - requestStartedAt,
+            headersSent: res.headersSent, clientDisconnected,
+            code: String(error?.code || ''), phase: String(error?.phase || ''),
+            message: sanitizeProviderError(String(error?.stderr || error?.message || error)) || '',
+            providerError: sanitizeProviderError(String(error?.providerError || '')) || ''
+        }));
         updateDownloadJob(jobId, { status: clientDisconnected ? 'cancelled' : 'error', phase: clientDisconnected ? 'cancelado' : 'error', percent: 0, message: clientDisconnected ? 'La descarga se canceló al cerrar la conexión.' : 'No se pudo completar la descarga.' });
 
         if (!res.headersSent) {
-            const detail = String(error?.stderr || error?.message || error || '');
+            const detail = sanitizeProviderError(String(error?.stderr || error?.message || error || '')) || '';
             if (error?.code === 'PROVIDER_URL_EXPIRED') {
                 const message = 'El enlace firmado expiró. Esta calidad se marcó como [EXPIRO]; vuelve a analizar el enlace para obtener enlaces nuevos.';
                 updateDownloadJob(jobId, { status: 'error', phase: 'error', failureCode: 'PROVIDER_URL_EXPIRED', formatId: requestedPublicFormatId, message });
                 if (!res.headersSent && !res.destroyed) return res.status(410).json({ error: message, failureCode: 'PROVIDER_URL_EXPIRED', formatId: requestedPublicFormatId });
                 return;
             }
-            const publicError = buildPublicError(platform, detail + ' ' + String(error?.code || ''));
+            const genDownloadFailure = requestedTokenEntry?.providerName === 'gendownload'
+                ? buildGenDownloadPublicError(error) : null;
+            const publicError = genDownloadFailure?.body || buildPublicError(platform, detail + ' ' + String(error?.code || ''));
             const publicMessage = publicError.error;
             const upstreamFailure = ['PROVIDER_UNAVAILABLE', 'PROVIDER_ERROR', 'INVALID_PROVIDER_RESPONSE'].includes(publicError.failureCode);
-            const responseStatus = upstreamFailure ? 502 : (publicError.failureCode === 'NO_DOWNLOADABLE_MEDIA' ? 422 : 500);
-            updateDownloadJob(jobId, { status: 'error', phase: 'error', message: publicMessage });
+            const responseStatus = genDownloadFailure?.status || (upstreamFailure ? 502 : (publicError.failureCode === 'NO_DOWNLOADABLE_MEDIA' ? 422 : 500));
+            updateDownloadJob(jobId, { status: 'error', phase: 'error', failureCode: publicError.failureCode || 'DOWNLOAD_FAILED', message: publicMessage });
             if (req.accepts('html')) {
                 res.status(responseStatus).type('html').send(
                     '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
