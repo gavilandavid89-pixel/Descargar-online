@@ -1973,13 +1973,16 @@ app.post('/api/info', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const queueFull = error?.code === 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
-        const publicError = queueFull
-            ? { error: 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.', failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL' }
+        const queueUnavailable = ['GENDOWNLOAD_LOCAL_QUEUE_FULL', 'GENDOWNLOAD_QUEUE_TIMEOUT'].includes(error?.code);
+        const queueMessage = error?.code === 'GENDOWNLOAD_QUEUE_TIMEOUT'
+            ? 'GenDownload está ocupado y no liberó un cupo a tiempo. Inténtalo de nuevo en unos instantes.'
+            : 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.';
+        const publicError = queueUnavailable
+            ? { error: queueMessage, failureCode: String(error.code) }
             : (selectedProvider
                 ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
                 : buildPublicError(platform, detail));
-        res.status(queueFull ? 503 : 502).json({ ...publicError, platform, diagnosticId });
+        res.status(queueUnavailable ? 503 : 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
@@ -3036,13 +3039,16 @@ app.post('/api/formats', async (req, res) => {
             message: String(error?.message || error).slice(0, 500),
             detail: detail.slice(0, 1600)
         }));
-        const queueFull = error?.code === 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
-        const publicError = queueFull
-            ? { error: 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.', failureCode: 'GENDOWNLOAD_LOCAL_QUEUE_FULL' }
+        const queueUnavailable = ['GENDOWNLOAD_LOCAL_QUEUE_FULL', 'GENDOWNLOAD_QUEUE_TIMEOUT'].includes(error?.code);
+        const queueMessage = error?.code === 'GENDOWNLOAD_QUEUE_TIMEOUT'
+            ? 'GenDownload está ocupado y no liberó un cupo a tiempo. Inténtalo de nuevo en unos instantes.'
+            : 'GenDownload está ocupado y su cola local está llena. Inténtalo de nuevo en unos instantes.';
+        const publicError = queueUnavailable
+            ? { error: queueMessage, failureCode: String(error.code) }
             : (selectedProvider
                 ? { error: 'Esta opción no entregó enlaces de descarga. Por favor, prueba otra opción.' }
                 : buildPublicError(platform, detail + ' ' + String(error?.code || '')));
-        res.status(queueFull ? 503 : 502).json({ ...publicError, platform, diagnosticId });
+        res.status(queueUnavailable ? 503 : 502).json({ ...publicError, platform, diagnosticId });
     }
 });
 
