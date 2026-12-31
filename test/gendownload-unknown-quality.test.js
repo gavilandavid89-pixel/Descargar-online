@@ -201,8 +201,8 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
 
 test('GenDownload dimension parsing skips zero-valued aliases and preserves later valid dimensions', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.ok(server.includes("for (const key of ['height', 'resolutionHeight', 'videoHeight'])"));
-    assert.ok(server.includes("for (const key of ['width', 'resolutionWidth', 'videoWidth'])"));
+    assert.ok(server.includes("for (const key of ['height', 'resolutionHeight', 'videoHeight', 'resolution_height', 'video_height'])"));
+    assert.ok(server.includes("for (const key of ['width', 'resolutionWidth', 'videoWidth', 'resolution_width', 'video_width'])"));
 });
 
 
@@ -305,7 +305,7 @@ test('GenDownload video options preserve verified audio codec, bitrate, sample r
 
 test('GenDownload uses the provider format note as a label only when the primary label fields are missing', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.ok(server.includes("[format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]"));
+    assert.ok(server.includes("[format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote, format?.format]"));
 });
 
 
