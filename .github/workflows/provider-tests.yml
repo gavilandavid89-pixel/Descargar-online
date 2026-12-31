@@ -200,7 +200,7 @@ jobs:
           TEST_X_URL: ${{ inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
           TEST_DOUYIN_URL: ${{ inputs.douyin_url || '' }}
           TEST_REDDIT_URL: ${{ inputs.reddit_url || '' }}
-          TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb' }}
+          TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb;https://youtube.com/shorts/0ssIKgu3O-4?si=sDudmdAOU9KKuc9y' }}
           TEST_TIKTOK_URLS: ${{ inputs.tiktok_urls || inputs.tiktok_url || 'https://vt.tiktok.com/ZSGtMhYFu/;https://vt.tiktok.com/ZSGt6pWt2/;https://vt.tiktok.com/ZSGt2LnB5/;https://vt.tiktok.com/ZSGtNYdyP/;https://vt.tiktok.com/ZSGt8U3kJ/;https://vt.tiktok.com/ZSGtBj8hB/;https://vt.tiktok.com/ZSGtBeGMU/;https://vt.tiktok.com/ZSsob5rcc/;https://vt.tiktok.com/ZSGFawrxh/;https://vt.tiktok.com/ZSG1PUVh5/;https://vt.tiktok.com/ZSG8e9ovP/;https://vt.tiktok.com/ZSG1kJyxA/' }}
           TEST_INSTAGRAM_URLS: ${{ inputs.instagram_urls || inputs.instagram_url || 'https://www.instagram.com/reel/C9AEmIxyTQb/;https://www.instagram.com/share/EMDkDyBbd;https://www.instagram.com/share/ELNS00Hft;https://www.instagram.com/share/BnhJaoK7ZU;https://www.instagram.com/share/EHbU1e48S;https://www.instagram.com/share/Fdpjs5Nst' }}
           TEST_FACEBOOK_URLS: ${{ inputs.facebook_urls || inputs.facebook_url || 'https://www.facebook.com/share/r/1A5uXubex3/' }}
