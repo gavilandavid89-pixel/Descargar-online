@@ -1461,8 +1461,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         return { data, providerFormats, providerAudioFormats };
     } catch (error) {
         console.warn('[gendownload extraction request failed]', JSON.stringify({
-            platform, stage, timeoutMs, elapsedMs: Date.now() - requestStartedAt,
+            platform, stage, timeoutMs, queueTimeoutMs, elapsedMs: Date.now() - requestStartedAt,
             name: String(error?.name || 'Error'), code: String(error?.code || ''),
+            causeName: String(error?.cause?.name || ''), causeCode: String(error?.cause?.code || ''),
+            status: Number(error?.status || 0) || null,
             timedOutStage, headerTimeoutMs, queueMs,
             message: String(error?.message || error).slice(0, 300)
         }));
