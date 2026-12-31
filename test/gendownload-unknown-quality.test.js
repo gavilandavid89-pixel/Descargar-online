@@ -127,9 +127,11 @@ test('GenDownload does not discard an otherwise valid original video because its
 
 test('GenDownload accepts supported original MKV and transport-stream video containers', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(server, /mp4\|m4v\|webm\|mov\|mkv\|ts/);
+    assert.match(server, /mp4\|m4v\|webm\|mov\|mkv\|ts\|mts\|m2ts\|avi\|flv\|3gp\|mpeg\|mpg\|ogv/);
     assert.match(server, /video\\/x-matroska/);
     assert.match(server, /video\\/mp2t/);
+    assert.match(server, /video\\/x-msvideo/);
+    assert.match(server, /application\\/x-matroska/);
 });
 
 
@@ -138,4 +140,12 @@ test('missing labels do not become fabricated resolution labels and unknown audi
     assert.match(server, /Formato del proveedor · calidad no verificada/);
     assert.match(server, /normalizedAudioCodec && !\['unknown', 'null'\]/);
     assert.match(server, /typeof format\?\.hasAudio === 'boolean'/);
+});
+
+
+test('GenDownload can classify a media link by its explicit container extension when type metadata is absent', () => {
+    const { getGenDownloadFormatType } = require('../gendownload-policy');
+    assert.equal(getGenDownloadFormatType({ ext: 'mkv' }), 'video');
+    assert.equal(getGenDownloadFormatType({ ext: 'm4a' }), 'audio');
+    assert.equal(getGenDownloadFormatType({}), '');
 });
