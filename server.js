@@ -3570,7 +3570,9 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
         const contentType = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
         const allowedVideoContentTypes = new Set([
             'video/mp4', 'video/webm', 'video/quicktime',
-            'video/x-matroska', 'video/mp2t',
+            'video/x-matroska', 'application/x-matroska',
+            'video/mp2t', 'video/x-msvideo', 'video/x-flv',
+            'video/3gpp', 'video/mpeg', 'video/ogg',
             'application/octet-stream', 'binary/octet-stream'
         ]);
         if (contentType && !allowedVideoContentTypes.has(contentType)) {
@@ -4040,7 +4042,7 @@ app.post('/api/download-best', async (req, res) => {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
             }
             const extension = String(providerFormat.ext || 'mp4').toLowerCase();
-            if (!/^(mp4|m4v|webm|mov|mkv|ts)$/.test(extension)) {
+            if (!/^(mp4|m4v|webm|mov|mkv|ts|mts|m2ts|avi|flv|3gp|mpeg|mpg|ogv)$/.test(extension)) {
                 throw new Error('El proveedor devolvió una extensión de vídeo no permitida.');
             }
             const providerDir = path.join(tempDir, 'provider-download');
@@ -4119,7 +4121,7 @@ app.post('/api/download-best', async (req, res) => {
         updateDownloadJob(jobId, { status: 'active', phase: 'preparando video', percent: 85 });
         console.log(`[download winner] platform=${platform} requested=${height}p selected=${selectedHeight}p route=${downloadResult.route} selector=${downloadResult.selector}`);
 
-        const mediaExtensions = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.m4a', '.mp3', '.aac', '.opus', '.ogg', '.ts']);
+        const mediaExtensions = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.m4a', '.mp3', '.aac', '.opus', '.ogg', '.ts', '.mts', '.m2ts', '.avi', '.flv', '.3gp', '.mpeg', '.mpg', '.ogv']);
         const files = (await fs.promises.readdir(downloadResult.outputDir)).filter(name => {
             const lower = name.toLowerCase();
             return !lower.endsWith('.part') && !lower.endsWith('.ytdl') && !lower.endsWith('.json') && mediaExtensions.has(path.extname(lower));
