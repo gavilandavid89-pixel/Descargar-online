@@ -112,3 +112,16 @@ test('each provider is unsupported only after two distinct links are explicitly 
     assert.equal(result.providerClassifications.ytDlp.status, 'unsupported');
     assert.equal(result.providerClassifications.genDownload.status, 'inconclusive');
 });
+
+test('GenDownload HTTP 200 with only unusable formats is not classified as provider support', () => {
+    assert.equal(providerFailureClass({
+        status: 'ok',
+        metadata: { formats: [{ type: 'video', url: 'https://unknown-cdn.example/video.mp4' }] },
+        formatAudit: { totalFormats: 1, usableFormatCount: 0, rejectedUrlCount: 1 }
+    }), 'unknown');
+    assert.equal(providerFailureClass({
+        status: 'ok',
+        metadata: { formats: [{ type: 'video', url: 'https://dl.gendownload.com/api/stream?t=x&i=0' }] },
+        formatAudit: { totalFormats: 1, usableFormatCount: 1 }
+    }), 'supported');
+});
