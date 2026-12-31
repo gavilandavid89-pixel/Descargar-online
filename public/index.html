@@ -1031,7 +1031,7 @@
                         if (format.dynamicRange) details.push(String(format.dynamicRange));
                         if (format.formatNote && String(format.formatNote) !== String(format.label || format.quality || '')) details.push(String(format.formatNote));
                         if (Array.isArray(format.technicalExtras)) details.push(...format.technicalExtras.map(value => String(value)));
-                        if (Number(format.filesize) > 0) details.push((format.filesizeApprox ? '≈' : '') + formatBytes(Number(format.filesize)));
+                        if (Number(format.filesize) > 0) details.push(formatBytes(Number(format.filesize)));
                         else if (Number(format.filesizeApprox) > 0) details.push('≈' + formatBytes(Number(format.filesizeApprox)));
                         if (format.ext) details.push(String(format.ext).toUpperCase());
                         if (Number.isInteger(Number(format.providerIndex)) && Number(format.providerIndex) >= 0) {
