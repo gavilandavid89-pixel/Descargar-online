@@ -1034,7 +1034,7 @@ function isAllowedGenDownloadStreamUrl(value) {
 
 function getFormatHeight(format) {
     let explicit = 0;
-    for (const key of ['height', 'resolutionHeight', 'videoHeight']) {
+    for (const key of ['height', 'resolutionHeight', 'videoHeight', 'resolution_height', 'video_height']) {
         const candidate = Number(format?.[key]);
         if (Number.isInteger(candidate) && candidate > 0 && candidate <= 4320) { explicit = candidate; break; }
     }
@@ -1051,7 +1051,7 @@ function getFormatHeight(format) {
 
 function getFormatWidth(format) {
     let explicit = 0;
-    for (const key of ['width', 'resolutionWidth', 'videoWidth']) {
+    for (const key of ['width', 'resolutionWidth', 'videoWidth', 'resolution_width', 'video_width']) {
         const candidate = Number(format?.[key]);
         if (Number.isInteger(candidate) && candidate > 0 && candidate <= 7680) { explicit = candidate; break; }
     }
@@ -1066,7 +1066,7 @@ function getFormatBitrateKbps(format) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value;
     }
-    for (const key of ['bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth']) {
+    for (const key of ['bitrate', 'bit_rate', 'bitrate_bps', 'bitrateBps', 'videoBitrate', 'video_bitrate', 'video_bitrate_bps', 'bandwidth']) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value >= 100000 ? value / 1000 : value;
     }
@@ -1074,7 +1074,7 @@ function getFormatBitrateKbps(format) {
 }
 
 function getFormatFilesize(format) {
-    for (const key of ['filesize', 'fileSize', 'filesizeBytes', 'size_bytes', 'contentLength', 'content_length']) {
+    for (const key of ['filesize', 'fileSize', 'file_size', 'filesizeBytes', 'filesize_bytes', 'file_size_bytes', 'size_bytes', 'sizeBytes', 'contentLength', 'content_length']) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value;
     }
@@ -1082,7 +1082,7 @@ function getFormatFilesize(format) {
 }
 
 function getFormatApproxFilesize(format) {
-    for (const key of ['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes']) {
+    for (const key of ['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes', 'approxSizeBytes', 'size_approx']) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value;
     }
@@ -1232,8 +1232,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 urlRejectionReason: urlInfo.reason,
                 hasLabel: Boolean([format?.label, format?.quality, format?.resolution].some(value => value != null && String(value).trim())),
                 ext: String(format?.ext || '').slice(0, 12) || null,
-                hasWidth: ['width', 'videoWidth', 'resolutionWidth'].some(key => Number(format?.[key]) > 0),
-                hasHeight: ['height', 'videoHeight', 'resolutionHeight'].some(key => Number(format?.[key]) > 0),
+                hasWidth: ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'].some(key => Number(format?.[key]) > 0),
+                hasHeight: ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'].some(key => Number(format?.[key]) > 0),
                 hasFilesize: getFormatFilesize(format) != null,
                 hasApproxFilesize: getFormatApproxFilesize(format) != null
             };
@@ -1280,7 +1280,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const label = originalLabel === undefined
                 ? 'Formato del proveedor · calidad no verificada'
                 : String(originalLabel).trim();
-            const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
+            const fps = Number(format?.fps || format?.frameRate || format?.framerate || format?.frame_rate || format?.frame_rate_fps || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             const filesizeApprox = getFormatApproxFilesize(format);
@@ -2634,7 +2634,7 @@ function getAudioFormatMetadata(format) {
         return null;
     };
     const codec = normalizeCodecMetadata(format?.acodec || format?.audioCodec || format?.audio_codec);
-    const bitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'bitrateKbps', 'bitrate_kbps']);
+    const bitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'audio_bitrate_bps', 'bitrateKbps', 'bitrate_kbps']);
     const sampleRateHz = firstPositive(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate']);
     const bitDepth = firstPositive(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']);
     const channels = firstPositive(['audioChannels', 'audio_channels', 'channels', 'channel_count']);
@@ -2677,6 +2677,14 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     for (const key of keys) if (Object.prototype.hasOwnProperty.call(raw, key)) return raw[key];
                     return fallback;
                 };
+                const rawPositiveField = (keys, fallback) => {
+                    for (const key of keys) {
+                        if (!Object.prototype.hasOwnProperty.call(raw, key)) continue;
+                        const value = Number(raw[key]);
+                        if (Number.isFinite(value) && value > 0) return raw[key];
+                    }
+                    return fallback;
+                };
                 const labelValue = [raw.label, raw.quality, raw.resolution, providerFormat.label, internalFormat.quality]
                     .find(value => value !== undefined && value !== null && String(value).trim());
                 // An absent label is missing metadata, not evidence that the
@@ -2685,10 +2693,10 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const label = labelValue === undefined ? 'Formato del proveedor · calidad no verificada' : String(labelValue).trim();
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-                const width = rawField(['width'], providerFormat.width ?? internalFormat.width);
-                const height = rawField(['height'], providerFormat.height ?? internalFormat.height);
-                const fps = rawField(['fps', 'frameRate', 'framerate'], providerFormat.fps ?? internalFormat.fps);
-                const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
+                const width = rawPositiveField(['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], providerFormat.width ?? internalFormat.width);
+                const height = rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], providerFormat.height ?? internalFormat.height);
+                const fps = rawPositiveField(['fps', 'frameRate', 'framerate', 'frame_rate', 'frame_rate_fps'], providerFormat.fps ?? internalFormat.fps);
+                const bitrateKbps = rawPositiveField(['bitrateKbps', 'bitrate_kbps', 'tbr', 'vbr', 'bitrate', 'bit_rate', 'bitrate_bps', 'bitrateBps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
                 const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
                 const audioCodec = normalizeCodecMetadata(rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec));
                 const normalizedAudioCodec = String(audioCodec || '').trim().toLowerCase();
@@ -2696,14 +2704,14 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     ? internalFormat.hasAudio
                     : (normalizedAudioCodec === 'none' ? false
                         : (normalizedAudioCodec && !['unknown', 'null'].includes(normalizedAudioCodec) ? true : undefined)));
-                const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
-                const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
-                const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
-                const audioChannels = rawField(['audioChannels', 'audio_channels', 'channels'], providerFormat.audioChannels ?? internalFormat.audioChannels);
+                const audioBitrateKbps = rawPositiveField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'audio_bitrate_bps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
+                const totalBitrateKbps = rawPositiveField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
+                const sampleRateHz = rawPositiveField(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
+                const audioChannels = rawPositiveField(['audioChannels', 'audio_channels', 'channels', 'channel_count'], providerFormat.audioChannels ?? internalFormat.audioChannels);
                 const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
                 const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
-                const filesize = rawField(['filesize', 'fileSize', 'filesizeBytes', 'size_bytes', 'contentLength', 'content_length'], providerFormat.filesize ?? internalFormat.filesize);
-                const filesizeApprox = rawField(['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
+                const filesize = rawPositiveField(['filesize', 'fileSize', 'file_size', 'filesizeBytes', 'filesize_bytes', 'file_size_bytes', 'size_bytes', 'sizeBytes', 'contentLength', 'content_length'], providerFormat.filesize ?? internalFormat.filesize);
+                const filesizeApprox = rawPositiveField(['filesize_approx', 'filesizeApprox', 'approxFilesize', 'approx_size_bytes', 'approxSizeBytes', 'size_approx'], providerFormat.filesizeApprox ?? internalFormat.filesizeApprox);
                 const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const technicalExtraLabels = [
                     ['profile', 'Perfil'], ['level', 'Nivel'], ['pix_fmt', 'Pixel'],
