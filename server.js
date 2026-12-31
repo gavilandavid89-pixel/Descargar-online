@@ -1255,7 +1255,11 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             if (type !== 'video' || !isAllowedGenDownloadStreamUrl(streamUrl)) return null;
             const ext = String(format?.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
             const formatId = 'gendownload-' + index;
-            const label = String(format?.label ?? format?.quality ?? format?.resolution ?? (height > 0 ? (height + 'p') : 'Formato del proveedor'));
+            const originalLabel = [format?.label, format?.quality, format?.resolution]
+                .find(value => value !== undefined && value !== null && String(value).trim());
+            const label = originalLabel === undefined
+                ? 'Formato del proveedor · calidad no verificada'
+                : String(originalLabel).trim();
             const fps = Number(format?.fps || format?.frameRate || format?.framerate || 0) || 0;
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
@@ -1283,10 +1287,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 ext,
                 filesize: filesize ?? undefined,
                 filesizeApprox: filesizeApprox ?? undefined,
-                hasAudio: format?.acodec === 'none' || format?.audioCodec === 'none' || format?.hasAudio === false
-                    ? false
-                    : (format?.acodec || format?.audioCodec || format?.hasAudio === true ? true : null),
-                acodec: String(format?.acodec || format?.audioCodec || (format?.hasAudio === false ? 'none' : '')).toLowerCase() || null,
+                hasAudio: typeof format?.hasAudio === 'boolean' ? format.hasAudio
+                    : typeof format?.has_audio === 'boolean' ? format.has_audio
+                        : ['none'].includes(String(format?.acodec || format?.audioCodec || '').trim().toLowerCase()) ? false
+                            : (String(format?.acodec || format?.audioCodec || '').trim() &&
+                                !['unknown', 'null'].includes(String(format?.acodec || format?.audioCodec || '').trim().toLowerCase()) ? true : null),
+                acodec: String(format?.acodec || format?.audioCodec || (format?.hasAudio === false || format?.has_audio === false ? 'none' : '')).toLowerCase() || null,
                 canCombineAudio: hasSeparateAudioTrack,
                 bitrateKbps,
                 estimatedBitrateKbps: 0,
@@ -2649,10 +2655,11 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const bitrateKbps = rawField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
                 const videoCodec = rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec);
                 const audioCodec = rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec);
+                const normalizedAudioCodec = String(audioCodec || '').trim().toLowerCase();
                 const hasAudio = rawField(['hasAudio', 'has_audio'], typeof internalFormat.hasAudio === 'boolean'
                     ? internalFormat.hasAudio
-                    : (audioCodec !== undefined && audioCodec !== null
-                        ? String(audioCodec).toLowerCase() !== 'none' : undefined));
+                    : (normalizedAudioCodec === 'none' ? false
+                        : (normalizedAudioCodec && !['unknown', 'null'].includes(normalizedAudioCodec) ? true : undefined)));
                 const audioBitrateKbps = rawField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
                 const totalBitrateKbps = rawField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
                 const sampleRateHz = rawField(['asr', 'sampleRateHz', 'sample_rate_hz'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
