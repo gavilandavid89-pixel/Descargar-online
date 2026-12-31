@@ -64,10 +64,14 @@ function allowedUrl(platform,raw,hosts){
 }
 async function post(pathname,body,timeoutMs=150000){
  const started=Date.now();
- recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});\n recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});\n const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});\n recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
+ const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
  const text=await response.text();
  let data;try{data=JSON.parse(text)}catch{data={error:text.slice(0,1000)}}
- const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseKeys:Object.keys(data||{})});\n return result;
+ const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseKeys:Object.keys(data||{})});
+ return result;
 }
 async function postRaw(pathname,body,timeoutMs=600000){
  const started=Date.now();
@@ -135,7 +139,8 @@ function countProviderExtractions(diagnosticId){
  }catch{return null}
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber){
- recordEvent('sample_started',{platform,sampleNumber,providerOption:PROVIDER_OPTION});\n const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
+ recordEvent('sample_started',{platform,sampleNumber,providerOption:PROVIDER_OPTION});
+ const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
  report.platforms.push(record);
  const started=Date.now();
  try{
@@ -196,7 +201,12 @@ function writeReport(){
   'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
   'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
   'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
-  '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.','',\n  '## Registro integral adicional','',\n  'Eventos observados: '+report.observationLog.events.length,\n  'Líneas originales del servidor capturadas: '+report.observationLog.serverLines.length,\n  'Limitaciones de captura: '+(report.observationLog.limitations.join(' | ')||'ninguna declarada'),\n  'El registro integral se conserva en provider-test-report.json y provider-test-clean.log; el análisis no modifica los eventos observados.',''];
+  '', 'No se usa FFprobe. No existe fallback automático: cada muestra prueba únicamente el proveedor elegido.','',
+  '## Registro integral adicional','',
+  'Eventos observados: '+report.observationLog.events.length,
+  'Líneas originales del servidor capturadas: '+report.observationLog.serverLines.length,
+  'Limitaciones de captura: '+(report.observationLog.limitations.join(' | ')||'ninguna declarada'),
+  'El registro integral se conserva en provider-test-report.json y provider-test-clean.log; el análisis no modifica los eventos observados.',''];
  for(const p of report.platforms){
   lines.push('## '+p.platform+' #'+p.sampleNumber+' — '+p.status,'',
    '- URL: '+p.url,'- Opción solicitada: '+p.providerOption,'- Proveedor esperado: '+p.expectedProvider,
@@ -212,7 +222,8 @@ async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
  for(const [platform,url,hosts,index] of PLATFORM_TESTS)await testPlatform(platform,url,hosts,index);
  writeReport();
- captureServerLog();writeReport();\n console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
+ captureServerLog();writeReport();
+ console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
  if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed)process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
