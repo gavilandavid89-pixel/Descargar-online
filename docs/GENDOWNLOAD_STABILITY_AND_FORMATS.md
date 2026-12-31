@@ -72,6 +72,13 @@ La lista de hosts permitidos sigue siendo estricta. La API documenta que algunos
 
 Los diagnósticos ahora muestran el hostname y la razón del rechazo sin revelar el enlace. Solo se debe ampliar la lista tras verificar un hostname real, su pertenencia a un CDN multimedia legítimo y su necesidad para una plataforma concreta.
 
+## Transferencia de pistas multimedia
+
+- El audio usa el mismo enlace y el mismo recurso seleccionado; los reintentos no vuelven a extraer ni cambian de proveedor.
+- Cada solicitud de rango de audio tiene un límite de espera de cabeceras de 120 s y la transferencia completa tiene un límite de 4 min. Los logs registran hostname, redirecciones, estado HTTP, tiempo hasta cabeceras, tipo/tamaño/rango de contenido, offset, bytes recibidos y causa del reintento, sin registrar la URL firmada.
+- El vídeo registra por separado DNS, TCP, TLS, cabeceras, primer byte y pausas del cuerpo. Los timeouts de transferencia no se confunden con expiración del enlace.
+- Los códigos `GENDOWNLOAD_AUDIO_HEADERS_TIMEOUT`, `GENDOWNLOAD_AUDIO_TOTAL_TIMEOUT` y los códigos de fase de vídeo se devuelven como errores de transferencia diferenciados.
+
 ## Clasificación de errores expuesta al cliente
 
 - Cola local llena o sin cupo a tiempo: HTTP 503, `GENDOWNLOAD_LOCAL_QUEUE_FULL` o `GENDOWNLOAD_QUEUE_TIMEOUT`.
