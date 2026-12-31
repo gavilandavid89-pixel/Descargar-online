@@ -29,6 +29,10 @@ const VIDEO_CASES = [
     {
         name: 'facebook-reel',
         url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_5 || 'https://www.facebook.com/share/r/1A5uXubex3/'
+    },
+    {
+        name: 'x-broadcast',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_6 || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'
     }
 ];
 
