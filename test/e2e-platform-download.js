@@ -40,7 +40,7 @@ const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
 let serverLogOffset=0;
 report.observationLog={events:[],serverLines:[],limitations:[]};
 function safeDiagnosticValue(value,key=''){
- if(/^(?:formatId|token|accessToken|refreshToken|authorization|cookie|secret|apiKey|password)$/i.test(key))return value==null?value:'[redacted]';
+ if(/(?:format.?id|token|authorization|cookie|secret|api.?key|password|credential)/i.test(key))return value==null?value:'[redacted]';
  if(typeof value==='string'){
   const trimmed=value.trim();
   if(/^https?:\/\//i.test(trimmed)){try{const u=new URL(trimmed);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}}
