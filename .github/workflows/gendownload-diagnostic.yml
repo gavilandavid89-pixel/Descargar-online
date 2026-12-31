@@ -10,12 +10,12 @@ on:
         description: "Maximum time per GenDownload extraction request"
         required: false
         type: choice
-        default: "45000"
+        default: "90000"
         options:
-          - "15000"
-          - "30000"
           - "45000"
           - "60000"
+          - "90000"
+          - "120000"
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
   diagnose:
     name: Health and YouTube extraction timings
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,8 +38,13 @@ jobs:
         run: node --check scripts/gendownload-diagnostic.js
       - name: Probe GenDownload health and two YouTube URLs
         env:
-          GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS: ${{ inputs.timeout_ms || '45000' }}
+          GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS: ${{ inputs.timeout_ms || '90000' }}
           GENDOWNLOAD_DIAGNOSTIC_REPORT: /tmp/gendownload-diagnostic.json
+          GENDOWNLOAD_DIAGNOSTIC_URL_1: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_YOUTUBE_SHORT_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_URL_2: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_YOUTUBE_VIDEO_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_URL_3: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_TIKTOK_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_URL_4: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_INSTAGRAM_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_URL_5: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_FACEBOOK_URL }}
         run: node scripts/gendownload-diagnostic.js
       - name: Upload sanitized diagnostic report
         if: always()
