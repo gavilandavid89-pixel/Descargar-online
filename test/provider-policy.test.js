@@ -289,7 +289,7 @@ test('los proveedores alternativos no inventan que una calidad tiene audio', () 
     const genEnd = source.indexOf('async function ', genStart + 10);
     const genBlock = source.slice(genStart, genEnd);
     assert.match(genBlock, /format\?\.hasAudio === false/);
-    assert.match(genBlock, /format\?\.hasAudio === true \? true : null/);
+    assert.match(genBlock, /typeof format\?\.hasAudio === 'boolean' \? format\.hasAudio/);
     const cobaltStart = source.indexOf("extractionProvider: 'cobalt'");
     const cobaltBlock = source.slice(Math.max(0, cobaltStart - 700), cobaltStart);
     assert.match(cobaltBlock, /hasAudio: typeof payload\.hasAudio === 'boolean' \? payload\.hasAudio : null/);
@@ -861,7 +861,7 @@ test('las opciones de audio de /api/formats reciben un token vinculado a la URL 
     const routeEnd = source.indexOf('function validHeight(', routeStart);
     assert.ok(routeStart >= 0 && routeEnd > routeStart);
     const route = source.slice(routeStart, routeEnd);
-    assert.match(route, /audioFormats:\s*deduplicateAudioFormats\(data\.audioFormats\)\.map\(format\s*=>\s*\{/);
+    assert.match(route, /audioFormats:\s*\(selectedProvider === 'gendownload' \? data\.audioFormats : deduplicateAudioFormats\(data\.audioFormats\)\)\.map\(format\s*=>\s*\{/);
     assert.match(route, /providerContext\?\.providerAudioFormats\?\.find/);
     assert.match(route, /String\(item\.formatId\) === String\(format\.formatId\)/);
     assert.match(route, /toPublicAudioFormat\(format, url, providerAudioFormat, data\.title, selectedProvider, diagnosticId\)/);
