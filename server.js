@@ -13,7 +13,7 @@ const { isFragmentedMp4 } = require('./mp4-container');
 const { getPlatformProviderPolicy, getProviderForOption } = require('./platform-provider-policy');
 const { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight } = require('./media-quality');
 const { isAllowedGenDownloadStreamUrl: isAllowedGenDownloadStreamUrlPolicy, isAllowedGenDownloadMediaHost, describeProviderPayloadShape } = require('./gendownload-policy');
-const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
+const { getQualityHeight, getQualityCategory, getQualityLabel, isNullQualityVideoFormat, isUnverifiedAudioVideoFormat, isUnclassifiedQualityFormat, isAdvertisableVideoFormat, isMergeFallbackVideoFormat, mayContainMuxedVideo, getSelectableVideoFormats, isSelectableVideoFormat, selectExactVideoFormat, selectQualityCategories, isFormatInQualityCategory } = require('./download-quality-policy');
 const { createSemaphore } = require('./yt-dlp-semaphore');
 const { getMp3ProcessingMode } = require('./audio-processing-policy');
 const { createResourceAdmissionController } = require('./resource-admission');
@@ -210,6 +210,53 @@ function buildPublicDownloadOptions(internalFormats, publicFormats, unresolvedCa
         }));
     }
     return options;
+}
+
+function logPlatformFormatSelection(platform, providerOption, provider, rawFormats, internalFormats, publicFormats) {
+    if (!['instagram', 'xvideos', 'x'].includes(platform)) return;
+    const raw = Array.isArray(rawFormats) ? rawFormats : [];
+    const selectable = Array.isArray(internalFormats) ? internalFormats : [];
+    const selected = selectQualityCategories(selectable, raw, platform);
+    const selectableIds = new Set(selectable.map(format => String(format.formatId)));
+    const candidates = raw.slice(0, 30).map(format => {
+        const id = String(format?.formatId || '');
+        return {
+            formatId: id.slice(0, 80),
+            width: Number(format?.width || 0) || null,
+            height: Number(format?.height || 0) || null,
+            quality: String(format?.quality || '').slice(0, 40) || null,
+            qualityLabel: String(format?.qualityLabel || '').slice(0, 40) || null,
+            formatNote: String(format?.formatNote || '').slice(0, 60) || null,
+            ext: String(format?.ext || '').slice(0, 12),
+            vcodec: String(format?.vcodec || '').slice(0, 50),
+            acodec: String(format?.acodec || '').slice(0, 50),
+            hasAudio: typeof format?.hasAudio === 'boolean' ? format.hasAudio : null,
+            canCombineAudio: format?.canCombineAudio === true,
+            videoEvidenceVerified: format?.videoEvidenceVerified === true,
+            qualityUnverified: format?.qualityUnverified === true,
+            qualityCategory: getQualityCategory(format),
+            selectable: selectableIds.has(id),
+            advertisable: isAdvertisableVideoFormat(format),
+            mergeFallback: isMergeFallbackVideoFormat(format),
+            unverifiedAudio: isUnverifiedAudioVideoFormat(format),
+            unclassified: isUnclassifiedQualityFormat(format),
+            nullQuality: isNullQualityVideoFormat(format),
+            mayContainMuxedVideo: mayContainMuxedVideo(format)
+        };
+    });
+    console.info('[platform format selection diagnostic]', JSON.stringify({
+        platform, providerOption, provider,
+        rawFormatCount: raw.length,
+        selectableFormatCount: selectable.length,
+        publicFormatCount: Array.isArray(publicFormats) ? publicFormats.length : 0,
+        selectedCategories: Object.fromEntries(Object.entries(selected).map(([category, format]) => [
+            category, { formatId: String(format.formatId || '').slice(0, 80), qualityHeight: Number(format.qualityHeight || 0) }
+        ])),
+        unresolvedBlockerCount: raw.filter(format =>
+            !selectableIds.has(String(format?.formatId || '')) && mayContainMuxedVideo(format)
+        ).length,
+        candidates
+    }));
 }
 
 function updateDownloadJob(jobId, patch) {
@@ -1735,6 +1782,7 @@ app.post('/api/info', async (req, res) => {
             ? (data.mediaType === 'image' ? data.formats : internalFormats.filter(isAdvertisableVideoFormat))
                 .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider))
             : [];
+        logPlatformFormatSelection(platform, providerOption, selectedProvider, data.formats, internalFormats, publicFormats);
         const publicData = Array.isArray(data.formats)
             ? {
                 ...data, extractionProvider: undefined,
@@ -2762,6 +2810,7 @@ app.post('/api/formats', async (req, res) => {
             ? data.formats.map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider))
             : internalFormats.filter(isAdvertisableVideoFormat)
                 .map(format => toPublicFormat(format, data.duration, url, diagnosticId, extractionProvider));
+        logPlatformFormatSelection(platform, providerOption, selectedProvider, data.formats, internalFormats, publicFormats);
         const publicData = {
             ...data,
             extractionProvider: undefined,
