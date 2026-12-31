@@ -137,10 +137,7 @@ function summarizeHealth(result) {
         health: {
             ok: typeof data.ok === 'boolean' ? data.ok : null,
             status: typeof data.status === 'string' ? data.status : null,
-            queue: queue ? {
-                running: numberOrNull(queue.running),
-                waiting: numberOrNull(queue.waiting)
-            } : null,
+            queue: queue ? safeScalarObject(queue) : null,
             proxyPool: proxy ? safeScalarObject(proxy) : null,
             topLevelKeys: Object.keys(data)
         }
@@ -181,8 +178,8 @@ function summarizeExtraction(name, result) {
         }
         const rawLabel = String(format?.label || format?.quality || '');
         const safeLabel = rawLabel
-            .replace(/https?:\/\/[^\\s"'<>]+/gi, '[redacted-url]')
-            .replace(/[?&][^\\s"'<>]+/g, '?[redacted-query]')
+            .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
+            .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
             .slice(0, 60);
         return {
             index, type: type.slice(0, 20), normalizedKind: normalizedKind || 'unknown',
@@ -221,7 +218,8 @@ function summarizeExtraction(name, result) {
             hostRejections,
             missingLabelCount: formatInventory.filter(item => !item.label).length,
             missingExtensionCount: formatInventory.filter(item => !item.ext).length,
-            missingDimensionsCount: formatInventory.filter(item => !item.hasWidth || !item.hasHeight).length,
+            missingVideoDimensionsCount: formatInventory.filter(item =>
+                item.normalizedKind === 'video' && (!item.hasWidth || !item.hasHeight)).length,
             missingExactAndApproxSizeCount: formatInventory.filter(item => !item.hasExactSize && !item.hasApproxSize).length,
             formats: formatInventory
         }
