@@ -1126,10 +1126,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         timedOutStage = 'total_timeout';
         controller.abort(new Error('GenDownload superó el límite total de ' + timeoutMs + ' ms.'));
     }, timeoutMs);
-    const headerTimer = setTimeout(() => {
-        timedOutStage = 'response_headers_timeout';
-        controller.abort(new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.'));
-    }, headerTimeoutMs);
+    let headerTimer = null;
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
         if (signal.aborted) controller.abort();
@@ -1155,6 +1152,10 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         console.info('[gendownload extraction admitted]', JSON.stringify({
             platform, queueMs, ...genDownloadExtractionSemaphore.getStats()
         }));
+        headerTimer = setTimeout(() => {
+            timedOutStage = 'response_headers_timeout';
+            controller.abort(new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.'));
+        }, headerTimeoutMs);
         const response = await fetch('https://gendownload.com/api/extract', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', accept: 'application/json' },
