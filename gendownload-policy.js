@@ -18,25 +18,49 @@ function isAllowedGenDownloadMediaHost(hostname) {
     return MEDIA_HOST_SUFFIXES.some(domain => host === domain || host.endsWith('.' + domain));
 }
 
-function isAllowedGenDownloadStreamUrl(value) {
-    try {
-        const parsed = new URL(value);
-        const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-            !isAllowedGenDownloadMediaHost(hostname)) return false;
-
-        // Signed GenDownload links have a strict endpoint/token contract.
-        // Known social media CDNs may be returned directly by the extraction API.
-        if (hostname === 'gendownload.com' || hostname.endsWith('.gendownload.com')) {
-            if (!['gendownload.com', 'dl.gendownload.com'].includes(hostname)) return false;
-            return parsed.pathname === '/api/stream' &&
-                Boolean(parsed.searchParams.get('t')) &&
-                /^\d+$/.test(parsed.searchParams.get('i') || '');
+function inspectGenDownloadStreamUrl(value) {
+    const raw = String(value || '');
+    if (!raw.trim()) return { allowed: false, host: null, protocol: null, reason: 'missing_url' };
+    let parsed;
+    try { parsed = new URL(raw); }
+    catch { return { allowed: false, host: null, protocol: null, reason: 'malformed_url' }; }
+    const hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    const protocol = parsed.protocol;
+    if (protocol !== 'https:') return { allowed: false, host: hostname || null, protocol, reason: 'https_required' };
+    if (parsed.username || parsed.password) return { allowed: false, host: hostname || null, protocol, reason: 'credentials_not_allowed' };
+    if (!isAllowedGenDownloadMediaHost(hostname)) return { allowed: false, host: hostname || null, protocol, reason: 'host_not_allowlisted' };
+    if (hostname === 'gendownload.com' || hostname.endsWith('.gendownload.com')) {
+        if (!['gendownload.com', 'dl.gendownload.com'].includes(hostname) ||
+            parsed.pathname !== '/api/stream' || !parsed.searchParams.get('t') ||
+            !/^\d+$/.test(parsed.searchParams.get('i') || '')) {
+            return { allowed: false, host: hostname, protocol, reason: 'invalid_gendownload_stream_endpoint' };
         }
-        return true;
-    } catch {
-        return false;
     }
+    return { allowed: true, host: hostname, protocol, reason: null };
+}
+
+function isAllowedGenDownloadStreamUrl(value) {
+    return inspectGenDownloadStreamUrl(value).allowed;
+}
+
+function getGenDownloadFormatType(format) {
+    if (!format || typeof format !== 'object') return '';
+    for (const candidate of [format.type, format.kind, format.mediaType, format.media_type,
+        format.mimeType, format.mime_type, format.contentType, format.content_type]) {
+        const value = String(candidate || '').trim().toLowerCase();
+        if (value === 'video' || value.startsWith('video/')) return 'video';
+        if (value === 'audio' || value.startsWith('audio/')) return 'audio';
+    }
+    const videoCodec = String(format.vcodec || format.videoCodec || format.video_codec || '').trim().toLowerCase();
+    const audioCodec = String(format.acodec || format.audioCodec || format.audio_codec || '').trim().toLowerCase();
+    const label = [format.label, format.quality, format.resolution, format.format_note, format.formatNote]
+        .filter(value => value !== undefined && value !== null).join(' ').trim();
+    const hasVideoDimensions = Number(format.width || format.videoWidth || format.resolutionWidth || 0) > 0 ||
+        Number(format.height || format.videoHeight || format.resolutionHeight || 0) > 0;
+    const hasVideoLabel = /\b(?:\d{3,4}\s*p|\d{3,4}\s*[x×]\s*\d{3,4}|4k|2k)\b/i.test(label) || /\bvideo\b/i.test(label);
+    if ((videoCodec && videoCodec !== 'none' && videoCodec !== 'unknown') || hasVideoDimensions || hasVideoLabel) return 'video';
+    if ((audioCodec && audioCodec !== 'none' && audioCodec !== 'unknown') || /\baudio\b/i.test(label)) return 'audio';
+    return '';
 }
 
 
@@ -64,5 +88,7 @@ function describeProviderPayloadShape(value, path = 'root', output = [], limit =
 module.exports = {
     isAllowedGenDownloadMediaHost,
     isAllowedGenDownloadStreamUrl,
+    inspectGenDownloadStreamUrl,
+    getGenDownloadFormatType,
     describeProviderPayloadShape
 };
