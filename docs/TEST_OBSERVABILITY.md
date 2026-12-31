@@ -40,6 +40,17 @@ La captura del archivo de log presupone que el proceso servidor escribe en un ar
 - No convertir una prueba fallida en exitosa mediante filtros de logs o cambios de expectativas.
 - Mantener separados los fallos del sistema bajo prueba, los fallos del entorno de prueba y los límites de observabilidad.
 
+## Clasificación independiente por proveedor
+
+Los informes de soporte deben mostrar el estado global de la plataforma y, por separado, el estado de yt-dlp y GenDownload. Un resultado global `SUPPORTED` puede deberse a que solo uno de los proveedores funciona; nunca debe presentarse como prueba de que ambos funcionan.
+
+- `supported`: al menos una muestra distinta tuvo extracción utilizable (o descarga verificada, según la prueba).
+- `unsupported`: al menos dos enlaces distintos fueron rechazados explícitamente como incompatibles por ese proveedor.
+- `inconclusive`: timeouts, 403/429, 5xx, restricciones de acceso, formatos ausentes o errores ambiguos.
+- El estado global solo es `unsupported` cuando ambos proveedores rechazan explícitamente todos los enlaces distintos requeridos.
+
+Los resúmenes de auditoría imprimen ahora `yt-dlp=...` y `GenDownload=...` junto al estado global.
+
 ## Seguridad
 
 No registrar URLs completas, parámetros firmados, credenciales, cookies, cabeceras de autorización ni cuerpos binarios. Conservar host, método, estado, duración, identificadores no secretos, estructura y metadatos suficientes para reconstruir el flujo. Cualquier dato redactado debe identificarse como redactado, sin sustituirlo por un valor inventado.
