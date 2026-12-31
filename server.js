@@ -3267,7 +3267,10 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 console.warn('[provider audio stream host rejected]', JSON.stringify({
                     host: redirectPolicy.host, reason: redirectPolicy.reason, redirectCount: redirects
                 }));
-                throw new Error('El host de redirección del audio no está permitido.');
+                const error = new Error('El host de redirección del audio no está permitido.');
+                error.code = 'GENDOWNLOAD_REDIRECT_HOST_NOT_ALLOWED';
+                error.permanent = true;
+                throw error;
             }
             await assertPublicHttpsUrl(current);
             const connectTimeout = createTimeoutSignal(signal, 120000);
@@ -3329,6 +3332,7 @@ function openGenDownloadAudioStream(url, signal, onRetry) {
                 error.permanent = true;
                 throw error;
             }
+            output.contentType = response.headers.get('content-type') || null;
             return { response, sourceHost: new URL(current).hostname };
         }
         throw new Error('No se pudo resolver el enlace de audio del proveedor.');
@@ -3866,7 +3870,9 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('X-Audio-Provider', audioProvider);
         res.setHeader('X-Download-Provider', audioProvider);
         const ext = String(selected.ext || '').match(/^[a-z0-9]{1,8}$/i)?.[0] || 'bin';
-        const sourcePath = path.join(tempDir, 'source.' + ext), outputPath = path.join(tempDir, 'audio.mp3');
+        let sourcePath = path.join(tempDir, 'source.' + ext);
+        let sourceExt = ext;
+        const outputPath = path.join(tempDir, 'audio.mp3');
         if (audioProvider === 'gendownload') {
             let providerFormat = hasStoredGenDownloadSource
                 ? { ...selected, url: tokenEntry.providerUrl }
@@ -3875,6 +3881,20 @@ app.post('/api/download-audio', async (req, res) => {
             const result = await downloadGenDownloadAudio(providerFormat.url, sourcePath, controller.signal, {
                 platform, formatId: selected.formatId
             });
+            if (!selected.ext && result.contentType) {
+                const audioExtensionByMime = {
+                    'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac',
+                    'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/wav': 'wav',
+                    'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/webm': 'webm'
+                };
+                const detectedAudioExtension = audioExtensionByMime[result.contentType.split(';')[0].trim().toLowerCase()];
+                if (detectedAudioExtension) {
+                    const correctedPath = path.join(tempDir, 'source.' + detectedAudioExtension);
+                    await fs.promises.rename(sourcePath, correctedPath);
+                    sourcePath = correctedPath;
+                    sourceExt = detectedAudioExtension;
+                }
+            }
             console.info('[audio provider download]', JSON.stringify({
                 provider: 'gendownload', platform, ext: selected.ext || null,
                 bytes: result.bytes, sourceHost: result.sourceHost
@@ -3893,7 +3913,7 @@ app.post('/api/download-audio', async (req, res) => {
         const sourceProbe = await probeMedia(sourcePath, { operation: 'audio-source-validation' });
         if (!sourceProbe.audio) throw new Error('El archivo seleccionado no contiene una pista de audio válida.');
         updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'preparando audio', percent: 85 });
-        const mp3Mode = getMp3ProcessingMode(sourceProbe, selected.ext);
+        const mp3Mode = getMp3ProcessingMode(sourceProbe, sourceExt);
         let finalPath = outputPath;
         let finalProbe;
         if (mp3Mode === 'passthrough') {
