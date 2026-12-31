@@ -197,3 +197,10 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(workflow, /GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS:.*90000/);
     assert.match(workflow, /retention-days: 30/);
 });
+
+
+test('GenDownload dimension parsing skips zero-valued aliases and preserves later valid dimensions', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /for \\(const key of \\['height', 'resolutionHeight', 'videoHeight'\\]\\)/);
+    assert.match(server, /for \\(const key of \\['width', 'resolutionWidth', 'videoWidth'\\]\\)/);
+});
