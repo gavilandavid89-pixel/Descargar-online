@@ -1229,17 +1229,23 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const kind = getGenDownloadFormatTypePolicy(format);
             return {
                 index, kind: kind || 'unknown',
-                declaredType: String(format?.type || format?.kind || format?.mime_type || format?.mimeType || '').slice(0, 80) || null,
+                declaredType: String(format?.type || format?.kind || format?.mime || format?.mime_type || format?.mimeType || format?.contentType || '').slice(0, 80) || null,
                 keys: Object.keys(format || {}),
                 urlPresent: Boolean(format?.url), urlHost: urlInfo.host,
                 urlProtocol: urlInfo.protocol, urlAllowed: urlInfo.allowed,
                 urlRejectionReason: urlInfo.reason,
-                hasLabel: Boolean([format?.label, format?.quality, format?.resolution].some(value => value != null && String(value).trim())),
-                ext: String(format?.ext || '').slice(0, 12) || null,
+                hasLabel: Boolean([format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote].some(value => value != null && String(value).trim())),
+                ext: String(format?.ext || format?.extension || '').slice(0, 12) || null,
                 hasWidth: ['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'].some(key => Number(format?.[key]) > 0),
                 hasHeight: ['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'].some(key => Number(format?.[key]) > 0),
+                hasNormalizedWidth: getFormatWidth(format) > 0,
+                hasNormalizedHeight: getFormatHeight(format) > 0,
                 hasFilesize: getFormatFilesize(format) != null,
-                hasApproxFilesize: getFormatApproxFilesize(format) != null
+                hasApproxFilesize: getFormatApproxFilesize(format) != null,
+                hasBitrate: getFormatBitrateKbps(format) > 0,
+                hasFps: ['fps', 'frameRate', 'framerate', 'frame_rate', 'frame_rate_fps'].some(key => Number(format?.[key]) > 0),
+                hasVideoCodec: Boolean(format?.vcodec || format?.videoCodec || format?.video_codec),
+                hasAudioCodec: Boolean(format?.acodec || format?.audioCodec || format?.audio_codec)
             };
         });
         console.info('[gendownload format inventory]', JSON.stringify({
