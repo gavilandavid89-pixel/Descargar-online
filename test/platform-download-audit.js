@@ -4,6 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { classifyPlatformSupport, fingerprintDistinctUrl } = require('../platform-support-classifier');
+const { getGenDownloadFormatType, inspectGenDownloadStreamUrl } = require('../gendownload-policy');
+const { auditGenDownloadFormats, getGenDownloadFormatHeight } = require('../gendownload-format-audit');
 
 const CASES = [
   ['x', 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'],
@@ -168,18 +170,24 @@ async function callGenDownload(url) {
 }
 function chooseGenVideoFormat(payload) {
   const formats = Array.isArray(payload && payload.formats) ? payload.formats : [];
-  const videos = formats.filter(format =>
-    format && String(format.type || '').toLowerCase() === 'video' &&
-    typeof format.url === 'string' && /^https:\/\//i.test(format.url));
-  if (!videos.length) return { format: null, basis: 'no_video_format' };
-  const withHeight = videos.map((format, index) => {
-    const label = String(format.label || '');
-    const match = label.match(/(?:^|\D)(\d{3,4})\s*p(?:\b|$)/i);
-    return { format, index, height: match ? Number(match[1]) : null };
-  }).filter(item => item.height !== null)
+  const formatAudit = auditGenDownloadFormats(formats);
+  const videos = formats.map((format, index) => ({
+    format, index, kind: getGenDownloadFormatType(format),
+    urlPolicy: inspectGenDownloadStreamUrl(format?.url),
+    height: getGenDownloadFormatHeight(format)
+  })).filter(item => item.kind === 'video' && item.urlPolicy.allowed);
+  if (!videos.length) return { format: null, basis: 'no_usable_video_format', formatAudit };
+  const withHeight = videos.filter(item => item.height > 0)
     .sort((a, b) => b.height - a.height || a.index - b.index);
-  if (withHeight.length) return { format: withHeight[0].format, basis: 'highest_explicit_label_height' };
-  return { format: videos[0], basis: videos.length === 1 ? 'single_provider_video_option' : 'provider_order_first_unlabeled_option' };
+  if (withHeight.length) return {
+    format: withHeight[0].format, basis: 'highest_known_height', formatAudit,
+    selectedProviderIndex: withHeight[0].index, selectedHeight: withHeight[0].height
+  };
+  return {
+    format: videos[0].format,
+    basis: videos.length === 1 ? 'single_provider_video_option' : 'provider_order_first_unlabeled_option',
+    formatAudit, selectedProviderIndex: videos[0].index, selectedHeight: null
+  };
 }
 async function tryGenDownload(url, dir) {
   const extracted = await callGenDownload(url);
@@ -192,12 +200,12 @@ async function tryGenDownload(url, dir) {
   }
   const choice = chooseGenVideoFormat(extracted.payload);
   const format = choice.format;
-  const offeredVideoFormats = Array.isArray(extracted.payload && extracted.payload.formats)
-    ? extracted.payload.formats.filter(item => item && String(item.type || '').toLowerCase() === 'video').length
-    : 0;
+  const formatAudit = choice.formatAudit;
+  const offeredVideoFormats = formatAudit.usableVideoFormatCount;
   if (!format) return {
-    extractionStatus: 'ok', downloadStatus: 'no_video_format',
-    offeredVideoFormats, elapsedMs: extracted.elapsedMs, providerResponse: extracted.payload || null
+    extractionStatus: 'ok', downloadStatus: 'no_usable_video_format',
+    offeredVideoFormats, formatAudit, elapsedMs: extracted.elapsedMs,
+    providerResponse: extracted.payload || null
   };
   const output = path.join(dir, 'gendownload-sample.mp4');
   const media = await spawnBounded(process.env.FFMPEG_BINARY || 'ffmpeg', [
@@ -209,15 +217,18 @@ async function tryGenDownload(url, dir) {
     const detail = media.error || media.stderr || (media.timedOut ? 'timeout_' + GEN_MEDIA_TIMEOUT + 'ms' : 'exit_' + media.code);
     return {
       extractionStatus: 'ok', downloadStatus: media.timedOut ? 'timeout' : (isRateOrAccessBlock(detail) ? 'blocked' : 'failed'),
-      elapsedMs: extracted.elapsedMs, error: detail, providerLog: redact(media.stderr), providerResponse: extracted.payload || null
+      selectedProviderIndex: choice.selectedProviderIndex, selectedHeight: choice.selectedHeight,
+      formatAudit, elapsedMs: extracted.elapsedMs, error: detail, providerLog: redact(media.stderr), providerResponse: extracted.payload || null
     };
   }
   const verified = await verifyVideo(output);
   return {
     extractionStatus: 'ok', downloadStatus: verified.ok ? 'downloaded' : 'invalid_file',
-    elapsedMs: extracted.elapsedMs, label: String(format.label || '').slice(0, 80),
-    selectionBasis: choice.basis, offeredVideoFormats,
-    ext: String(format.ext || '').slice(0, 12), providerLog: redact(media.stderr), providerResponse: extracted.payload || null, ...verified
+    elapsedMs: extracted.elapsedMs, label: String(format.label || format.format_note || '').slice(0, 80),
+    selectionBasis: choice.basis, selectedProviderIndex: choice.selectedProviderIndex,
+    selectedHeight: choice.selectedHeight, offeredVideoFormats, formatAudit,
+    ext: String(format.ext || format.extension || '').slice(0, 12),
+    providerLog: redact(media.stderr), providerResponse: extracted.payload || null, ...verified
   };
 }
 (async () => {
