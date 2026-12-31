@@ -52,6 +52,13 @@ No se registran URLs completas, rutas firmadas, tokens ni parámetros de consult
 - El tipo puede normalizarse desde MIME/códecs/dimensiones/etiqueta o, como último recurso, desde una extensión multimedia explícita. Una URL sin tipo ni extensión sigue sin clasificarse.
 - Los formatos MKV, MPEG-TS, AVI, FLV, 3GP, MPEG y OGV se admiten cuando su extensión/MIME corresponde a un contenedor de vídeo compatible. Si la extensión original falta, se deriva de un MIME de vídeo explícito recibido durante la transferencia.
 
+### Redirecciones durante la descarga
+
+- La allowlist HTTPS se aplica también a cada salto de redirección, tanto para vídeo como para audio; no basta con que la URL inicial sea de GenDownload.
+- Un host de redirección rechazado se registra por hostname y motivo, sin guardar la URL. No se permite automáticamente por ser un destino público.
+- El host CDN final se conserva en los registros de transferencia para poder verificar si falta una familia legítima en la allowlist.
+- Cuando el proveedor omite la extensión de audio, se deriva únicamente de un MIME de audio explícito; no se asume MP3/M4A sin evidencia.
+
 ### Política de hosts
 
 La lista de hosts permitidos sigue siendo estricta. La API documenta que algunos formatos devuelven enlaces CDN directos y otros enlaces de streaming. Por tanto, no se debe asumir que todos los enlaces usan `gendownload.com`, ni permitir cualquier host.
