@@ -891,7 +891,7 @@ function normalizeFormats(output, platform = '') {
         sizeVerified: false
     }));
 
-    if (platform === 'xvideos') {
+    if (platform === 'xvideos' || platform === 'instagram') {
         console.info('[yt-dlp format inventory]', JSON.stringify({
             platform,
             rawFormatCount: all.length,
