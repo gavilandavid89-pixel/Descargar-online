@@ -54,7 +54,7 @@ function safeUrl(value) {
 function redact(value) {
   return String(value || '')
     .replace(/https?:\/\/[^\s'"<>]+/gi, match => {
-      try { const u = new URL(match); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); }
+      try { const u = new URL(match); return u.origin + '/[path-redacted]' + (u.search ? '?[query-redacted]' : ''); }
       catch { return '[url-redacted]'; }
     })
     .replace(/(cookie|authorization|token|signature|password|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]');
@@ -63,7 +63,7 @@ function sanitizeRecord(value, key = '') {
   if (/(^|_)(cookie|cookies|authorization|token|signature|password|api[_-]?key|secret)(_|$)/i.test(key)) return '[redacted]';
   if (typeof value === 'string') {
     if (/(^|_)(url|uri|manifest)(_|$)/i.test(key)) {
-      try { const u = new URL(value); return u.origin + u.pathname + (u.search ? '?[query-redacted]' : ''); } catch {}
+      try { const u = new URL(value); return u.origin + '/[path-redacted]' + (u.search ? '?[query-redacted]' : ''); } catch {}
     }
     return redact(value);
   }
