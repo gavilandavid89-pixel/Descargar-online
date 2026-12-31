@@ -68,6 +68,16 @@ La revisión encontró estas brechas respecto de la separación anterior:
 
 Estos hallazgos son brechas de implementación, no excepciones a la regla. No se debe declarar conformidad hasta retirar las llamadas no permitidas y verificar con pruebas que fallen si se invoca yt-dlp o GenDownload desde metadatos/perfiles/transcripción. Las pruebas de descarga normal deben seguir verificando Opción 1 = yt-dlp y Opción 2 = GenDownload, sin cambios.
 
+## Conservación de formatos originales de GenDownload (Opción 2)
+
+- Cada entrada de vídeo o audio de la primera respuesta con un enlace HTTPS permitido se conserva como recurso independiente.
+- No se deduplican entradas por igualdad de etiqueta, resolución, códec, tamaño u otros metadatos: dos índices originales pueden representar enlaces distintos aunque sus datos visibles coincidan.
+- La falta de resolución, tamaño, bitrate, FPS, códec, etiqueta o información de audio no invalida por sí sola un enlace original. Se muestra como dato no disponible y no se inventa una calidad.
+- Opción 2 presenta las entradas originales del proveedor en su orden original; no las convierte artificialmente en categorías de Opción 1.
+- Cada descarte por tipo no reconocible, URL ausente o política de host/HTTPS queda registrado con índice, host, campos y motivo, sin URL ni parámetros firmados.
+- La lista de hosts permitidos no se amplía de forma genérica. Un CDN nuevo se incorpora solo después de identificar el host real en una respuesta de GenDownload y verificar que es un dominio multimedia legítimo.
+- Los tamaños aproximados se conservan y se presentan como aproximados; nunca se mezclan con tamaños exactos.
+
 ## Pruebas obligatorias
 
 - Opción 1 debe confirmar que se utilizó yt-dlp; Opción 2 debe confirmar que se utilizó GenDownload.
