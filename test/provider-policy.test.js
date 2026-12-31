@@ -363,7 +363,8 @@ test('Opción 1 conserva las categorías y Opción 2 muestra metadatos originale
     assert.match(ui, /youtubeFormatsPollTimer = setInterval/);
     assert.match(ui, /fa-circle-notch fa-spin text-2xl text-amber-200/);
     assert.match(ui, /const details = \[\]/);
-    assert.match(ui, /distinctProviderOptions\.forEach/);
+    assert.match(ui, /providerOptions\.forEach\(format =>/);
+    assert.doesNotMatch(ui, /distinctProviderOptions|seenProviderVariants/);
     assert.match(ui, /format\.technicalExtras/);
 });
 
@@ -427,8 +428,10 @@ test('la interfaz no duplica variantes porque el servidor entrega un formato por
 
 test('GenDownload de YouTube dispone de hasta 120 segundos por defecto', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((source.match(/GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| '120000'/g) || []).length, 1, 'el timeout real debe usar 120 segundos');
-    assert.match(source, /Math\.max\(4000, Math\.min\(120000, configuredYoutubeTimeout\)\)/);
+    assert.match(source, /GENDOWNLOAD_TIMEOUT_MS \|\| '120000'/);
+    assert.match(source, /GENDOWNLOAD_YOUTUBE_TIMEOUT_MS \|\| String\(configuredGlobalTimeout\)/);
+    assert.match(source, /Math\.max\(4000, Math\.min\(120000, defaultTimeout\)\)/);
+    assert.match(source, /GENDOWNLOAD_HEADER_TIMEOUT_MS \|\| '90000'/);
 });
 
 test('los botones de audio y transcripción comparten la tarjeta del resultado', () => {
@@ -678,7 +681,8 @@ test('GenDownload conserva labels, dimensiones y tamaños originales, incluidos 
     const helper = source.slice(start, end);
     assert.match(helper, /rawField\(\['width'\]/);
     assert.match(helper, /rawField\(\['height'\]/);
-    assert.match(helper, /rawField\(\['filesize'\]/);
+    assert.match(helper, /rawField\(\['filesize', 'fileSize'/);
+    assert.match(helper, /filesize_approx/);
     assert.match(helper, /width !== undefined/);
     assert.match(helper, /filesize !== undefined/);
     const genStart = source.indexOf('async function getGenDownloadInfo(');
@@ -811,7 +815,8 @@ test('cada proveedor de extracción dispone de su propio límite de 120 segundos
     const ytStart = source.indexOf("console.info('[extractor attempt]'", providerStart);
     const ytEnd = source.indexOf('output = JSON.parse(result.stdout)', ytStart);
     assert.ok(providerStart >= 0 && ytStart > providerStart && ytEnd > ytStart);
-    assert.match(source.slice(providerStart, ytStart), /getGenDownloadInfo\(url, platform, signal, \{ timeoutMs: 120000, diagnosticId \}\)/);
+    assert.match(source.slice(providerStart, ytStart), /getGenDownloadInfo\(url, platform, signal, \{ diagnosticId \}\)/);
+    assert.match(source, /GENDOWNLOAD_TIMEOUT_MS \|\| '120000'/);
     assert.match(source.slice(ytStart, ytEnd), /runYtDlp\(extractArgs, \{ timeoutMs: 120000, signal \}\)/);
 });
 
