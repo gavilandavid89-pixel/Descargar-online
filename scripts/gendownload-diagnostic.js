@@ -2,20 +2,33 @@
 
 const https = require('node:https');
 const fs = require('node:fs');
+const { inspectGenDownloadStreamUrl, getGenDownloadFormatType } = require('../gendownload-policy');
 
 const BASE_URL = 'https://gendownload.com';
-const DEFAULT_TIMEOUT_MS = Math.max(5000, Math.min(90000,
-    Number.parseInt(process.env.GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS || '45000', 10) || 45000));
+// TikTok has succeeded in production after roughly 69s. Do not make the
+// upstream diagnostic fail early at 45s and misclassify a slow success.
+const DEFAULT_TIMEOUT_MS = Math.max(5000, Math.min(120000,
+    Number.parseInt(process.env.GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS || '90000', 10) || 90000));
+const youtubeShort = process.env.GENDOWNLOAD_DIAGNOSTIC_URL_1 ||
+    'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb';
+const tiktokPost = process.env.GENDOWNLOAD_DIAGNOSTIC_URL_3 ||
+    'https://vt.tiktok.com/ZSsobmdrG/';
 const VIDEO_CASES = [
+    { name: 'youtube-short-attempt-1', url: youtubeShort },
+    { name: 'youtube-short-attempt-2', url: youtubeShort },
     {
-        name: 'youtube-short-xgds',
-        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_1 ||
-            'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb'
+        name: 'youtube-video',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_2 || 'https://youtube.com/watch?v=jA0s0xSOGek'
+    },
+    { name: 'tiktok-post-attempt-1', url: tiktokPost },
+    { name: 'tiktok-post-attempt-2', url: tiktokPost },
+    {
+        name: 'instagram-reel',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_4 || 'https://www.instagram.com/share/EMDkDyBbd'
     },
     {
-        name: 'youtube-video-ja0s',
-        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_2 ||
-            'https://youtube.com/watch?v=jA0s0xSOGek'
+        name: 'facebook-reel',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_5 || 'https://www.facebook.com/share/r/1A5uXubex3/'
     }
 ];
 
@@ -156,10 +169,38 @@ function summarizeExtraction(name, result) {
     const data = result.json && typeof result.json === 'object' ? result.json : {};
     const formats = Array.isArray(data.formats) ? data.formats : [];
     const typeCounts = {};
-    for (const format of formats) {
+    const hostRejections = {};
+    const formatInventory = formats.map((format, index) => {
         const type = String(format?.type || 'missing').toLowerCase();
         typeCounts[type] = (typeCounts[type] || 0) + 1;
-    }
+        const urlInfo = inspectGenDownloadStreamUrl(String(format?.url || ''));
+        const normalizedKind = getGenDownloadFormatType(format);
+        if (!urlInfo.allowed) {
+            const key = urlInfo.host || '(sin host) ' + urlInfo.reason;
+            hostRejections[key] = (hostRejections[key] || 0) + 1;
+        }
+        const rawLabel = String(format?.label || format?.quality || '');
+        const safeLabel = rawLabel
+            .replace(/https?:\/\/[^\\s"'<>]+/gi, '[redacted-url]')
+            .replace(/[?&][^\\s"'<>]+/g, '?[redacted-query]')
+            .slice(0, 60);
+        return {
+            index, type: type.slice(0, 20), normalizedKind: normalizedKind || 'unknown',
+            label: safeLabel || null, ext: String(format?.ext || '').slice(0, 12) || null,
+            keys: Object.keys(format || {}).filter(key => key !== 'url').slice(0, 30),
+            hasUrl: Boolean(format?.url), urlHost: urlInfo.host,
+            urlAllowedByApp: urlInfo.allowed, urlRejectionReason: urlInfo.reason,
+            hasWidth: Number(format?.width || 0) > 0, hasHeight: Number(format?.height || 0) > 0,
+            hasExactSize: Number(format?.filesize || 0) > 0,
+            hasApproxSize: Number(format?.filesize_approx || 0) > 0,
+            hasBitrate: Number(format?.bitrate || format?.bitrateKbps || format?.tbr || 0) > 0,
+            hasFps: Number(format?.fps || format?.frameRate || 0) > 0,
+            hasVideoCodec: Boolean(format?.vcodec || format?.videoCodec),
+            hasAudioCodec: Boolean(format?.acodec || format?.audioCodec)
+        };
+    });
+    const acceptedVideo = formatInventory.filter(item => item.normalizedKind === 'video' && item.urlAllowedByApp).length;
+    const acceptedAudio = formatInventory.filter(item => item.normalizedKind === 'audio' && item.urlAllowedByApp).length;
     return {
         name,
         ...withoutJson(result),
@@ -173,13 +214,16 @@ function summarizeExtraction(name, result) {
             durationType: data.duration === null ? 'null' : typeof data.duration,
             formatCount: formats.length,
             formatTypeCounts: typeCounts,
-            formats: formats.slice(0, 30).map((format) => ({
-                type: String(format?.type || 'missing').slice(0, 20),
-                label: String(format?.label || format?.quality || '').slice(0, 60) || null,
-                ext: String(format?.ext || '').slice(0, 12) || null,
-                keys: Object.keys(format || {}).filter((key) => key !== 'url').slice(0, 30),
-                hasUrl: typeof format?.url === 'string' && format.url.length > 0
-            }))
+            acceptedVideoFormatCount: acceptedVideo,
+            acceptedAudioFormatCount: acceptedAudio,
+            unknownTypeCount: formatInventory.filter(item => item.normalizedKind === 'unknown').length,
+            rejectedUrlCount: formatInventory.filter(item => !item.urlAllowedByApp).length,
+            hostRejections,
+            missingLabelCount: formatInventory.filter(item => !item.label).length,
+            missingExtensionCount: formatInventory.filter(item => !item.ext).length,
+            missingDimensionsCount: formatInventory.filter(item => !item.hasWidth || !item.hasHeight).length,
+            missingExactAndApproxSizeCount: formatInventory.filter(item => !item.hasExactSize && !item.hasApproxSize).length,
+            formats: formatInventory
         }
     };
 }
