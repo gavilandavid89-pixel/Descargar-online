@@ -57,17 +57,15 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
 
 test('GenDownload puede entregar directamente un vídeo mudo si el enlace es seguro y progresivo', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    const directStart = server.indexOf('async function getBrowserDirectDecision(');
-    const directEnd = server.indexOf('if (context.providerName === \'yt-dlp\')', directStart);
-    const directBlock = server.slice(directStart, directEnd);
-    assert.doesNotMatch(directBlock, /audio_presence_unverified/);
-    assert.match(directBlock, /providerFormat\.rawType|providerFormat\.url/);
-    assert.match(directBlock, /sequential_stream_endpoint_requires_server_delivery/);
-    assert.doesNotMatch(server, /res\.redirect\(302, browserDirectUrl\)/, 'los streams secuenciales de GenDownload se entregan desde el servidor');
-});
-
-
-test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos originales', () => {
+    const downloadStart = server.indexOf('async function downloadGenDownloadVideo(');
+    const downloadEnd = server.indexOf('\\nasync function ', downloadStart + 10);
+    const downloadBlock = server.slice(downloadStart, downloadEnd > downloadStart ? downloadEnd : undefined);
+    assert.ok(downloadStart >= 0 && downloadEnd > downloadStart);
+    assert.match(downloadBlock, /isAllowedGenDownloadStreamUrl/);
+    assert.match(downloadBlock, /openPinnedStream/);
+    assert.match(server, /route:'gendownload-secure-server-download'/);
+    assert.doesNotMatch(server, /res\\.redirect\\(302, browserDirectUrl\\)/, 'GenDownload se entrega desde el servidor sin redirigir el stream');
+});test('Opción 2 no vuelve a categorías si GenDownload no entrega formatos originales', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const ui = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
     assert.match(server, /providerOptions,[\s\S]*?Esta opción no entregó enlaces de descarga\. Por favor, prueba otra opción\./);
