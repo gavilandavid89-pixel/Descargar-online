@@ -48,3 +48,9 @@ test('recognizes explicit media MIME types and safe metadata aliases', () => {
     assert.equal(getGenDownloadFormatType({ ext: 'm4a' }), 'audio');
     assert.equal(getGenDownloadFormatType({ url: 'https://dl.gendownload.com/api/stream?t=x&i=1' }), '');
 });
+
+
+test('recognizes a valid dimension alias when an earlier field is zero', () => {
+    const { getGenDownloadFormatType } = require('../gendownload-policy');
+    assert.equal(getGenDownloadFormatType({ width: 0, videoWidth: 1280, height: 0, videoHeight: 720 }), 'video');
+});
