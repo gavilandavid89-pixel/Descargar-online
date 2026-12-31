@@ -100,7 +100,12 @@ jobs:
         with:
           name: tiktok-creator-profile-quality-option-2
           path: |
-            artifacts/creator-profile-downloads/
-            /tmp/creator-profile-server.log
+            artifacts/creator-profile-downloads/report.json
+            artifacts/creator-profile-downloads/report.md
+            artifacts/creator-profile-downloads/clean-observations.log
+            artifacts/creator-profile-downloads/events.jsonl
+            artifacts/creator-profile-downloads/*.mp4
+            artifacts/creator-profile-downloads/*.webm
+            artifacts/creator-profile-downloads/*.mov
           if-no-files-found: warn
           retention-days: 7
