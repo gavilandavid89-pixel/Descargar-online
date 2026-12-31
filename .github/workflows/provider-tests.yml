@@ -220,7 +220,8 @@ jobs:
           path: |
             /tmp/provider-test-report.json
             /tmp/provider-test-report.md
+            /tmp/provider-test-clean.log
+            /tmp/provider-test-events.jsonl
             /tmp/provider-downloads/
-            /tmp/downloader-server.log
           if-no-files-found: ignore
           retention-days: 7
