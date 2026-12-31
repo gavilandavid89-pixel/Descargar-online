@@ -2516,7 +2516,6 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     .filter(Boolean)).values()];
                 // Bind the token to the metadata from this single extraction. No second
                 // provider response or remote probe is used to rewrite the selected format.
-                const rawFingerprint = audioFormatFingerprint({ label, ext, rawMetadata: raw });
                 const permissionExpiresAt = getTemporaryPermissionExpiresAt(Date.now(), PUBLIC_FORMAT_PERMISSION_TTL_MS);
                 const formatToken = createSelectionToken({
                     type: 'video', sourceUrl: url, formatId: String(providerFormat.formatId),
