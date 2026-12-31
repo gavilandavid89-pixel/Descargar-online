@@ -159,3 +159,9 @@ test('GenDownload audio tracks are not deduplicated when their metadata matches'
     assert.ok(ui.includes("Number(data.providerOption) === 2"));
     assert.ok(ui.includes("renderTranscriptionAudioOptions(availableAudioFormats, data.transcriptionSource, Number(data.providerOption) === 2)"));
 });
+
+
+test('both info and formats endpoints preserve the original GenDownload audio list', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.equal((server.match(/selectedProvider === 'gendownload' \? data\.audioFormats : deduplicateAudioFormats/g) || []).length, 2);
+});
