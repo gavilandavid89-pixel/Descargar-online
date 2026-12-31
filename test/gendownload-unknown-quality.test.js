@@ -165,3 +165,9 @@ test('both info and formats endpoints preserve the original GenDownload audio li
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.equal((server.match(/selectedProvider === 'gendownload' \? data\.audioFormats : deduplicateAudioFormats/g) || []).length, 2);
 });
+
+
+test('audio-only GenDownload results do not report that every download link is unavailable', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.equal((server.match(/providerOptions\.length && !\(publicData\.audioFormats \|\| \[\]\)\.length/g) || []).length, 2);
+});
