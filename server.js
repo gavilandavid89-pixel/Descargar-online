@@ -1029,8 +1029,12 @@ function isAllowedGenDownloadStreamUrl(value) {
 }
 
 function getFormatHeight(format) {
-    const explicit = Number(format?.height || format?.resolutionHeight || format?.videoHeight || 0);
-    if (Number.isInteger(explicit) && explicit > 0 && explicit <= 4320) return explicit;
+    let explicit = 0;
+    for (const key of ['height', 'resolutionHeight', 'videoHeight']) {
+        const candidate = Number(format?.[key]);
+        if (Number.isInteger(candidate) && candidate > 0 && candidate <= 4320) { explicit = candidate; break; }
+    }
+    if (explicit > 0) return explicit;
     const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || format?.format || '');
     const dimensions = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
     if (dimensions) return Number(dimensions[2]);
@@ -1042,8 +1046,12 @@ function getFormatHeight(format) {
 }
 
 function getFormatWidth(format) {
-    const explicit = Number(format?.width || format?.resolutionWidth || format?.videoWidth || 0);
-    if (Number.isInteger(explicit) && explicit > 0 && explicit <= 7680) return explicit;
+    let explicit = 0;
+    for (const key of ['width', 'resolutionWidth', 'videoWidth']) {
+        const candidate = Number(format?.[key]);
+        if (Number.isInteger(candidate) && candidate > 0 && candidate <= 7680) { explicit = candidate; break; }
+    }
+    if (explicit > 0) return explicit;
     const label = String(format?.label || format?.quality || format?.resolution || format?.format_note || format?.format || '');
     const dimensions = /(\d{3,4})\s*[x×]\s*(\d{3,4})/i.exec(label);
     return dimensions ? Number(dimensions[1]) : 0;
