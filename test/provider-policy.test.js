@@ -1079,3 +1079,8 @@ test('a format is mergeable only when its own audio codec is explicitly absent',
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /canCombineAudio: hasSeparateAudioTrack && String\(f\.acodec \|\| ''\)\.toLowerCase\(\) === 'none'/);
 });
+
+test('XHamster uses the upstream-documented minimal user agent for challenge responses', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /if \(platform === 'xhamster'\) args\.userAgent = 'Mozilla'/);
+});
