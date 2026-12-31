@@ -3561,7 +3561,12 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
             throw error;
         }
         const contentType = String(response.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-        if (contentType && !['video/mp4','video/webm','application/octet-stream','binary/octet-stream'].includes(contentType)) {
+        const allowedVideoContentTypes = new Set([
+            'video/mp4', 'video/webm', 'video/quicktime',
+            'video/x-matroska', 'video/mp2t',
+            'application/octet-stream', 'binary/octet-stream'
+        ]);
+        if (contentType && !allowedVideoContentTypes.has(contentType)) {
             response.resume();
             const error = new Error('GenDownload devolvió un tipo de contenido inesperado.');
             error.code = 'GENDOWNLOAD_UNEXPECTED_CONTENT_TYPE';
@@ -4028,7 +4033,7 @@ app.post('/api/download-best', async (req, res) => {
                 throw new Error('El enlace de descarga de GenDownload caducó o no pudo validarse. Analiza el enlace de nuevo.');
             }
             const extension = String(providerFormat.ext || 'mp4').toLowerCase();
-            if (!/^(mp4|m4v|webm|mov)$/.test(extension)) {
+            if (!/^(mp4|m4v|webm|mov|mkv|ts)$/.test(extension)) {
                 throw new Error('El proveedor devolvió una extensión de vídeo no permitida.');
             }
             const providerDir = path.join(tempDir, 'provider-download');
