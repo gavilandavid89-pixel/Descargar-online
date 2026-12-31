@@ -33,8 +33,9 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 
 ## Audio
 
-- Las pistas de audio usan el enlace recibido durante la extracción inicial.
-- No se realiza una extracción nueva para descargar audio.
+- Las pistas de audio que entregue el proveedor seleccionado forman parte de los formatos originales y deben conservarse como opciones descargables de audio.
+- La descarga de audio usa el enlace recibido durante la extracción inicial; no se realiza una extracción nueva para obtenerlo.
+- Si se inicia una transcripción desde una pista de audio del análisis, se reutiliza exactamente el recurso identificado por su `formatId`, sin nueva extracción ni cambio de proveedor. El recurso de audio es la entrada multimedia; Groq, Speechmatics o Whisper local son quienes realizan el reconocimiento ASR.
 - Los reintentos de transporte solo pueden reanudar la misma URL y el mismo recurso; no pueden llamar al extractor ni cambiar de proveedor.
 - Una expiración confirmada se comunica como [EXPIRO]; no se renueva automáticamente. El usuario debe volver a analizar manualmente.
 
@@ -54,15 +55,16 @@ La selección Opción 1/Opción 2 pertenece exclusivamente al análisis y descar
 
 ### Transcripción: flujo independiente
 - La transcripción utiliza fuentes nativas de subtítulos por plataforma cuando exista una integración específica, y motores ASR independientes como Groq, Speechmatics o Whisper local según configuración y consentimiento.
-- No utilizar yt-dlp ni GenDownload como proveedores de transcripción, ni para buscar subtítulos, extraer audio o resolver recursos dentro de ese flujo.
-- La obtención de audio para ASR debe provenir de una fuente de audio/transcripción autorizada e independiente de los proveedores de descarga, o del archivo aportado por la persona.
-- Si no existe una fuente de subtítulos o audio permitida, informar la limitación; no activar silenciosamente un proveedor de descarga.
+- yt-dlp y GenDownload **no son motores ASR**. Su función como proveedores de análisis/descarga no debe confundirse con el reconocimiento de voz.
+- Si el análisis inicial del proveedor elegido ya entregó una pista de audio separada, esa pista se conserva como formato descargable. Cuando se solicita transcribir desde ella, el sistema puede reutilizar el recurso original identificado por `formatId`; no debe repetir el análisis, volver a extraer audio ni cambiar de proveedor.
+- La reutilización de una pista ya obtenida no es una extracción nueva ni un fallback entre proveedores. El motor ASR recibe el audio y produce el texto.
+- Si no existe una pista de audio reutilizable ni un archivo aportado, informar la limitación; no activar silenciosamente una nueva extracción.
 
 ### Estado de conformidad observado en la rama
 La revisión encontró estas brechas respecto de la separación anterior:
 - La ruta de feed/perfiles todavía utiliza `getFlatCreatorPage()`, que ejecuta yt-dlp en `--flat-playlist` para plataformas sin una integración específica completa. Esta implementación no debe confundirse con una integración global: hay que sustituirla por integraciones individuales cuando se incorporen, y mientras tanto devolver información parcial/no disponible.
 - `transcription/subtitles.js` todavía llama a yt-dlp para buscar subtítulos. Debe migrarse a fuentes nativas específicas de plataforma que estén implementadas, o declarar que no hay subtítulos disponibles y continuar únicamente con los motores/fuentes de transcripción permitidos.
-- En las rutas revisadas no se encontró una llamada a GenDownload desde perfiles ni desde los motores ASR.
+- La ruta actual `/jobs/from-source` resuelve `formatId` y admite un stream firmado de GenDownload ya asociado a la pista de audio del análisis. Esto es reutilización de un recurso de audio, no una llamada de GenDownload para realizar ASR. La ruta remota actual valida exclusivamente URLs de GenDownload; la compatibilidad equivalente con recursos de audio yt-dlp no queda demostrada aquí.
 
 Estos hallazgos son brechas de implementación, no excepciones a la regla. No se debe declarar conformidad hasta retirar las llamadas no permitidas y verificar con pruebas que fallen si se invoca yt-dlp o GenDownload desde metadatos/perfiles/transcripción. Las pruebas de descarga normal deben seguir verificando Opción 1 = yt-dlp y Opción 2 = GenDownload, sin cambios.
 
