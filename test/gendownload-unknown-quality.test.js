@@ -244,9 +244,11 @@ test('GenDownload local admission queue has a configurable finite limit', () => 
 
 test('local GenDownload queue saturation is reported as a distinct 503, not provider incompatibility', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.equal((server.match(/res\.status\(queueUnavailable \? 503 : 502\)/g) || []).length, 2);
+    assert.equal((server.match(/buildGenDownloadPublicError\(error\)/g) || []).length, 2);
     assert.equal((server.match(/GENDOWNLOAD_LOCAL_QUEUE_FULL/g) || []).length >= 2, true);
     assert.equal((server.match(/GENDOWNLOAD_QUEUE_TIMEOUT/g) || []).length >= 2, true);
+    assert.ok(server.includes("status: 503, body:"));
+
 });
 
 
@@ -304,4 +306,16 @@ test('GenDownload video options preserve verified audio codec, bitrate, sample r
 test('GenDownload uses the provider format note as a label only when the primary label fields are missing', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.ok(server.includes("[format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]"));
+});
+
+
+test('GenDownload timeouts, upstream HTTP errors, network failures and empty formats have distinct public failure codes', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("GENDOWNLOAD_HEADER_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_EXTRACTION_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_NETWORK_ERROR"));
+    assert.ok(server.includes("GENDOWNLOAD_NO_USABLE_FORMATS"));
+    assert.ok(server.includes("GENDOWNLOAD_RATE_LIMITED"));
+    assert.ok(server.includes("GENDOWNLOAD_UPSTREAM_TIMEOUT"));
+    assert.ok(server.includes("GENDOWNLOAD_REQUEST_REJECTED"));
 });
