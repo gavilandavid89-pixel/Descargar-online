@@ -338,7 +338,7 @@ async function main() {
         'GENDOWNLOAD DIAGNOSTIC — COMPLETE SANITIZED OBSERVATIONS', '',
         ...results.map(item => JSON.stringify(item)), '',
         'Raw binary bodies are intentionally not stored; response bytes, timing, status, format inventory and sanitized payload are retained.'
-    ].join('\\n') + '\\n');
+    ].join('\n') + '\n');
     console.log('Diagnostic report written:', reportPath);
     console.log('Clean diagnostic log written:', cleanPath);
 }
