@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 
 const PLATFORM_CONFIGS = [
  ['youtube','YOUTUBE',['youtube.com','youtu.be']],
@@ -37,9 +39,21 @@ const CLEAN_PATH='/tmp/provider-test-clean.log';
 const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
 let serverLogOffset=SERVER_LOG_PATH&&fs.existsSync(SERVER_LOG_PATH)?fs.statSync(SERVER_LOG_PATH).size:0;
 report.observationLog={events:[],serverLines:[],limitations:[]};
+function safeDiagnosticValue(value,key=''){
+ if(/^(?:formatId|token|accessToken|refreshToken|authorization|cookie|secret|apiKey|password)$/i.test(key))return value==null?value:'[redacted]';
+ if(typeof value==='string'){
+  const trimmed=value.trim();
+  if(/^https?:\\/\\//i.test(trimmed)){try{const u=new URL(trimmed);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}}
+  return value.replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\\s,;]+/gi,'$1[redacted]')
+   .replace(/[\\u0000-\\u001f\\u007f]/g,' ').slice(0,4000);
+ }
+ if(Array.isArray(value))return value.map(item=>safeDiagnosticValue(item,key));
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([childKey,item])=>[childKey,safeDiagnosticValue(item,childKey)]));
+ return value;
+}
 function recordEvent(type,data={}){
  const event={sequence:report.observationLog.events.length+1,timestamp:new Date().toISOString(),elapsedMs:Date.now()-runStartedAt,type,...data};
- const safe=JSON.parse(JSON.stringify(event,(key,value)=>typeof value==='string'?sanitizeDiagnostic(value):value));
+ const safe=safeDiagnosticValue(event);
  report.observationLog.events.push(safe);
  fs.appendFileSync(EVENT_PATH,JSON.stringify(safe)+'\n');
 }
@@ -65,20 +79,20 @@ function allowedUrl(platform,raw,hosts){
 }
 async function post(pathname,body,timeoutMs=150000){
  const started=Date.now();
- recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,body:safeDiagnosticValue(body)});
  const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
  recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
  const text=await response.text();
  let data;try{data=JSON.parse(text)}catch{data={error:text.slice(0,1000)}}
- const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseKeys:Object.keys(data||{})});
+ const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseData:safeDiagnosticValue(data)});
  return result;
 }
 async function postRaw(pathname,body,timeoutMs=600000){
  const started=Date.now();
- recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,bodyKeys:Object.keys(body||{})});
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,body:safeDiagnosticValue(body)});
  const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
  const result={response,elapsedMs:Date.now()-started};
- recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null});
+ recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,contentLength:response.headers.get('content-length')||null,redirected:response.redirected,finalUrl:safeDiagnosticValue(response.url,'url')});
  return result;
 }
 async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
@@ -117,9 +131,7 @@ async function verifyAudio(platform,url,formats,record){
  }
 }
 function sanitizeDiagnostic(value){
- return String(value||'').replace(/https?:\/\/[^\s"'<>]+/gi,'[redacted-url]')
-  .replace(/((?:token|key|secret|cookie|authorization)[=: ]+)[^\s,;]+/gi,'$1[redacted]')
-  .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,900);
+ return String(safeDiagnosticValue(String(value||''))).slice(0,4000);
 }
 function recentServerDiagnostics(platform){
  const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
@@ -150,10 +162,14 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const extracted=initial.data.infoOnly&&platform==='youtube'
    ? await post('/api/formats',{url:rawUrl,diagnosticId:initial.data.diagnosticId,providerOption:PROVIDER_OPTION})
    : initial;
-  record.formats={success:extracted.response.ok,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,count:PROVIDER_OPTION===2?(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.length:0):(Array.isArray(extracted.data.formats)?extracted.data.formats.length:Object.keys(extracted.data.downloadOptions||{}).length),diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null};
-  if(!record.formats.count){record.formats.success=false;throw new Error('El proveedor seleccionado no devolvió formatos de vídeo para esta plataforma.');}
+  const downloadOptions=extracted.data.downloadOptions&&typeof extracted.data.downloadOptions==='object'?extracted.data.downloadOptions:{};
+  const usableCategoryCount=Object.values(downloadOptions).filter(option=>option&&option.formatId).length;
+  const providerOptionCount=Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.filter(option=>option&&option.formatId).length:0;
+  record.formats={success:false,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,rawFormatCount:Array.isArray(extracted.data.formats)?extracted.data.formats.length:0,downloadOptionCount:usableCategoryCount,providerOptionCount,count:PROVIDER_OPTION===2?providerOptionCount:usableCategoryCount,diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null,topLevelKeys:Object.keys(extracted.data||{}),downloadOptionCategories:Object.keys(downloadOptions)};
   record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||'').toLowerCase()||null;
   if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
+  if(!record.formats.count)throw new Error('El proveedor seleccionado no devolvió opciones de descarga seleccionables para esta plataforma.');
+  record.formats.success=true;
   if(Number(extracted.data.providerOption)!==PROVIDER_OPTION)throw new Error('La API devolvió una opción de proveedor distinta a la solicitada.');
   record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
   if(PROVIDER_OPTION===2&&!Array.isArray(extracted.data.providerOptions))throw new Error('Opción 2 no devolvió providerOptions desde el flujo /api/info.');
@@ -173,7 +189,17 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const file=await readBounded(downloaded.response,MAX_VIDEO_BYTES,'vídeo');if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
   const extension=record.download.contentType.includes('webm')?'webm':record.download.contentType.includes('quicktime')?'mov':record.download.contentType.includes('mpeg')?'mpg':record.download.contentType.includes('mp4')?'mp4':'bin';
   record.download.bytes=file.bytes;record.download.file=platform+'-'+sampleNumber+'.'+extension;
-  fs.writeFileSync(path.join(DOWNLOAD_DIR,record.download.file),file.buffer);
+  const outputPath=path.join(DOWNLOAD_DIR,record.download.file);
+  fs.writeFileSync(outputPath,file.buffer);
+  record.download.sha256=crypto.createHash('sha256').update(file.buffer).digest('hex');
+  record.download.signature=file.buffer.subarray(0,16).toString('hex');
+  try{
+   const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate','-of','json',outputPath],{encoding:'utf8',timeout:20000}));
+   const streams=(probe.streams||[]).map(stream=>({index:stream.index,codecType:stream.codec_type,codecName:stream.codec_name,width:Number(stream.width)||null,height:Number(stream.height)||null,frameRate:stream.avg_frame_rate||null,bitrate:Number(stream.bit_rate)||null}));
+   record.download.mediaProbe={format:probe.format||null,streams,videoStreamCount:streams.filter(stream=>stream.codecType==='video').length,audioStreamCount:streams.filter(stream=>stream.codecType==='audio').length};
+   if(!record.download.mediaProbe.videoStreamCount)throw new Error('La transferencia terminó, pero FFprobe no encontró una pista de vídeo.');
+  }catch(error){record.download.mediaProbeError=sanitizeDiagnostic(error?.message||error);throw error;}
+  recordEvent('download_file_verified',{platform,sampleNumber,file:record.download.file,bytes:file.bytes,sha256:record.download.sha256,signature:record.download.signature,mediaProbe:record.download.mediaProbe});
   const audioFormats=Array.isArray(extracted.data.audioFormats)?extracted.data.audioFormats.filter(item=>item?.formatId):[];
   report.summary.audioAvailable+=audioFormats.length;
   if(audioFormats.length){record.audio.availableCount=audioFormats.length;await verifyAudio(platform,rawUrl,audioFormats.slice(0,1),record);record.audio.success=record.audio.results.every(item=>item.success)}
@@ -218,7 +244,7 @@ function writeReport(){
    ...(p.error?['- Error: '+p.error]:[]),'');
  }
  fs.writeFileSync(MD_PATH,lines.join('\n'));
- const cleanLines=['REGISTRO EN LIMPIO — observaciones cronológicas','', 'EVENTOS E2E (orden de emisión)', ...report.observationLog.events.map(event=>JSON.stringify(event)), '', 'LOG ORIGINAL DEL SERVIDOR (líneas capturadas en orden)', ...report.observationLog.serverLines, '', 'LIMITACIONES DE CAPTURA', ...(report.observationLog.limitations.length?report.observationLog.limitations:['Ninguna declarada'])];
+ const cleanLines=['REGISTRO EN LIMPIO — observaciones cronológicas','', 'EVENTOS E2E (JSON completo, valores sensibles redactados)', ...report.observationLog.events.map(event=>JSON.stringify(event)), '', 'RESULTADOS POR MUESTRA (JSON completo, valores sensibles redactados)', ...report.platforms.map(item=>JSON.stringify(safeDiagnosticValue(item))), '', 'LOG ORIGINAL DEL SERVIDOR (todas las líneas capturadas; valores sensibles redactados)', ...report.observationLog.serverLines, '', 'LIMITACIONES DE CAPTURA', ...(report.observationLog.limitations.length?report.observationLog.limitations:['Ninguna declarada'])];
  fs.writeFileSync(CLEAN_PATH,cleanLines.join('\n')+'\n');
 }
 async function main(){
