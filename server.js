@@ -3901,8 +3901,8 @@ app.post('/api/download-audio', async (req, res) => {
                 }
             }
             console.info('[audio provider download]', JSON.stringify({
-                provider: 'gendownload', platform, ext: selected.ext || null,
-                bytes: result.bytes, sourceHost: result.sourceHost
+                provider: 'gendownload', platform, ext: sourceExt,
+                contentType: result.contentType || null, bytes: result.bytes, sourceHost: result.sourceHost
             }));
         } else {
             const base = buildBaseArgs(platform);
@@ -3925,7 +3925,7 @@ app.post('/api/download-audio', async (req, res) => {
             // Ya es MP3: no abrir FFmpeg ni volver a inspeccionar el mismo archivo.
             finalPath = sourcePath;
             finalProbe = sourceProbe;
-            console.info('[audio processing decision]', JSON.stringify({ mode: mp3Mode, sourceCodec: sourceProbe.audioCodec, sourceExt: selected.ext || null }));
+            console.info('[audio processing decision]', JSON.stringify({ mode: mp3Mode, sourceCodec: sourceProbe.audioCodec, sourceExt }));
         } else {
             const audioCodec = mp3Mode === 'stream-copy' ? 'copy' : 'libmp3lame';
             const ffmpegArgs = ['-hide_banner','-loglevel','error','-y','-i',sourcePath,'-map','0:a:0','-vn','-codec:a',audioCodec];
@@ -3944,7 +3944,7 @@ app.post('/api/download-audio', async (req, res) => {
         res.setHeader('Content-Length',stat.size); res.setHeader('Cache-Control','no-store');
         updateDownloadJob(jobId,{kind:'audio',status:'completed',phase:'descarga iniciada',percent:100,message:'La descarga de audio ya se inició en el navegador.'});
         await pipelineAsync(fs.createReadStream(finalPath),res);
-        console.info('[audio download completed]',JSON.stringify({provider:audioProvider,platform,sourceExt:selected.ext||null,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
+        console.info('[audio download completed]',JSON.stringify({provider:audioProvider,platform,sourceExt,outputBytes:stat.size,elapsedMs:Date.now()-startedAt}));
     } catch(error) {
         const detail = String(error?.stderr || error?.message || error || '');
         if ((tokenEntry.providerName === 'gendownload' || String(tokenEntry.formatId || '').startsWith('gendownload-audio-')) && Number(error?.status) === 410) {
