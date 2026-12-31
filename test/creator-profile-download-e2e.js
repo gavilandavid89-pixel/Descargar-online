@@ -101,6 +101,8 @@ async function postJson(route, body, timeoutMs) {
     return { response, data };
 }
 async function downloadVideo(url, format, filename) {
+    const started = Date.now();
+    recordObservation('http_request', { method: 'POST', route: '/api/download-best', timeoutMs: 240000, body: safeDiagnosticValue({ url, height: Number(format.height), formatId: format.formatId, category: format.category }) });
     const response = await fetch(BASE_URL + '/api/download-best', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -113,6 +115,7 @@ async function downloadVideo(url, format, filename) {
         signal: AbortSignal.timeout(240000),
         redirect: 'follow'
     });
+    recordObservation('http_response_headers', { route: '/api/download-best', status: response.status, elapsedMs: Date.now() - started, contentType: response.headers.get('content-type'), contentLength: response.headers.get('content-length'), redirected: response.redirected, finalHost: (() => { try { return new URL(response.url).hostname; } catch { return null; } })() });
     if (!response.ok) throw new Error('/api/download-best HTTP ' + response.status + ': ' + (await response.text()).slice(0, 700));
     const contentType = String(response.headers.get('content-type') || '').toLowerCase();
     let deliveryHost = '';
@@ -155,6 +158,7 @@ async function downloadVideo(url, format, filename) {
     if (!video || !Number(video.width) || !Number(video.height)) {
         throw new Error('FFprobe no encontró dimensiones reales de vídeo.');
     }
+    recordObservation('download_media_verified', { file: path.basename(outputPath), bytes: total, sha256, contentType, delivery, deliveryHost: delivery === 'provider-direct' ? deliveryHost : null, ffprobe: { format: probe.format || null, video: video || null, audio: audio || null } });
     return {
         file: path.basename(outputPath),
         bytes: total,
