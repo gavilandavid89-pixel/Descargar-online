@@ -37,7 +37,7 @@ const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOptio
 const EVENT_PATH='/tmp/provider-test-events.jsonl';
 const CLEAN_PATH='/tmp/provider-test-clean.log';
 const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
-let serverLogOffset=SERVER_LOG_PATH&&fs.existsSync(SERVER_LOG_PATH)?fs.statSync(SERVER_LOG_PATH).size:0;
+let serverLogOffset=0;
 report.observationLog={events:[],serverLines:[],limitations:[]};
 function safeDiagnosticValue(value,key=''){
  if(/^(?:formatId|token|accessToken|refreshToken|authorization|cookie|secret|apiKey|password)$/i.test(key))return value==null?value:'[redacted]';
