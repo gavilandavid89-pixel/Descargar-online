@@ -2,7 +2,8 @@ name: Provider routing and real download checks
 
 # Push and PR events for the same commit must not run the external-provider E2E twice.
 concurrency:
-  group: provider-e2e-${{ github.event.pull_request.head.sha || github.sha }}
+  # Keep only the newest E2E for a PR; otherwise every diagnostic commit queues another six-hour matrix.
+  group: provider-e2e-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 on:
