@@ -503,6 +503,9 @@ function buildBaseArgs(platform) {
         jsRuntimes: 'deno'
     };
     if (platform === 'tiktok') args.userAgent = TIKTOK_USER_AGENT;
+    // XHamster can return a captcha/challenge page for yt-dlp's default UA,
+    // which omits videoModel and surfaces as KeyError in the upstream extractor.
+    if (platform === 'xhamster') args.userAgent = 'Mozilla';
     // Reddit: yt-dlp procesa publicaciones públicas; no se suministran cookies de sesión.
 
     return args;
