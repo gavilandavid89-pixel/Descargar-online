@@ -1460,6 +1460,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         // It is not indexed by URL and is collectible when the request releases data.
         return { data, providerFormats, providerAudioFormats };
     } catch (error) {
+        if (!error?.code && (error?.name === 'TypeError' || error?.cause?.code)) {
+            error.code = 'GENDOWNLOAD_NETWORK_ERROR';
+        }
         console.warn('[gendownload extraction request failed]', JSON.stringify({
             platform, stage, timeoutMs, queueTimeoutMs, elapsedMs: Date.now() - requestStartedAt,
             name: String(error?.name || 'Error'), code: String(error?.code || ''),
@@ -1851,6 +1854,12 @@ function buildGenDownloadPublicError(error) {
     if (code === 'GENDOWNLOAD_NO_USABLE_FORMATS') {
         return { status: 422, body: {
             error: 'GenDownload respondió, pero no entregó enlaces de audio o vídeo utilizables con la política actual.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_NETWORK_ERROR') {
+        return { status: 502, body: {
+            error: 'No se pudo completar la conexión con GenDownload. Revisa el diagnóstico de red y vuelve a intentarlo más tarde.',
             failureCode: code
         } };
     }
