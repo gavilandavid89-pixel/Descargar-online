@@ -1154,7 +1154,8 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
     }));
     try {
         const admissionStats = genDownloadExtractionSemaphore.getStats();
-        if (admissionStats.queued >= MAX_QUEUED_GENDOWNLOAD_EXTRACTORS) {
+        if (admissionStats.active >= admissionStats.limit &&
+            admissionStats.queued >= MAX_QUEUED_GENDOWNLOAD_EXTRACTORS) {
             const error = new Error('La cola local de GenDownload está llena; inténtalo de nuevo en unos instantes.');
             error.code = 'GENDOWNLOAD_LOCAL_QUEUE_FULL';
             error.status = 503;
