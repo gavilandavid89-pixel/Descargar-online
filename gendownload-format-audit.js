@@ -57,7 +57,7 @@ function auditGenDownloadFormats(formats) {
     input.forEach(format => {
         const kind = getGenDownloadFormatType(format);
         const url = inspectGenDownloadStreamUrl(format?.url);
-        const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote]
+        const label = [format?.label, format?.quality, format?.resolution, format?.format_note, format?.formatNote, format?.format]
             .find(value => value != null && String(value).trim());
         const ext = String(format?.ext || format?.extension || '').trim();
         if (!label) audit.missingLabelCount++;
