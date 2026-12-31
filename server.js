@@ -3908,6 +3908,9 @@ async function downloadGenDownloadVideo(url, destination, signal, options = {}) 
                 bodyTransferMs: firstByteAt ? Date.now()-firstByteAt : null, totalMs: Date.now()-startedAt }
         };
     } catch (error) {
+        if (timeout.signal.aborted && !signal?.aborted && !abortReason) {
+            abortReason = { phase: 'total_transfer', code: 'GENDOWNLOAD_VIDEO_TOTAL_TIMEOUT' };
+        }
         const reportedError = abortReason ? Object.assign(
             new Error('GenDownload no entregó datos a tiempo (' + abortReason.phase + ').'),
             { code: abortReason.code, phase: abortReason.phase, providerError: 'stream_timeout' }
