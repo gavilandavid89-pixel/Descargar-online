@@ -191,10 +191,14 @@ Fuentes:
 - YouTube captions API: https://developers.google.com/youtube/v3/docs/captions/download
 
 
-## Límite de proveedores para perfiles y transcripción (norma obligatoria)
+## Separación de metadatos por plataforma y transcripción
 
-La matriz Opción 1/Opción 2 de arriba se limita a la extracción de medios. **No autoriza yt-dlp ni GenDownload en el buscador de perfiles/feed ni en la transcripción.** Esos recorridos deben usar exclusivamente conectores propios de perfil, fuentes nativas de subtítulos y motores ASR (Groq, Speechmatics o Whisper local), sin consultar a los proveedores de descarga.
+No existe un proveedor global de perfiles/metadatos. Cada plataforma requiere su propia integración:
+- **YouTube:** YouTube Data API mediante `YOUTUBE_API_KEY` para miniatura, duración y demás metadatos que la API exponga. Es independiente de la extracción de formatos.
+- **TikTok:** integración específica de TikTok ya implementada para sus metadatos.
+- **Otras plataformas:** aunque estén soportadas para análisis y descarga, la obtención adicional de metadatos/perfiles todavía debe añadirse individualmente. Hasta entonces se dejan los campos no disponibles como ausentes/nulos; no se recurre a yt-dlp ni GenDownload para rellenarlos.
+- Los feeds de creador también necesitan una integración específica por plataforma. No se debe utilizar yt-dlp `--flat-playlist` ni GenDownload como sustituto genérico.
 
-Fuentes de perfil identificadas en esta rama: YouTube Data API y las fuentes nativas de TikTok (oEmbed/metadatos del autor). Para las demás plataformas, la revisión encontró que el feed aún recurre a yt-dlp; hasta que exista un conector específico implementado y probado, debe mostrarse como no disponible/parcial, nunca completarse con yt-dlp o GenDownload.
+La transcripción es otro flujo independiente: usa conectores nativos de subtítulos por plataforma cuando existan y motores ASR como Groq, Speechmatics o Whisper local según configuración/consentimiento. **yt-dlp y GenDownload no se deben utilizar para buscar subtítulos, extraer audio ni transcribir.**
 
-La revisión también encontró que el primer intento de subtítulos de transcripción aún llama a yt-dlp en `transcription/subtitles.js`. Esto contradice la regla anterior y debe retirarse; Groq/Speechmatics/Whisper no dependen de esa extracción. La documentación registra esta brecha para evitar confundir el aislamiento conceptual con conformidad real del código. No se considera corregida solo por estar documentada.
+Brechas detectadas en la revisión de esta rama: `getFlatCreatorPage()` todavía usa yt-dlp para feeds de plataformas sin integración propia, y `transcription/subtitles.js` todavía usa yt-dlp para buscar subtítulos. La documentación no declara estas rutas conformes: deben retirarse y probarse. No se debe presentar una integración específica de YouTube o TikTok como cobertura de todas las plataformas.
