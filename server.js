@@ -108,10 +108,10 @@ const configuredMaxConcurrentGenDownloadExtractors = Number.parseInt(process.env
 const MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS = Number.isFinite(configuredMaxConcurrentGenDownloadExtractors)
     ? Math.max(1, Math.min(4, configuredMaxConcurrentGenDownloadExtractors))
     : 2;
-const configuredMaxQueuedGenDownloadExtractors = Number.parseInt(process.env.MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '8', 10);
+const configuredMaxQueuedGenDownloadExtractors = Number.parseInt(process.env.MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '2', 10);
 const MAX_QUEUED_GENDOWNLOAD_EXTRACTORS = Number.isFinite(configuredMaxQueuedGenDownloadExtractors)
-    ? Math.max(0, Math.min(32, configuredMaxQueuedGenDownloadExtractors))
-    : 8;
+    ? Math.max(0, Math.min(16, configuredMaxQueuedGenDownloadExtractors))
+    : 2;
 const genDownloadExtractionSemaphore = createSemaphore(MAX_CONCURRENT_GENDOWNLOAD_EXTRACTORS);
 const downloadSemaphore = createSemaphore(MAX_ACTIVE_DOWNLOADS);
 // La presión de recursos pausa únicamente nuevas admisiones. Los trabajos que ya
@@ -1137,11 +1137,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
     const headerTimeoutMs = Number.isFinite(configuredHeaderTimeout)
         ? Math.max(4000, Math.min(timeoutMs, configuredHeaderTimeout))
         : Math.min(90000, timeoutMs);
+    const configuredQueueTimeout = Number.parseInt(process.env.GENDOWNLOAD_QUEUE_TIMEOUT_MS || '90000', 10);
+    const queueTimeoutMs = Number.isFinite(configuredQueueTimeout)
+        ? Math.max(1000, Math.min(120000, configuredQueueTimeout))
+        : 90000;
     let timedOutStage = '';
-    const timer = setTimeout(() => {
-        timedOutStage = 'total_timeout';
-        controller.abort(new Error('GenDownload superó el límite total de ' + timeoutMs + ' ms.'));
-    }, timeoutMs);
+    let timer = null;
+    let queueTimer = null;
     let headerTimer = null;
     const abortFromCaller = () => controller.abort(signal?.reason);
     if (signal) {
@@ -1165,17 +1167,31 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             error.status = 503;
             throw error;
         }
+        queueTimer = setTimeout(() => {
+            timedOutStage = 'queue_timeout';
+            const error = new Error('GenDownload no liberó un cupo local dentro de ' + queueTimeoutMs + ' ms.');
+            error.code = 'GENDOWNLOAD_QUEUE_TIMEOUT';
+            error.status = 503;
+            controller.abort(error);
+        }, queueTimeoutMs);
         const slot = await genDownloadExtractionSemaphore.acquire(controller.signal, stats => {
             console.info('[gendownload extraction queued]', JSON.stringify({
-                platform, active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit
+                platform, active: stats.active, queueDepth: stats.queueDepth, limit: stats.limit,
+                queueTimeoutMs
             }));
         });
+        clearTimeout(queueTimer);
+        queueTimer = null;
         releaseSlot = slot.release;
         queueMs = slot.waitMs;
         stage = 'waiting_for_response';
         console.info('[gendownload extraction admitted]', JSON.stringify({
             platform, queueMs, ...genDownloadExtractionSemaphore.getStats()
         }));
+        timer = setTimeout(() => {
+            timedOutStage = 'total_timeout';
+            controller.abort(new Error('GenDownload superó el límite de extracción de ' + timeoutMs + ' ms.'));
+        }, timeoutMs);
         headerTimer = setTimeout(() => {
             timedOutStage = 'response_headers_timeout';
             controller.abort(new Error('GenDownload no entregó cabeceras HTTP dentro de ' + headerTimeoutMs + ' ms.'));
@@ -1437,8 +1453,9 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
         }));
         throw error;
     } finally {
-        clearTimeout(timer);
-        clearTimeout(headerTimer);
+        if (timer) clearTimeout(timer);
+        if (queueTimer) clearTimeout(queueTimer);
+        if (headerTimer) clearTimeout(headerTimer);
         if (releaseSlot) releaseSlot();
         if (signal) signal.removeEventListener('abort', abortFromCaller);
     }
@@ -1801,7 +1818,9 @@ app.get('/api/health', (req, res) => {
         providers: {
             gendownload: {
                 ...genDownloadExtractionSemaphore.getStats(),
-                queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS
+                queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS,
+                queueTimeoutMs: Math.max(1000, Math.min(120000,
+                    Number.parseInt(process.env.GENDOWNLOAD_QUEUE_TIMEOUT_MS || '90000', 10) || 90000))
             }
         }
     });
