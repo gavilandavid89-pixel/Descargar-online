@@ -92,3 +92,23 @@ test('a successful provider keeps the platform supported', () => {
         { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: unsupported }
     ]).status, 'supported');
 });
+
+test('overall support does not imply GenDownload support when only yt-dlp succeeds', () => {
+    const result = classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: supported, genDownload: temporary },
+        { inputUrl: 'https://example.test/b', ytDlp: supported, genDownload: temporary }
+    ]);
+    assert.equal(result.status, 'supported');
+    assert.equal(result.providerClassifications.ytDlp.status, 'supported');
+    assert.equal(result.providerClassifications.genDownload.status, 'inconclusive');
+    assert.equal(result.providerClassifications.genDownload.counts.temporary_or_content_restricted, 2);
+});
+
+test('each provider is unsupported only after two distinct links are explicitly rejected by that provider', () => {
+    const result = classifyPlatformSupport([
+        { inputUrl: 'https://example.test/a', ytDlp: unsupported, genDownload: temporary },
+        { inputUrl: 'https://example.test/b', ytDlp: unsupported, genDownload: temporary }
+    ]);
+    assert.equal(result.providerClassifications.ytDlp.status, 'unsupported');
+    assert.equal(result.providerClassifications.genDownload.status, 'inconclusive');
+});
