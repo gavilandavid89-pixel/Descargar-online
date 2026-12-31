@@ -230,3 +230,13 @@ test('GenDownload audio MIME is retained and used when the provider omitted its 
     assert.ok(server.includes("'audio/mpeg': 'mp3'"));
     assert.ok(server.includes("sourceExt = detectedAudioExtension"));
 });
+
+
+test('GenDownload local admission queue has a configurable finite limit', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.ok(server.includes("MAX_QUEUED_GENDOWNLOAD_EXTRACTORS || '8'"));
+    assert.ok(server.includes("admissionStats.active >= admissionStats.limit"));
+    assert.ok(server.includes("admissionStats.queued >= MAX_QUEUED_GENDOWNLOAD_EXTRACTORS"));
+    assert.ok(server.includes("GENDOWNLOAD_LOCAL_QUEUE_FULL"));
+    assert.ok(server.includes("queueLimit: MAX_QUEUED_GENDOWNLOAD_EXTRACTORS"));
+});
