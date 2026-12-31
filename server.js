@@ -1066,7 +1066,11 @@ function getFormatBitrateKbps(format) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value;
     }
-    for (const key of ['bitrate', 'bit_rate', 'bitrate_bps', 'bitrateBps', 'videoBitrate', 'video_bitrate', 'video_bitrate_bps', 'bandwidth']) {
+    for (const key of ['bitrate_bps', 'bitrateBps', 'video_bitrate_bps']) {
+        const value = Number(format?.[key] || 0);
+        if (Number.isFinite(value) && value > 0) return value / 1000;
+    }
+    for (const key of ['bitrate', 'bit_rate', 'videoBitrate', 'video_bitrate', 'bandwidth']) {
         const value = Number(format?.[key] || 0);
         if (Number.isFinite(value) && value > 0) return value >= 100000 ? value / 1000 : value;
     }
@@ -1284,8 +1288,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             const bitrateKbps = getFormatBitrateKbps(format);
             const filesize = getFormatFilesize(format);
             const filesizeApprox = getFormatApproxFilesize(format);
+            const audioMeta = getAudioFormatMetadata(format);
             providerFormats.push({
-                formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps, estimatedBitrateKbps: 0,
+                formatId, providerIndex: index, height: height || 0, width, fps, bitrateKbps,
+                videoCodec: normalizeCodecMetadata(format?.vcodec || format?.videoCodec || format?.video_codec),
+                audioCodec: audioMeta.audioCodec, audioBitrateKbps: audioMeta.bitrateKbps,
+                sampleRateHz: audioMeta.sampleRateHz, bitDepth: audioMeta.bitDepth, audioChannels: audioMeta.channels,
+                estimatedBitrateKbps: 0,
                 providerUrlExpiresAt: getProviderUrlExpiresAt(format),
                 qualityUnverified: !height,
                 qualityClass: getQualityCategory({ quality: label }),
@@ -2634,7 +2643,11 @@ function getAudioFormatMetadata(format) {
         return null;
     };
     const codec = normalizeCodecMetadata(format?.acodec || format?.audioCodec || format?.audio_codec);
-    const bitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'audioBitrate', 'audio_bitrate', 'audio_bitrate_bps', 'bitrateKbps', 'bitrate_kbps']);
+    const explicitBitrateKbps = firstPositive(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps', 'bitrateKbps', 'bitrate_kbps']);
+    const bitrateBps = firstPositive(['audio_bitrate_bps', 'audioBitrateBps']);
+    const ambiguousBitrate = firstPositive(['audioBitrate', 'audio_bitrate']);
+    const bitrateKbps = explicitBitrateKbps || (bitrateBps ? bitrateBps / 1000
+        : (ambiguousBitrate ? (ambiguousBitrate >= 100000 ? ambiguousBitrate / 1000 : ambiguousBitrate) : null));
     const sampleRateHz = firstPositive(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate']);
     const bitDepth = firstPositive(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth']);
     const channels = firstPositive(['audioChannels', 'audio_channels', 'channels', 'channel_count']);
@@ -2697,8 +2710,8 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const height = rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], providerFormat.height ?? internalFormat.height);
                 const fps = rawPositiveField(['fps', 'frameRate', 'framerate', 'frame_rate', 'frame_rate_fps'], providerFormat.fps ?? internalFormat.fps);
                 const bitrateKbps = rawPositiveField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
-                const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
-                const audioCodec = normalizeCodecMetadata(rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec));
+                const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.videoCodec ?? providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
+                const audioCodec = normalizeCodecMetadata(rawField(['acodec', 'audioCodec', 'audio_codec'], providerFormat.audioCodec ?? providerFormat.acodec ?? internalFormat.acodec ?? internalFormat.audioCodec));
                 const normalizedAudioCodec = String(audioCodec || '').trim().toLowerCase();
                 const hasAudio = rawField(['hasAudio', 'has_audio'], typeof internalFormat.hasAudio === 'boolean'
                     ? internalFormat.hasAudio
@@ -2707,6 +2720,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const audioBitrateKbps = rawPositiveField(['abr', 'audioBitrateKbps', 'audio_bitrate_kbps'], providerFormat.audioBitrateKbps ?? internalFormat.audioBitrateKbps);
                 const totalBitrateKbps = rawPositiveField(['tbr', 'totalBitrateKbps', 'total_bitrate_kbps'], providerFormat.totalBitrateKbps ?? internalFormat.totalBitrateKbps);
                 const sampleRateHz = rawPositiveField(['asr', 'sampleRateHz', 'sample_rate_hz', 'sampleRate', 'sample_rate'], providerFormat.sampleRateHz ?? internalFormat.sampleRateHz);
+                const bitDepth = rawPositiveField(['bitsPerSample', 'bits_per_sample', 'bitDepth', 'bit_depth', 'sampleBitDepth'], providerFormat.bitDepth ?? internalFormat.bitDepth);
                 const audioChannels = rawPositiveField(['audioChannels', 'audio_channels', 'channels', 'channel_count'], providerFormat.audioChannels ?? internalFormat.audioChannels);
                 const dynamicRange = rawField(['dynamicRange', 'dynamic_range', 'dynamic_range_name'], providerFormat.dynamicRange ?? internalFormat.dynamicRange);
                 const formatNote = rawField(['formatNote', 'format_note', 'note'], providerFormat.formatNote ?? internalFormat.formatNote);
@@ -2752,6 +2766,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     ...(audioBitrateKbps !== undefined ? { audioBitrateKbps } : {}),
                     ...(totalBitrateKbps !== undefined ? { totalBitrateKbps } : {}),
                     ...(sampleRateHz !== undefined ? { sampleRateHz } : {}),
+                    ...(bitDepth !== undefined ? { bitDepth } : {}),
                     ...(audioChannels !== undefined ? { audioChannels } : {}),
                     ...(dynamicRange !== undefined ? { dynamicRange } : {}),
                     ...(formatNote !== undefined ? { formatNote } : {}),
