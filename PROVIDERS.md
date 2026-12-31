@@ -114,19 +114,18 @@ Los proveedores externos pueden fallar por cambios en sus plataformas, límites,
 
 La descripción factual de las fuentes realmente implementadas, sus límites, rutas y pruebas está centralizada en **[docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md](docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md)**. Ese inventario distingue expresamente el código existente de las reglas objetivo.
 
-No interpretar las descripciones antiguas de este documento sobre yt-dlp, GenDownload, perfiles o subtítulos como una política global ni como una afirmación de conformidad. En particular:
 - El feed de YouTube usa YouTube Data API cuando está disponible, pero hoy conserva yt-dlp como alternativa para el orden reciente.
 - TikTok combina oEmbed/metadatos nativos para identificar al creador, pero el feed todavía usa yt-dlp.
 - Otras plataformas dependen actualmente de yt-dlp y de sus adaptaciones específicas.
 - La búsqueda genérica de subtítulos todavía usa yt-dlp; TikTok nativo es un segundo intento.
-- La ruta remota de transcripción acepta hoy audio firmado de GenDownload. GenDownload entrega el audio, no realiza el reconocimiento de voz.
-- Groq, Speechmatics y Whisper local son los motores ASR.
+- Los motores ASR son Groq, Speechmatics y Whisper local.
+- **Audio de análisis y transcripción:** yt-dlp y GenDownload pueden entregar pistas/formats de audio como parte de la extracción normal. Esos recursos deben conservarse como opciones descargables de audio. Si la persona inicia una transcripción desde una pista ya obtenida, el flujo puede reutilizar ese mismo recurso; eso no significa que el proveedor de descarga sea el motor ASR ni autoriza una nueva extracción.
 
-Las discrepancias respecto de las reglas objetivo están marcadas como pendientes en el inventario. No se deben considerar corregidas por el mero hecho de estar documentadas.
+Las brechas específicas de cada ruta están descritas en el inventario. No se deben considerar corregidas por el mero hecho de estar documentadas.
 
 ## Reconocimiento de voz externo (opt-in)
 
-El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
+El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. El audio puede proceder de un archivo aportado o de una pista de audio ya disponible en la extracción inicial seleccionada; reutilizar esa pista no implica una nueva extracción. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
 
 ### Proveedores integrados
 
