@@ -2918,7 +2918,7 @@ app.post('/api/formats', async (req, res) => {
             downloadOptions: buildPublicDownloadOptions(
                 internalFormats, selectablePublicFormats, data.formats, platform
             ),
-            audioFormats: deduplicateAudioFormats(data.audioFormats).map(format => {
+            audioFormats: (selectedProvider === 'gendownload' ? data.audioFormats : deduplicateAudioFormats(data.audioFormats)).map(format => {
                 const providerAudioFormat = providerContext?.providerAudioFormats?.find(item =>
                     String(item.formatId) === String(format.formatId)
                 ) || null;
