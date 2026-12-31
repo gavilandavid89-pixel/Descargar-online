@@ -919,7 +919,7 @@ function normalizeFormats(output, platform = '') {
         vcodec: String(f._normalizedVcodec || 'unknown'),
         acodec: String(f.acodec || ''),
         hasAudio: f.acodec === 'none' ? false : (f.acodec ? true : null),
-        canCombineAudio: hasSeparateAudioTrack,
+        canCombineAudio: hasSeparateAudioTrack && String(f.acodec || '').toLowerCase() === 'none',
         // Mantener separados los datos exactos, aproximados, de vídeo y totales.
         // yt-dlp no garantiza que todos estos campos estén disponibles.
         filesize: Number(f.filesize) > 0 ? Number(f.filesize) : (Number(f.filesize_approx) > 0 ? Number(f.filesize_approx) : null),
