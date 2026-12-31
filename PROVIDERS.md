@@ -110,44 +110,19 @@ Los proveedores externos pueden fallar por cambios en sus plataformas, límites,
 - La extracción depende de que el extractor de cada plataforma exponga los elementos por separado. Si una publicación aparece como un único elemento, está restringida o el extractor no devuelve URLs de página, la galería puede no estar disponible.
 - La consulta tiene un límite de 45 segundos, una lista acotada y no descarga automáticamente todos los archivos. Los elementos se procesan uno a uno para evitar descargas masivas accidentales.
 
-## Buscador de perfiles y publicaciones
+## Perfiles de creador y transcripción: inventario vigente
 
-La vista de creador usa un flujo de fuentes escalonado, independiente del proveedor de descarga:
+La descripción factual de las fuentes realmente implementadas, sus límites, rutas y pruebas está centralizada en **[docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md](docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md)**. Ese inventario distingue expresamente el código existente de las reglas objetivo.
 
-- **YouTube:** usa YouTube Data API cuando `YOUTUBE_API_KEY` está configurada para obtener avatar, descripción, estadísticas y publicaciones. Si la clave falta o la API falla, el orden reciente puede recurrir al feed público de yt-dlp; la API ya no es un requisito para abrir perfiles. El orden por popularidad solo se ofrece cuando la API puede respaldarlo.
-- **Otras plataformas compatibles:** yt-dlp intenta leer el perfil público y sus publicaciones en modo `--flat-playlist`. La disponibilidad de avatar, descripción, seguidores, fechas y miniaturas depende de los datos públicos que cada plataforma exponga.
-- **Datos incompletos:** los campos que la fuente no entrega permanecen vacíos. No se inventan seguidores, fechas, visualizaciones ni otros valores.
-- **Paginación:** se procesa una página limitada por solicitud. El navegador conserva las páginas ya consultadas durante la sesión; el servidor no mantiene una caché paralela de feeds ni ejecuta consultas periódicas.
-- **Caché de análisis y descargas:** los metadatos reutilizables se guardan únicamente en IndexedDB/sesión del navegador. El servidor no mantiene cachés de análisis por URL ni conserva URLs firmadas de TikTok entre solicitudes. Al iniciar una descarga de vídeo o audio, vuelve a consultar al proveedor y resuelve la selección solicitada. Los contextos internos asociados a una respuesta solo viven durante esa operación; los trabajos de FFprobe y permisos efímeros existen únicamente mientras una operación activa los necesita.
+No interpretar las descripciones antiguas de este documento sobre yt-dlp, GenDownload, perfiles o subtítulos como una política global ni como una afirmación de conformidad. En particular:
+- El feed de YouTube usa YouTube Data API cuando está disponible, pero hoy conserva yt-dlp como alternativa para el orden reciente.
+- TikTok combina oEmbed/metadatos nativos para identificar al creador, pero el feed todavía usa yt-dlp.
+- Otras plataformas dependen actualmente de yt-dlp y de sus adaptaciones específicas.
+- La búsqueda genérica de subtítulos todavía usa yt-dlp; TikTok nativo es un segundo intento.
+- La ruta remota de transcripción acepta hoy audio firmado de GenDownload. GenDownload entrega el audio, no realiza el reconocimiento de voz.
+- Groq, Speechmatics y Whisper local son los motores ASR.
 
-#### Extractores ligeros de perfiles (sin APIs externas)
-
-- **XVideos:** se incorpora `yt_dlp_plugins/extractor/creator_profiles.py`, un plugin local para perfiles públicos, canales y modelos. Enumera publicaciones con la lista pública del sitio y entrega cada URL al extractor individual upstream de yt-dlp. No añade paquetes, navegador, servicio externo ni proceso residente. El Dockerfile lo instala junto al binario standalone y comprueba que yt-dlp lo detecte al construir la imagen.
-- **XHamster:** se conserva el extractor upstream de yt-dlp para las rutas públicas `/users/` y `/creators/`. No se copia el plugin de terceros encontrado para `/pornstars/` porque ese repositorio no declara una licencia de reutilización verificable; esa variante queda pendiente de una implementación propia con pruebas.
-- **Douyin:** no se integra todavía el repositorio `jiji262/douyin-downloader`. Su CLI actual documenta bloqueos de verificación para descargas individuales y el fallback de perfiles depende de Playwright/Chromium, lo que añade memoria y complejidad en Render sin garantizar resultados. Se mantiene fuera hasta encontrar un extractor ligero que funcione sin navegador.
-- **Reddit y X:** se mantiene yt-dlp como primera vía donde sus extractores de perfil funcionen. No se añade `reddit-dl` porque exige Node.js 22.14+ y el contenedor actual usa Node 20; tampoco se añade gallery-dl como dependencia de producción en esta etapa. Las alternativas se pueden probar aisladas antes de asumir su coste y obligaciones de licencia.
-- **RedGifs:** no se incorpora el servicio de API no documentada. No queremos añadir un servicio residente que dependa de endpoints internos cambiantes.
-- No se añaden proveedores de pago, claves nuevas, APIs comerciales, Playwright, Chromium ni nuevos servicios externos para estas mejoras.
-
-La integración de XVideos solo amplía la lectura de perfiles: el extractor upstream de yt-dlp sigue resolviendo los vídeos, formatos y descargas. Los perfiles vacíos, privados, bloqueados o sin publicaciones públicas deben devolver el error real; no se inventan datos ni se eluden controles de acceso.
-
-## Presupuesto de yt-dlp para perfiles de YouTube
-
-El presupuesto de yt-dlp de esta sección aplica únicamente a la consulta del feed público de creador cuando se usa el buscador de perfiles, no al análisis ni a la descarga de vídeos de YouTube. En el flujo de vídeo, la matriz de proveedores establece GenDownload como única vía; yt-dlp no se consulta como respaldo.
-
-Las llamadas de yt-dlp usadas para consultar el feed público de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Si se agota, el buscador de perfiles puede recurrir a las fuentes de perfil que tenga disponibles y conserva los metadatos oficiales si los obtuvo. Esta excepción de perfiles no modifica la política de proveedores de vídeo.
-
-## Subtítulos nativos de TikTok
-
-El flujo de transcripción conserva yt-dlp como primer intento de subtítulos. Si no encuentra una pista utilizable y la fuente es un vídeo público de TikTok, ejecuta el extractor `tiktok-transcript` upstream fijado en el commit `95e3985ee4ed08478af3de24fcf22f0c4aef7572`.
-
-El extractor consulta la página pública del vídeo, lee `__UNIVERSAL_DATA_FOR_REHYDRATION__`, localiza `video.claInfo.captionInfos` (también acepta las variantes snake_case), descarga la pista WebVTT y la normaliza a texto. No descarga el vídeo ni consume Whisper cuando encuentra subtítulos. El wrapper local `transcription/tiktok_native.py` devuelve solo el texto y el idioma a un archivo temporal privado; los ticks identifican el proceso como `tiktok-native` sin exponer URLs firmadas ni identificadores internos.
-
-El upstream usa `yt-dlp` para descubrir publicaciones de perfiles y `curl_cffi` con impersonación Chrome para solicitar páginas públicas. En MediaGrab, el wrapper de transcripción opera sobre la URL de vídeo seleccionada, no consulta perfiles completos. La dependencia se instala en un entorno virtual aislado para no mezclar sus paquetes con los de Python del sistema.
-
-**Límites:** depende del HTML/JSON público y del esquema de captions de TikTok; puede dejar de funcionar por cambios de estructura, ausencia de subtítulos, bloqueos o límites de frecuencia. Si falla, el motor continúa con la descarga de audio y Whisper. No se realizan reintentos ilimitados ni se debe tratar una respuesta 403/429 o una verificación como autorización para acceder a contenido restringido.
-
-Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el README del proyecto).
+Las discrepancias respecto de las reglas objetivo están marcadas como pendientes en el inventario. No se deben considerar corregidas por el mero hecho de estar documentadas.
 
 ## Reconocimiento de voz externo (opt-in)
 
