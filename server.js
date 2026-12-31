@@ -4075,6 +4075,7 @@ app.post('/api/download-audio', async (req, res) => {
     if (jobId) updateDownloadJob(jobId, { kind: 'audio', status: 'active', phase: 'conectando al servidor', percent: 10, formatId: token });
     const startedAt = Date.now(), controller = new AbortController();
     let clientDisconnected = false, slot, tempDir;
+    let audioProvider = 'yt-dlp';
     res.on('close', () => { if (!res.writableEnded) { clientDisconnected = true; controller.abort(); } });
     try {
         slot = await acquireDownloadSlot(controller.signal);
@@ -4108,7 +4109,7 @@ app.post('/api/download-audio', async (req, res) => {
         }
         if (!selected || !/^[A-Za-z0-9_.-]{1,200}$/.test(String(selected.formatId || ''))) throw new Error('La pista seleccionada ya no está disponible. Analiza el enlace otra vez.');
         const formatIsGenDownload = String(selected.formatId).startsWith('gendownload-audio-');
-        const audioProvider = String(tokenEntry.providerName || (formatIsGenDownload ? 'gendownload' : 'yt-dlp'));
+        audioProvider = String(tokenEntry.providerName || (formatIsGenDownload ? 'gendownload' : 'yt-dlp'));
         if (!['yt-dlp', 'gendownload'].includes(audioProvider) ||
             (audioProvider === 'gendownload' && !hasStoredGenDownloadSource && !formatIsGenDownload) ||
             (audioProvider === 'yt-dlp' && formatIsGenDownload)) {
