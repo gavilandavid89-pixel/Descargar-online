@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { isAllowedGenDownloadStreamUrl } = require('../gendownload-policy');
 
 test('accepts signed GenDownload stream URLs only on the exact endpoint', () => {
@@ -53,4 +55,12 @@ test('recognizes explicit media MIME types and safe metadata aliases', () => {
 test('recognizes a valid dimension alias when an earlier field is zero', () => {
     const { getGenDownloadFormatType } = require('../gendownload-policy');
     assert.equal(getGenDownloadFormatType({ width: 0, videoWidth: 1280, height: 0, videoHeight: 720 }), 'video');
+});
+
+test('normalizes incomplete GenDownload format shapes without inventing unsupported media types', () => {
+    const { getGenDownloadFormatType } = require('../gendownload-policy');
+    const fixtures = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gendownload-format-shapes.json'), 'utf8'));
+    for (const fixture of fixtures) {
+        assert.equal(getGenDownloadFormatType(fixture.format), fixture.expected, fixture.name);
+    }
 });
