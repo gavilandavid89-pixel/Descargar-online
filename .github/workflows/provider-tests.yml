@@ -169,6 +169,7 @@ jobs:
       - name: Start this PR revision locally
         env:
           PORT: '3000'
+          GENDOWNLOAD_HEADER_TIMEOUT_MS: '120000'
         run: |
           YTDLP_PATH="$(command -v yt-dlp)"
           DENO_PATH="$HOME/.deno/bin/deno"
