@@ -129,7 +129,7 @@ async function verifyAudio(platform,url,formats,record){
   const selected=formats[i];const item={index:i+1,success:false,provider:EXPECTED_PROVIDER};
   try{
    const response=await postRaw('/api/download-audio',{url,formatId:selected.formatId},600000);
-   item.httpStatus=response.response.status;item.contentType=String(response.response.headers.get('content-type')||'').toLowerCase();
+   item.httpStatus=response.response.status;item.contentType=String(response.response.headers.get('content-type')||'').toLowerCase();item.contentLength=response.response.headers.get('content-length')||null;item.redirected=response.response.redirected;
    const audioProvider=String(response.response.headers.get('x-audio-provider')||'').toLowerCase();
    if(audioProvider!==EXPECTED_PROVIDER)throw new Error('Proveedor de audio incorrecto: '+(audioProvider||'sin header'));
    if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+(await response.response.text()).slice(0,500));
@@ -137,7 +137,8 @@ async function verifyAudio(platform,url,formats,record){
    const file=await readBounded(response.response,MAX_AUDIO_BYTES,'audio');if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
    const name=platform+'-'+record.sampleNumber+'-audio-'+(i+1)+'.mp3';
    fs.writeFileSync(path.join(DOWNLOAD_DIR,name),file.buffer);
-   item.success=true;item.bytes=file.bytes;item.file=name;report.summary.audioPassed++;
+   item.success=true;item.bytes=file.bytes;item.file=name;item.sha256=crypto.createHash('sha256').update(file.buffer).digest('hex');item.signature=file.buffer.subarray(0,16).toString('hex');report.summary.audioPassed++;
+   recordEvent('audio_file_verified',{platform,sampleNumber:record.sampleNumber,file:name,bytes:file.bytes,sha256:item.sha256,signature:item.signature,contentType:item.contentType});
   }catch(error){item.error=sanitizeDiagnostic(error?.message||error);report.summary.audioFailed++}
   record.audio.results.push(item);
  }
