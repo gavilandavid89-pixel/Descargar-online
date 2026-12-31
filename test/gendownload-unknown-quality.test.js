@@ -52,8 +52,8 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
     assert.doesNotMatch(server, /height > 0 \? \(height \+ 'p'\)/);
     assert.match(server, /normalizedAudioCodec && !\['unknown', 'null'\]/);
     assert.match(server, /const hasAudio = rawField\(\['hasAudio', 'has_audio'\], typeof internalFormat\.hasAudio === 'boolean'/);
-    assert.match(server, /rawField\(\['width'\], providerFormat\.width \?\? internalFormat\.width\)/);
-    assert.match(server, /rawField\(\['height'\], providerFormat\.height \?\? internalFormat\.height\)/);
+    assert.match(server, /rawPositiveField\(\['width', 'videoWidth'/);
+    assert.match(server, /rawPositiveField\(\['height', 'videoHeight'/);
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawSelection = true/);
     assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
