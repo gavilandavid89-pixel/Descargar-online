@@ -195,6 +195,9 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(script, /proxyPoolTelemetryAvailable/);
     assert.match(script, /rawBodyTruncated/);
     assert.match(script, /rawBodyBytes/);
+    assert.match(script, /parsedJson: result\.parseError == null/);
+    assert.match(script, /sanitizedProviderPayload: safeDiagnosticValue\(payload\)/);
+    assert.match(script, /sanitizedHealthPayload: safeDiagnosticValue\(payload\)/);
     assert.match(script, /urlHost: urlInfo\.host/);
     assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
     assert.match(script, /hostRejections/);
