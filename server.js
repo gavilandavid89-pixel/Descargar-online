@@ -1422,7 +1422,7 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             duration,
             formats: providerFormats.map(format => ({
                 formatIdPresent: Boolean(format.formatId),
-                providerIndex: Number((/gendownload-(\\d+)/.exec(String(format.formatId || '')) || [])[1] ?? -1),
+                providerIndex: Number((/gendownload-(\d+)/.exec(String(format.formatId || '')) || [])[1] ?? -1),
                 label: format.label,
                 width: format.width,
                 height: format.height,
