@@ -31,8 +31,12 @@ const VIDEO_CASES = [
         url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_5 || 'https://www.facebook.com/share/r/1A5uXubex3/'
     },
     {
+        name: 'x-broadcast',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_6 || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'
+    },
+    {
         name: 'redgifs-control',
-        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_6 || 'https://www.redgifs.com/watch/squeakyhelplesswisent'
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_REDGIFS_URL || 'https://www.redgifs.com/watch/squeakyhelplesswisent'
     }
 ];
 
