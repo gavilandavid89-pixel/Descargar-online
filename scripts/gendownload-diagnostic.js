@@ -143,7 +143,8 @@ function requestJson(path, { method = 'GET', body = null, timeoutMs = 10000 } = 
 }
 
 function summarizeHealth(result) {
-    const data = result.json && typeof result.json === 'object' ? result.json : {};
+    const payload = result.json;
+    const data = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     const provider = data.providers?.gendownload && typeof data.providers.gendownload === 'object'
         ? data.providers.gendownload : null;
     const queue = data.queue && typeof data.queue === 'object' ? data.queue : provider;
@@ -162,7 +163,8 @@ function summarizeHealth(result) {
             queueTelemetryAvailable: Boolean(queue),
             proxyPoolTelemetryAvailable: Boolean(proxy),
             missingHealthFields: [!queue ? 'queue' : null, !proxy ? 'proxyPool' : null].filter(Boolean),
-            topLevelKeys: Object.keys(data)
+            topLevelKeys: Object.keys(data),
+            sanitizedHealthPayload: safeDiagnosticValue(payload)
         }
     };
 }
@@ -191,7 +193,8 @@ function safeUrlReference(value) {
 }
 
 function summarizeExtraction(name, result, inputUrl) {
-    const data = result.json && typeof result.json === 'object' ? result.json : {};
+    const payload = result.json;
+    const data = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     const formats = Array.isArray(data.formats) ? data.formats : [];
     const typeCounts = {};
     const hostRejections = {};
@@ -243,7 +246,8 @@ function summarizeExtraction(name, result, inputUrl) {
         input: safeUrlReference(inputUrl),
         ...withoutJson(result),
         extraction: {
-            parsedJson: Boolean(result.json),
+            parsedJson: result.parseError == null,
+            payloadType: result.parseError != null ? 'invalid-json' : payload === null ? 'null' : Array.isArray(payload) ? 'array' : typeof payload,
             parseError: result.parseError || null,
             topLevelKeys: Object.keys(data),
             source: typeof data.source === 'string' ? data.source : null,
@@ -267,7 +271,7 @@ function summarizeExtraction(name, result, inputUrl) {
                 item.normalizedKind === 'video' && (!item.hasWidth || !item.hasHeight)).length,
             missingExactAndApproxSizeCount: formatInventory.filter(item => !item.hasExactSize && !item.hasApproxSize).length,
             formats: formatInventory,
-            sanitizedProviderPayload: safeDiagnosticValue(data)
+            sanitizedProviderPayload: safeDiagnosticValue(payload)
         }
     };
 }
