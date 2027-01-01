@@ -374,6 +374,15 @@ test('numeric and dimension-only labels map consistently to Standard, HD and Ult
     }
 });
 
+test('format_note participates in quality sorting when the primary label is uninformative', () => {
+    const options = selectQualityCategories([
+        { formatId: '720p-low', quality: '720p', hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: 9000 },
+        { formatId: '1080p-note', quality: 'unknown', format_note: '1080p', hasAudio: true, vcodec: 'h264', acodec: 'aac', bitrateKbps: 1000 }
+    ]);
+    assert.equal(options.hd.formatId, '1080p-note');
+    assert.equal(options.hd.qualityLabel, 'Full HD');
+});
+
 test('unknown-audio Instagram formats do not block a known split-track quality', () => {
     const splitVideo = {
         formatId: 'ig-dash-video-360',
