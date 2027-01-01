@@ -1421,12 +1421,12 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
             unverifiedQualityCount: formats.filter(format => format.qualityUnverified).length,
             duration,
             formats: providerFormats.map(format => ({
-                formatId: format.formatId,
-                providerIndex: Number((/gendownload-(\d+)/.exec(format.formatId) || [])[1] || -1),
+                formatIdPresent: Boolean(format.formatId),
+                providerIndex: Number((/gendownload-(\\d+)/.exec(String(format.formatId || '')) || [])[1] ?? -1),
                 label: format.label,
-                width: format.width || null,
+                width: format.width,
                 height: format.height,
-                fps: format.fps || null,
+                fps: format.fps,
                 rawFormatKeys: format.rawFormatKeys,
                 rawMetadataKeys: Object.keys(format.rawMetadata || {}),
                 rawMetadataTypes: Object.fromEntries(Object.entries(format.rawMetadata || {}).map(([key, value]) => [
@@ -1434,13 +1434,13 @@ async function getGenDownloadInfo(url, platform, signal = undefined, options = {
                 ])),
                 qualityUnverified: Boolean(format.qualityUnverified),
                 rawType: format.rawType,
-                bitrateKbps: format.bitrateKbps || null,
-                reportedBitrateKbps: format.reportedBitrateKbps || null,
-                reportedFilesize: format.reportedFilesize || null,
-                reportedApproxFilesize: format.reportedApproxFilesize || null,
-                probedFilesize: format.probedFilesize || null,
-                finalFilesize: format.filesize || null,
-                estimatedBitrateKbps: format.estimatedBitrateKbps || null
+                bitrateKbps: format.bitrateKbps,
+                reportedBitrateKbps: format.reportedBitrateKbps,
+                reportedFilesize: format.reportedFilesize,
+                reportedApproxFilesize: format.reportedApproxFilesize,
+                probedFilesize: format.probedFilesize,
+                finalFilesize: format.filesize,
+                estimatedBitrateKbps: format.estimatedBitrateKbps
             }))
         }));
 
