@@ -192,7 +192,7 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(script, /redgifs-control/);
     assert.match(script, /dQw4w9WgXcQ/);
     assert.match(script, /usableFormatResponses/);
-    assert.match(script, /proxyPoolTelemetryAvailable/);
+    assert.match(script, /proxyPoolTelemetryAvailable/);\n    assert.match(script, /rawBodyTruncated/);\n    assert.match(script, /rawBodyBytes/);
     assert.match(script, /urlHost: urlInfo\.host/);
     assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
     assert.match(script, /hostRejections/);
