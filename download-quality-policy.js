@@ -116,7 +116,7 @@ function getQualitySortValue(format) {
         if (width >= 1080) return 720;
         return 480;
     }
-    const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.label].filter(Boolean).join(' ').toLowerCase();
+    const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label].filter(Boolean).join(' ').toLowerCase();
     const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2]));
     const numericHeight = label.match(/\b(\d{3,4})p\b/);
@@ -164,11 +164,12 @@ function getCandidateQualityHeight(format) {
     const width = Number(format?.providerReportedWidth || format?.reportedWidth || format?.width || 0);
     let height = Number(format?.providerReportedHeight || format?.reportedHeight || format?.height || 0);
     if (!height) {
-        const label = String(format?.quality || format?.resolution || format?.formatNote || '');
-        const match = label.match(/(\d{3,4})p/i);
+        const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
+            .filter(Boolean).join(' ');
         const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-        if (match) height = Number(match[1]);
-        else if (dimensions) height = Math.min(Number(dimensions[1]), Number(dimensions[2]));
+        const match = label.match(/\b(\d{3,4})p\b/i);
+        if (dimensions) height = Math.min(Number(dimensions[1]), Number(dimensions[2]));
+        else if (match) height = Number(match[1]);
     }
     if (!Number.isInteger(height) || height < 1 || height > 4320) {
         return Number.isInteger(width) && width >= 1 && width <= 4320 ? width : 0;
