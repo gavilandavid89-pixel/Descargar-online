@@ -188,13 +188,13 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(script, /youtube-short-attempt-1/);
     assert.match(script, /youtube-short-attempt-2/);
     assert.match(script, /tiktok-post-attempt-1/);
-    assert.match(script, /tiktok-post-attempt-2/);
+    assert.match(script, /tiktok-post-attempt-2/);\n    assert.match(script, /redgifs-control/);\n    assert.match(script, /dQw4w9WgXcQ/);\n    assert.match(script, /usableFormatResponses/);\n    assert.match(script, /proxyPoolTelemetryAvailable/);
     assert.match(script, /urlHost: urlInfo\.host/);
     assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
     assert.match(script, /hostRejections/);
     assert.match(script, /proxyPool: proxy \? safeScalarObject\(proxy\) : null/);
     assert.match(workflow, /timeout-minutes: 20/);
-    assert.match(workflow, /GENDOWNLOAD_DIAGNOSTIC_TIMEOUT_MS:.*90000/);
+    assert.match(workflow, /default: \"120000\"/);\n    assert.match(workflow, /- \"90000\"/);
     assert.match(workflow, /retention-days: 30/);
 });
 
