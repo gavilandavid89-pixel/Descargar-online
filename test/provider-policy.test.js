@@ -40,7 +40,7 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
 test('GenDownload diagnostic metadata preserves zero and empty values without exposing opaque format IDs', () => {
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const start = server.indexOf('formats: providerFormats.map(format => ({');
-    const end = server.indexOf('\\n            }))', start);
+    const end = server.indexOf('            }))', start);
     const diagnostic = server.slice(start, end);
     assert.match(diagnostic, /formatIdPresent: Boolean\(format\.formatId\)/);
     assert.doesNotMatch(diagnostic, /formatId: format\.formatId/);
