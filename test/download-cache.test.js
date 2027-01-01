@@ -58,5 +58,5 @@ test('la interfaz muestra primero datos locales y bloquea descargas con permisos
 
 test('el E2E de YouTube usa el Short público proporcionado para las pruebas', () => {
   assert.match(workflowSource, /https:\/\/youtube\.com\/shorts\/XGDsI4Ky1Xg\?si=Doh5bREMlY2GjShb/);
-  assert.doesNotMatch(workflowSource, /youtube\.com\/shorts\/0ssIKgu3O-4/);
+  assert.match(workflowSource, /TEST_YOUTUBE_URLS:[\\s\\S]*?XGDsI4Ky1Xg/);
 });
