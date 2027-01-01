@@ -73,18 +73,19 @@ function videoId(url) {
     try { return new URL(url).pathname.match(/\/(?:video|photo)\/(\d+)/)?.[1] || null; } catch { return null; }
 }
 function formatSummary(format) {
+    const field = key => Object.prototype.hasOwnProperty.call(format, key) ? format[key] : undefined;
     return {
-        quality: format.quality || null,
-        width: Number(format.width || 0) || null,
-        height: Number(format.height || 0) || null,
-        fps: Number(format.fps || 0) || null,
-        rateBps: Number(format.rateBps || 0) || null,
-        rateScope: format.rateScope || null,
-        rateApproximate: typeof format.rateApproximate === 'boolean' ? format.rateApproximate : null,
-        filesize: Number(format.filesize || 0) || null,
-        ext: format.ext || null,
-        videoCodec: format.vcodec || null,
-        hasAudio: typeof format.hasAudio === 'boolean' ? format.hasAudio : null
+        quality: field('quality'),
+        width: field('width'),
+        height: field('height'),
+        fps: field('fps'),
+        rateBps: field('rateBps'),
+        rateScope: field('rateScope'),
+        rateApproximate: field('rateApproximate'),
+        filesize: field('filesize'),
+        ext: field('ext'),
+        videoCodec: field('vcodec'),
+        hasAudio: field('hasAudio')
     };
 }
 async function postJson(route, body, timeoutMs) {
@@ -278,17 +279,27 @@ async function runOne(rawUrl, index) {
         if (!feedResult.response.ok) {
             item.feed.status = 'failed';
             item.feed.httpStatus = feedResult.response.status;
-            item.feed.error = feedResult.data.error || 'No se pudo cargar el perfil.';
+            item.feed.error = feedResult.data.error ?? 'No se pudo cargar el perfil.';
+            item.creatorResolution = { status: 'failed', reason: item.feed.error, httpStatus: feedResult.response.status };
+            report.summary.creatorResolutionFailed = (report.summary.creatorResolutionFailed || 0) + 1;
             report.summary.feedFailed++;
         } else {
             const data = feedResult.data;
             item.creator = {
-                title: data.creator?.title || null,
-                url: data.creator?.url || null,
-                id: data.creator?.id || null,
+                title: data.creator?.title ?? null,
+                url: data.creator?.url ?? null,
+                id: data.creator?.id ?? null,
                 verified: typeof data.creator?.verified === 'boolean' ? data.creator.verified : null
             };
-            if (item.creator.id && item.creator.url) report.summary.authorResolved++;
+            item.creatorResolution = item.creator.id && item.creator.url
+                ? { status: 'resolved', reason: null }
+                : {
+                    status: 'unresolved',
+                    reason: 'La respuesta HTTP fue correcta, pero faltó ' +
+                        [!item.creator.id ? 'creator.id' : null, !item.creator.url ? 'creator.url' : null].filter(Boolean).join(' y ')
+                };
+            if (item.creatorResolution.status === 'resolved') report.summary.authorResolved++;
+            else report.summary.creatorResolutionFailed = (report.summary.creatorResolutionFailed || 0) + 1;
             item.feed.status = Array.isArray(data.entries) && data.entries.length ? 'loaded' : 'empty';
             item.feed.entryCount = Array.isArray(data.entries) ? data.entries.length : 0;
             item.feed.source = data.source || null;
@@ -307,6 +318,8 @@ async function runOne(rawUrl, index) {
     } catch (error) {
         item.feed.status = 'failed';
         item.feed.error = String(error?.message || error);
+        item.creatorResolution = { status: 'failed', reason: item.feed.error };
+        report.summary.creatorResolutionFailed = (report.summary.creatorResolutionFailed || 0) + 1;
         report.summary.feedFailed++;
     }
 
@@ -428,7 +441,16 @@ async function runOne(rawUrl, index) {
             console.error('VIDEO_FAILED ' + id + ': ' + item.download.error);
         }
     } finally {
-        recordObservation('sample_completed', { videoId: id, feedStatus: item.feed?.status, downloadStatus: item.download?.status });
+        const sampleResult = {
+            index: item.index,
+            videoId: id,
+            creatorResolution: item.creatorResolution || { status: 'not_confirmed', reason: 'No se recibió información suficiente del creador.' },
+            feed: { status: item.feed?.status, httpStatus: item.feed?.httpStatus ?? null, entryCount: item.feed?.entryCount ?? null, error: item.feed?.error ?? null, canonicalResolveError: item.feed?.canonicalResolveError ?? null, selectedEntryMatched: item.feed?.selectedEntryMatched ?? null },
+            formats: { count: item.formats?.count ?? 0 },
+            download: { status: item.download?.status, error: item.download?.error ?? null, causeClass: item.download?.causeClass ?? null }
+        };
+        recordObservation('sample_completed', sampleResult);
+        console.log('SAMPLE_RESULT ' + JSON.stringify(safeDiagnosticValue(sampleResult)));
         writeReports();
     }
 }
@@ -437,7 +459,16 @@ async function main() {
     if (!INPUT_URLS.length) throw new Error('No se configuraron enlaces de prueba.');
     for (let i = 0; i < INPUT_URLS.length; i++) await runOne(INPUT_URLS[i], i);
     writeReports();
-    console.log('\nSUMMARY ' + JSON.stringify(report.summary));
+    console.log('\nSUMMARY ' + JSON.stringify({
+        ...report.summary,
+        creatorResolutionFailed: report.summary.creatorResolutionFailed || 0,
+        perSample: report.videos.map(item => ({
+            index: item.index, videoId: item.label,
+            creatorResolution: item.creatorResolution || null,
+            feed: { status: item.feed?.status, httpStatus: item.feed?.httpStatus ?? null, error: item.feed?.error ?? null },
+            download: { status: item.download?.status, error: item.download?.error ?? null, causeClass: item.download?.causeClass ?? null }
+        }))
+    }));
     console.log('Artifacts: ' + OUTPUT_DIR + ' (report.json, report.md, clean-observations.log, events.jsonl)');
     const minimumAuthors = Math.min(4, INPUT_URLS.length);
     if (!report.summary.downloadsOk || report.summary.authorResolved < minimumAuthors) {
