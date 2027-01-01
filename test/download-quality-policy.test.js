@@ -112,6 +112,29 @@ test('platform tie-breaks respect provider behavior without changing the resolut
     assert.equal(instagram.hd.formatId, 'ig-higher-video-rate');
 });
 
+test('all configured platform tie-break rules are applied only within the same resolution', () => {
+    const providerOrderPlatforms = ['tiktok', 'youtube', 'facebook', 'x', 'xhamster', 'pornhub', 'xvideos', 'redgifs', 'adult_extra'];
+    for (const platform of providerOrderPlatforms) {
+        const options = selectQualityCategories([
+            muxed(platform + '-first', 1080, { providerIndex: 1, bitrateKbps: 1000 }),
+            muxed(platform + '-later', 1080, { providerIndex: 2, bitrateKbps: 9000 })
+        ], undefined, platform);
+        assert.equal(options.hd.formatId, platform + '-first', platform);
+    }
+    for (const platform of ['douyin', 'reddit', 'generic', 'unknown-platform']) {
+        const options = selectQualityCategories([
+            muxed(platform + '-low', 1080, { providerIndex: 1, bitrateKbps: 1000 }),
+            muxed(platform + '-high', 1080, { providerIndex: 2, bitrateKbps: 9000 })
+        ], undefined, platform);
+        assert.equal(options.hd.formatId, platform + '-high', platform);
+    }
+    const higherResolution = selectQualityCategories([
+        muxed('provider-first-lower', 720, { providerIndex: 1, bitrateKbps: 9000 }),
+        muxed('provider-later-higher', 1080, { providerIndex: 2, bitrateKbps: 1000 })
+    ], undefined, 'tiktok');
+    assert.equal(higherResolution.hd.formatId, 'provider-later-higher');
+});
+
 test('provider-order tie-break also applies to exact format selection', () => {
     const formats = [
         muxed('provider-first', 1080, { providerIndex: 1, bitrateKbps: 8000 }),
