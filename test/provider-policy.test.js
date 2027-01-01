@@ -881,17 +881,16 @@ test('un desafío de inicio de sesión no se clasifica como contenido privado o 
 test('E2E reutiliza las pistas de audio iniciales; FFprobe solo valida el archivo local después de descargarlo', () => {
     const e2e = fs.readFileSync(path.join(__dirname, 'e2e-platform-download.js'), 'utf8');
     const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-    assert.match(e2e, /for\\(let i=0;i<formats\\.length;i\\+\\+\\)/);
-    assert.match(e2e, /\\/api\\/download-audio/);
-    assert.match(e2e, /record\\.audio\\.results\\.push\\(item\\)/);
-    assert.match(e2e, /postRaw\\('\\/api\\/download-audio'/);
-    assert.match(e2e, /fs\\.writeFileSync\\(outputPath,file\\.buffer\\)[\\s\\S]*?execFileSync\\('ffprobe'/);
+    assert.match(e2e, /for\(let i=0;i<formats\.length;i\+\+\)/);
+    assert.match(e2e, /\/api\/download-audio/);
+    assert.match(e2e, /record\.audio\.results\.push\(item\)/);
+    assert.match(e2e, /postRaw\('\/api\/download-audio'/);
+    assert.match(e2e, /fs\.writeFileSync\(outputPath,file\.buffer\)[\s\S]*?execFileSync\('ffprobe'/);
     const extractionStart = server.indexOf('async function getGenDownloadInfo(');
-    const extractionEnd = server.indexOf('\
-async function ', extractionStart + 10);
+    const extractionEnd = server.indexOf('\nasync function ', extractionStart + 10);
     assert.ok(extractionStart >= 0 && extractionEnd > extractionStart);
     assert.doesNotMatch(server.slice(extractionStart, extractionEnd), /ffprobe/i);
-    assert.match(e2e, /item\\.success=true;item\\.bytes=file\\.bytes/);
+    assert.match(e2e, /item\.success=true;item\.bytes=file\.bytes/);
 });
 
 
