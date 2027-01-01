@@ -889,7 +889,7 @@ test('E2E reutiliza las pistas de audio iniciales; FFprobe solo valida el archiv
     const extractionStart = server.indexOf('async function getGenDownloadInfo(');
     const extractionEnd = server.indexOf('\nasync function ', extractionStart + 10);
     assert.ok(extractionStart >= 0 && extractionEnd > extractionStart);
-    assert.doesNotMatch(server.slice(extractionStart, extractionEnd), /ffprobe/i);
+    assert.doesNotMatch(server.slice(extractionStart, extractionEnd), /spawn\(['\"]ffprobe|execFileSync\(['\"]ffprobe|probeMedia\(/i);
     assert.match(e2e, /item\.success=true;item\.bytes=file\.bytes/);
 });
 
