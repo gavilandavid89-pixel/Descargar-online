@@ -46,6 +46,7 @@ jobs:
           GENDOWNLOAD_DIAGNOSTIC_URL_4: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_INSTAGRAM_URL }}
           GENDOWNLOAD_DIAGNOSTIC_URL_5: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_FACEBOOK_URL }}
           GENDOWNLOAD_DIAGNOSTIC_URL_6: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_X_URL }}
+          GENDOWNLOAD_DIAGNOSTIC_REDGIFS_URL: ${{ vars.GENDOWNLOAD_DIAGNOSTIC_REDGIFS_URL }}
         run: node scripts/gendownload-diagnostic.js
       - name: Upload sanitized diagnostic report
         if: always()
