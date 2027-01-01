@@ -357,6 +357,23 @@ test('numeric text-only resolution labels are ordered by their actual declared t
     assert.equal(options.twoK.qualityLabel, '4K');
 });
 
+test('numeric and dimension-only labels map consistently to Standard, HD and Ultra categories', () => {
+    const samples = [
+        ['144p', 'standard', 'SD'],
+        ['540p', 'standard', 'SD'],
+        ['960p', 'hd', 'HD'],
+        ['1080p', 'hd', 'Full HD'],
+        ['1280x720', 'hd', 'HD'],
+        ['1440p', 'twoK', '2K'],
+        ['2160p', 'twoK', '4K']
+    ];
+    for (const [quality, category, label] of samples) {
+        const format = { formatId: quality, quality, hasAudio: true, vcodec: 'h264', acodec: 'aac' };
+        assert.equal(getQualityCategory(format), category, quality);
+        assert.equal(getQualityLabel(format), label, quality);
+    }
+});
+
 test('unknown-audio Instagram formats do not block a known split-track quality', () => {
     const splitVideo = {
         formatId: 'ig-dash-video-360',
