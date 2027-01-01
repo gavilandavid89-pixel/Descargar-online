@@ -99,15 +99,15 @@ function getQualitySortValue(format) {
         return 480;
     }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.label].filter(Boolean).join(' ').toLowerCase();
-    const dimensions = label.match(/(\\d{3,4})\\s*[x×]\\s*(\\d{3,4})/);
+    const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2]));
-    const numericHeight = label.match(/\\b(\\d{3,4})p\\b/);
+    const numericHeight = label.match(/\b(\d{3,4})p\b/);
     if (numericHeight) return Number(numericHeight[1]);
-    if (/\\b(?:uhd|4k)\\b/.test(label)) return 2160;
-    if (/\\b(?:qhd|2k)\\b/.test(label)) return 1440;
-    if (/\\b(?:full\\s*hd|fhd)\\b/.test(label)) return 1080;
-    if (/\\bhd\\b/.test(label)) return 720;
-    if (/\\bsd\\b/.test(label)) return 480;
+    if (/\b(?:uhd|4k)\b/.test(label)) return 2160;
+    if (/\b(?:qhd|2k)\b/.test(label)) return 1440;
+    if (/\b(?:full\s*hd|fhd)\b/.test(label)) return 1080;
+    if (/\bhd\b/.test(label)) return 720;
+    if (/\bsd\b/.test(label)) return 480;
     return 0;
 }
 function compareFormats(a, b, platform = '') {
