@@ -18,7 +18,7 @@ const VIDEO_CASES = [
     { name: 'youtube-short-attempt-2', url: youtubeShort },
     {
         name: 'youtube-video',
-        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_2 || 'https://youtube.com/watch?v=jA0s0xSOGek'
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_2 || 'https://youtube.com/watch?v=dQw4w9WgXcQ'
     },
     { name: 'tiktok-post-attempt-1', url: tiktokPost },
     { name: 'tiktok-post-attempt-2', url: tiktokPost },
@@ -31,8 +31,8 @@ const VIDEO_CASES = [
         url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_5 || 'https://www.facebook.com/share/r/1A5uXubex3/'
     },
     {
-        name: 'x-broadcast',
-        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_6 || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv'
+        name: 'redgifs-control',
+        url: process.env.GENDOWNLOAD_DIAGNOSTIC_URL_6 || 'https://www.redgifs.com/watch/squeakyhelplesswisent'
     }
 ];
 
@@ -133,9 +133,14 @@ function requestJson(path, { method = 'GET', body = null, timeoutMs = 10000 } = 
 
 function summarizeHealth(result) {
     const data = result.json && typeof result.json === 'object' ? result.json : {};
-    const queue = data.queue && typeof data.queue === 'object' ? data.queue : null;
-    const proxy = data.proxy && typeof data.proxy === 'object' ? data.proxy
-        : data.proxies && typeof data.proxies === 'object' ? data.proxies : null;
+    const provider = data.providers?.gendownload && typeof data.providers.gendownload === 'object'
+        ? data.providers.gendownload : null;
+    const queue = data.queue && typeof data.queue === 'object' ? data.queue : provider;
+    const proxy = data.proxyPool && typeof data.proxyPool === 'object' ? data.proxyPool
+        : data.proxy_pool && typeof data.proxy_pool === 'object' ? data.proxy_pool
+            : data.proxy && typeof data.proxy === 'object' ? data.proxy
+                : data.proxies && typeof data.proxies === 'object' ? data.proxies
+                    : provider?.proxyPool || provider?.proxy_pool || null;
     return {
         ...withoutJson(result),
         health: {
@@ -143,6 +148,9 @@ function summarizeHealth(result) {
             status: typeof data.status === 'string' ? data.status : null,
             queue: queue ? safeScalarObject(queue) : null,
             proxyPool: proxy ? safeScalarObject(proxy) : null,
+            queueTelemetryAvailable: Boolean(queue),
+            proxyPoolTelemetryAvailable: Boolean(proxy),
+            missingHealthFields: [!queue ? 'queue' : null, !proxy ? 'proxyPool' : null].filter(Boolean),
             topLevelKeys: Object.keys(data)
         }
     };
@@ -328,9 +336,21 @@ async function main() {
 
     const reportPath = process.env.GENDOWNLOAD_DIAGNOSTIC_REPORT || '/tmp/gendownload-diagnostic.json';
     const cleanPath = process.env.GENDOWNLOAD_DIAGNOSTIC_CLEAN_REPORT || reportPath.replace(/\.json$/i, '-clean.log');
+    const extractionResults = results.filter(item => item.kind === 'extract');
+    const usableFormatResponses = extractionResults.filter(item => item.ok &&
+        Number(item.extraction?.acceptedVideoFormatCount || 0) + Number(item.extraction?.acceptedAudioFormatCount || 0) > 0);
+    const summary = {
+        extractionRequests: extractionResults.length,
+        httpResponses: extractionResults.filter(item => item.status !== null).length,
+        usableFormatResponses: usableFormatResponses.length,
+        timedOutBeforeHeaders: extractionResults.filter(item => item.stage === 'waiting_for_headers' && item.error === 'ETIMEDOUT').length,
+        failures: extractionResults.filter(item => !item.ok).length,
+        successfulPlatforms: [...new Set(usableFormatResponses.map(item => item.extraction?.source || item.name.split('-')[0]))]
+    };
     const finalReport = {
         generatedAt: new Date().toISOString(),
         timeoutMs: DEFAULT_TIMEOUT_MS,
+        summary,
         results
     };
     fs.writeFileSync(reportPath, JSON.stringify(finalReport, null, 2));
@@ -339,8 +359,13 @@ async function main() {
         ...results.map(item => JSON.stringify(item)), '',
         'Raw binary bodies are intentionally not stored; response bytes, timing, status, format inventory and sanitized payload are retained.'
     ].join('\n') + '\n');
+    console.log('GenDownload extraction summary:', JSON.stringify(summary));
     console.log('Diagnostic report written:', reportPath);
     console.log('Clean diagnostic log written:', cleanPath);
+    if (summary.usableFormatResponses === 0) {
+        console.error('No se confirmó ninguna extracción con formatos utilizables; el diagnóstico debe quedar en rojo, no verde.');
+        process.exitCode = 1;
+    }
 }
 
 main().catch((error) => {
