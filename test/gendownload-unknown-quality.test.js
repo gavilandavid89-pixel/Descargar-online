@@ -203,7 +203,7 @@ test('upstream diagnostics repeat representative platforms and inventory CDN rej
     assert.match(script, /urlAllowedByApp: urlInfo\.allowed/);
     assert.match(script, /hostRejections/);
     assert.match(script, /proxyPool: proxy \? safeScalarObject\(proxy\) : null/);
-    assert.match(workflow, /timeout-minutes: 20/);
+    assert.match(workflow, /timeout-minutes: 25/);
     assert.match(workflow, /default: \"120000\"/);
     assert.match(workflow, /- \"90000\"/);
     assert.match(workflow, /retention-days: 30/);
