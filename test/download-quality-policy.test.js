@@ -365,7 +365,8 @@ test('numeric and dimension-only labels map consistently to Standard, HD and Ult
         ['1080p', 'hd', 'Full HD'],
         ['1280x720', 'hd', 'HD'],
         ['1440p', 'twoK', '2K'],
-        ['2160p', 'twoK', '4K']
+        ['2160p', 'twoK', '4K'],
+        ['1080p60', 'hd', 'Full HD']
     ];
     for (const [quality, category, label] of samples) {
         const format = { formatId: quality, quality, hasAudio: true, vcodec: 'h264', acodec: 'aac' };
