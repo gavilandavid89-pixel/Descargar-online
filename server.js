@@ -3237,9 +3237,26 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
         } catch (error) {
             lastError = error;
             const detail = String(error?.stderr || error?.message || error);
+            const routeFiles = await fs.promises.readdir(routeDir).then(async names => Promise.all(names.map(async name => {
+                try {
+                    const stat = await fs.promises.stat(path.join(routeDir, name));
+                    return { name: path.basename(name), bytes: stat.size, isFile: stat.isFile() };
+                } catch (fileError) {
+                    return { name: path.basename(name), statError: String(fileError?.code || fileError?.message || fileError) };
+                }
+            }))).catch(fileError => [{ inventoryError: String(fileError?.code || fileError?.message || fileError) }]);
             console.warn('[download route failure]', JSON.stringify({
                 platform, height, attempt: i + 1, elapsedMs: Date.now() - startedAt,
-                message: detail.slice(0, 350)
+                selectedFormatIdPresent: Boolean(formatId),
+                selectedWidth: Number.isFinite(Number(selected.width)) ? Number(selected.width) : null,
+                selectedHeight: Number.isFinite(Number(selected.height)) ? Number(selected.height) : null,
+                selectedExt: selected.ext ?? null,
+                selectedHasAudio: selected.hasAudio ?? null,
+                errorName: String(error?.name || 'Error'),
+                errorCode: error?.code ?? null,
+                stderrBytes: String(error?.stderr || '').length,
+                diagnostic: sanitizeProviderError(detail).slice(0, 12000),
+                outputFiles: routeFiles
             }));
             // Un bloqueo de acceso/verificación no se arregla repitiendo otra
             // selección de formato; detenerse para no alargar ni cargar el servicio.
