@@ -32,7 +32,7 @@ function getQualityCategory(format) {
     const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim().toLowerCase().replace(/[._-]+/g, ' ');
     const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
-    const numericHeight = label.match(/\b(\d{3,4})p\b/);
+    const numericHeight = label.match(/\b(\d{3,4})p(?:\d{2,3})?\b/);
     const labeledHeight = dimensions
         ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
         : numericHeight ? Number(numericHeight[1]) : 0;
@@ -63,7 +63,7 @@ function getQualityLabel(format, category = getQualityCategory(format)) {
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim();
     const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
-    const numericHeight = label.match(/\b(\d{3,4})p\b/);
+    const numericHeight = label.match(/\b(\d{3,4})p(?:\d{2,3})?\b/);
     const labeledHeight = dimensions
         ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
         : numericHeight ? Number(numericHeight[1]) : 0;
@@ -119,7 +119,7 @@ function getQualitySortValue(format) {
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label].filter(Boolean).join(' ').toLowerCase();
     const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
     if (dimensions) return Math.min(Number(dimensions[1]), Number(dimensions[2]));
-    const numericHeight = label.match(/\b(\d{3,4})p\b/);
+    const numericHeight = label.match(/\b(\d{3,4})p(?:\d{2,3})?\b/);
     if (numericHeight) return Number(numericHeight[1]);
     if (/\b(?:uhd|4k)\b/.test(label)) return 2160;
     if (/\b(?:qhd|2k)\b/.test(label)) return 1440;
@@ -167,7 +167,7 @@ function getCandidateQualityHeight(format) {
         const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
             .filter(Boolean).join(' ');
         const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/i);
-        const match = label.match(/\b(\d{3,4})p\b/i);
+        const match = label.match(/\b(\d{3,4})p(?:\d{2,3})?\b/i);
         if (dimensions) height = Math.min(Number(dimensions[1]), Number(dimensions[2]));
         else if (match) height = Number(match[1]);
     }
