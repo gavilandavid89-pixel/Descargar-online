@@ -37,6 +37,19 @@ test('Instagram y X exigen URL o manifest si yt-dlp omite el códec de vídeo', 
     assert.match(server, /hasDimensions && \(mayInferVideoWithoutCodec \|\| hasPublicStreamReference\)/);
 });
 
+test('GenDownload diagnostic metadata preserves zero and empty values without exposing opaque format IDs', () => {
+    const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const start = server.indexOf('formats: providerFormats.map(format => ({');
+    const end = server.indexOf('\\n            }))', start);
+    const diagnostic = server.slice(start, end);
+    assert.match(diagnostic, /formatIdPresent: Boolean\(format\.formatId\)/);
+    assert.doesNotMatch(diagnostic, /formatId: format\.formatId/);
+    for (const field of ['width', 'height', 'fps', 'bitrateKbps', 'reportedBitrateKbps', 'reportedFilesize', 'reportedApproxFilesize', 'probedFilesize', 'finalFilesize', 'estimatedBitrateKbps']) {
+        assert.match(diagnostic, new RegExp('\\\\b' + field + ': format\\.' + field + '\\\\b'));
+    }
+    assert.doesNotMatch(diagnostic, /format\\.(?:width|fps|bitrateKbps|reportedFilesize) \\|\\| null/);
+});
+
 test('la API oficial de YouTube es una ficha separada y nunca se fusiona con proveedores de formatos', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     const apiRouteStart = source.indexOf("app.post('/api/info'");
