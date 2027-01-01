@@ -130,3 +130,21 @@ La causa upstream dominante (cola interna, pool de proxies o extractor específi
 - [Documentación oficial de GenDownload API](https://gendownload.com/api-docs)
 - [Workflow de diagnóstico upstream](../.github/workflows/gendownload-diagnostic.yml)
 - [Reglas de selección y conservación de formatos](./PROVIDER_SELECTION_RULES.md)
+
+
+## Verificación upstream ampliada — 2027-01-01
+
+La documentación pública confirma que GenDownload ofrece una web y una API REST sin autenticación: [gendownload.com](https://gendownload.com/) y [API docs](https://gendownload.com/api-docs). La API documenta:
+
+- `POST /api/extract` para extraer metadatos y enlaces.
+- `GET /api/stream` para transmitir el enlace tokenizado entregado por la extracción.
+- `POST /api/channel` para listar publicaciones de un perfil/canal.
+- `GET /api/health` para estado del backend y profundidad de cola/pool de proxies.
+
+En la auditoría directa del 2026-12-31, `GET /api/health` respondió HTTP 200 en aproximadamente 986 ms, pero el cuerpo tenía solo 11 bytes y la única clave fue `ok`. No aparecieron `queue`, `proxy` ni `proxies`, pese a que la documentación describe datos de cola y salud del pool. Esto significa que el endpoint respondió, pero no proporcionó telemetría suficiente para diagnosticar la cola o los proxies; no prueba por sí solo que estén sanos ni que estén fallando.
+
+En esa misma auditoría, ocho extracciones directas consecutivas (YouTube Shorts repetido, YouTube vídeo, TikTok repetido, Instagram, Facebook y X) completaron DNS, TCP y TLS rápidamente, pero ninguna recibió cabeceras HTTP antes del límite de 120 s. No hubo estado HTTP ni cuerpo de respuesta que permitieran analizar formatos o errores de plataforma. Por separado, el E2E de Opción 2 sí logró una extracción de Redgifs en aproximadamente 17,4 s; el resto de las muestras de esa matriz terminó inconcluso por timeout. La evidencia apunta a que el servicio web/API está accesible, pero su ruta de extracción no responde de forma consistente para la mayoría de las muestras probadas. No permite atribuir todavía la causa a la cola, los proxies, un extractor concreto o restricciones de las fuentes.
+
+El diagnóstico ahora incorpora un control Redgifs que ya había funcionado, un vídeo de YouTube publicado como ejemplo en la documentación oficial, inventario explícito de campos de salud ausentes y un resumen de formatos realmente utilizables. Si no confirma ninguna extracción con enlaces utilizables, el workflow termina en error después de guardar el artefacto: un diagnóstico fallido ya no aparece como CI verde.
+
+El E2E de proveedores también exige al menos una descarga validada por cada plataforma configurada. Los resultados inconclusos se conservan como inconclusos y no cuentan como cobertura exitosa.
