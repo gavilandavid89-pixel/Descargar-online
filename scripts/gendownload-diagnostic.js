@@ -96,8 +96,15 @@ function requestJson(path, { method = 'GET', body = null, timeoutMs = 10000 } = 
                 let parseError = null;
                 try { json = JSON.parse(raw); }
                 catch (error) { parseError = error.message; }
-                finish({ ok: Boolean(res.statusCode >= 200 && res.statusCode < 300),
-                    stage: 'complete', json, parseError });
+                finish({
+                    ok: Boolean(res.statusCode >= 200 && res.statusCode < 300),
+                    stage: 'complete',
+                    json,
+                    parseError,
+                    rawBody: parseError ? safeDiagnosticValue(raw) : null,
+                    rawBodyBytes: parseError ? bytes : 0,
+                    rawBodyTruncated: Boolean(parseError && raw.length > 4000)
+                });
             });
             res.on('aborted', () => finish({ ok: false, stage: 'body_aborted', error: 'response_aborted' }));
             res.on('error', (error) => finish({
