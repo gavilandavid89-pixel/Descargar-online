@@ -9,10 +9,7 @@ test('accepts landscape and portrait files when the selected resolution tier mat
     assert.equal(assertDeliveredVideoHeight(1080, 1920, 0, 1080).qualityHeight, 1080);
 });
 
-test('validates exact dimensions when the provider supplies width and height', () => {
-    assert.equal(assertDeliveredVideoHeight(1280, 1280, 720, 720).verified, true);
-    assert.throws(() => assertDeliveredVideoHeight(1280, 1920, 720, 1080), error => error.code === 'PROVIDER_QUALITY_MISMATCH');
-});
+test('validates the effective quality tier and allows width variation within the same tier', () => {\n    assert.equal(assertDeliveredVideoHeight(1280, 1280, 720, 720).verified, true);\n    assert.equal(assertDeliveredVideoHeight(240, 240, 426, 300).qualityHeight, 240);\n    assert.throws(() => assertDeliveredVideoHeight(1280, 1920, 720, 1080), error => error.code === 'PROVIDER_QUALITY_MISMATCH');\n});
 
 test('rejects a provider that labels 800p as 1600p', () => {
     assert.throws(() => assertDeliveredVideoHeight(1600, 800), error =>
