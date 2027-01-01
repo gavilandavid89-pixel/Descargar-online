@@ -45,9 +45,9 @@ test('GenDownload diagnostic metadata preserves zero and empty values without ex
     assert.match(diagnostic, /formatIdPresent: Boolean\(format\.formatId\)/);
     assert.doesNotMatch(diagnostic, /formatId: format\.formatId/);
     for (const field of ['width', 'height', 'fps', 'bitrateKbps', 'reportedBitrateKbps', 'reportedFilesize', 'reportedApproxFilesize', 'probedFilesize', 'finalFilesize', 'estimatedBitrateKbps']) {
-        assert.match(diagnostic, new RegExp('\\\\b' + field + ': format\\.' + field + '\\\\b'));
+        assert.ok(diagnostic.includes(field + ': format.' + field + ','), field);
     }
-    assert.doesNotMatch(diagnostic, /format\\.(?:width|fps|bitrateKbps|reportedFilesize) \\|\\| null/);
+    assert.doesNotMatch(diagnostic, /format\.(?:width|fps|bitrateKbps|reportedFilesize) \|\| null/);
 });
 
 test('la API oficial de YouTube es una ficha separada y nunca se fusiona con proveedores de formatos', () => {
