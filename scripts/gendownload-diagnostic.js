@@ -246,8 +246,8 @@ function summarizeExtraction(name, result, inputUrl) {
         input: safeUrlReference(inputUrl),
         ...withoutJson(result),
         extraction: {
-            parsedJson: result.parseError == null,
-            payloadType: result.parseError != null ? 'invalid-json' : payload === null ? 'null' : Array.isArray(payload) ? 'array' : typeof payload,
+            parsedJson: Object.prototype.hasOwnProperty.call(result, 'json') && result.parseError == null,
+            payloadType: !Object.prototype.hasOwnProperty.call(result, 'json') ? 'not_received' : result.parseError != null ? 'invalid-json' : payload === null ? 'null' : Array.isArray(payload) ? 'array' : typeof payload,
             parseError: result.parseError || null,
             topLevelKeys: Object.keys(data),
             source: typeof data.source === 'string' ? data.source : null,
