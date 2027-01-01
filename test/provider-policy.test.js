@@ -45,7 +45,8 @@ test('GenDownload diagnostic metadata preserves zero and empty values without ex
     assert.match(diagnostic, /formatIdPresent: Boolean\(format\.formatId\)/);
     assert.doesNotMatch(diagnostic, /formatId: format\.formatId/);
     for (const field of ['width', 'height', 'fps', 'bitrateKbps', 'reportedBitrateKbps', 'reportedFilesize', 'reportedApproxFilesize', 'probedFilesize', 'finalFilesize', 'estimatedBitrateKbps']) {
-        assert.ok(diagnostic.includes(field + ': format.' + field + ','), field);
+        const sourceField = field === 'finalFilesize' ? 'filesize' : field;
+        assert.ok(diagnostic.includes(field + ': format.' + sourceField + ','), field);
     }
     assert.doesNotMatch(diagnostic, /format\.(?:width|fps|bitrateKbps|reportedFilesize) \|\| null/);
 });
