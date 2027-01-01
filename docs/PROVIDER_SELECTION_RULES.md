@@ -78,6 +78,27 @@ Estos hallazgos son brechas de implementación, no excepciones a la regla. No se
 - La lista de hosts permitidos no se amplía de forma genérica. Un CDN nuevo se incorpora solo después de identificar el host real en una respuesta de GenDownload y verificar que es un dominio multimedia legítimo.
 - Los tamaños aproximados se conservan y se presentan como aproximados; nunca se mezclan con tamaños exactos.
 
+## Etiquetas y selección de calidad
+
+Las etiquetas visibles y las categorías internas cumplen funciones distintas. La categoría agrupa una opción en la interfaz; la etiqueta describe la resolución observada o declarada. No deben tratarse como equivalentes ni inferirse una de otra cuando falten datos.
+
+| Categoría interna | Etiqueta de interfaz | Rango de dimensión corta |
+|---|---|---:|
+| `standard` | Estándar | 144–699 px |
+| `hd` | HD | 700–1439 px |
+| `twoK` | Ultra | 1440–4320 px |
+| `unverified` | Calidad no verificada | Resolución no verificable, pero con evidencia de vídeo y metadatos parciales |
+| `null` | NULL | Recurso de vídeo identificado sin metadatos de calidad |
+
+- La dimensión corta es `min(width, height)` cuando existen ambas dimensiones; funciona igual para vídeo vertical y horizontal.
+- Si solo existe altura, se usa la altura informada. Si solo existe anchura, la categoría se infiere de forma conservadora y la etiqueta no debe presentarse como una altura real.
+- Las etiquetas descriptivas pueden ser SD, HD, Full HD, 2K o 4K. Full HD pertenece a la categoría interna HD; 4K pertenece a Ultra. Esto evita crear botones/categorías adicionales por cada resolución comercial.
+- Las etiquetas numéricas (`144p`, `540p`, `720p`, `960p`, `1080p`, `1440p`, `2160p`) y las dimensiones textuales (`1280x720`) se interpretan por su dimensión corta y deben producir la misma categoría/etiqueta que las dimensiones numéricas equivalentes.
+- La resolución determina primero la categoría. Los criterios por plataforma solo desempatan formatos de la misma resolución; nunca pueden hacer que un formato inferior gane a uno de mayor resolución.
+- Dentro de una categoría se publica un único ganador: el de mayor resolución verificada de ese rango. Si un candidato de mayor calidad todavía no se puede clasificar de forma segura, se retiene la categoría en lugar de mostrar un ganador posiblemente inferior.
+- Opción 1 usa los criterios de desempate configurados por plataforma. Actualmente: orden original del proveedor para TikTok, YouTube, Facebook, X, XHamster, Pornhub, XVideos, RedGifs y adult_extra; bitrate de vídeo para Instagram; bitrate para Douyin, Reddit y generic. Estos criterios solo actúan cuando la resolución empata y deben validarse con muestras reales antes de cambiarse.
+- Un formato con etiqueta vacía, resolución nula o bitrate cero no debe convertirse automáticamente en NULL si otro campo aporta información parcial. Se conserva la distinción entre ausente, `null`, cadena vacía y cero.
+
 ## Pruebas obligatorias
 
 - Opción 1 debe confirmar que se utilizó yt-dlp; Opción 2 debe confirmar que se utilizó GenDownload.
