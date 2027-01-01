@@ -211,29 +211,32 @@ function writeReports() {
         '',
         'Generated: ' + report.generatedAt,
         '',
-        '| Link | Creator | Feed | Posts | Download | Delivery | Selected | Actual dimensions | Bytes |',
-        '|---|---|---|---:|---|---|---|---|---:|'
+        '| Link | Creator resolution | Creator | Feed | Posts | Download | Delivery | Selected | Actual dimensions | Bytes | Reason |',
+        '|---|---|---|---:|---:|---|---|---|---|---:|---|'
     ];
     for (const item of report.videos) {
         const actual = item.download?.ffprobe?.video;
-        lines.push('| ' + item.label + ' | ' + (item.creator?.title || 'N/D') + ' | ' +
-            (item.feed?.status || 'N/D') + ' | ' + (item.feed?.entryCount ?? 0) + ' | ' +
+        const reason = item.creatorResolution?.reason || item.feed?.error || item.feed?.canonicalResolveError ||
+            item.download?.error || item.download?.causeClass || '—';
+        const cleanReason = String(safeDiagnosticValue(reason)).replace(/[|\\r\\n]+/g, ' ').slice(0, 500);
+        lines.push('| ' + item.label + ' | ' + (item.creatorResolution?.status || 'not_confirmed') + ' | ' +
+            (item.creator?.title ?? 'N/D') + ' | ' + (item.feed?.status || 'N/D') + ' | ' + (item.feed?.entryCount ?? 0) + ' | ' +
             (item.download?.status || 'N/D') + ' | ' + (item.download?.delivery || 'N/D') + ' | ' +
             (item.selectedCategory === 'provider'
-                ? (item.selectedFormat?.quality || 'formato original')
-                : (item.selectedFormat ? (item.selectedFormat.width || '?') + '×' + item.selectedFormat.height : 'N/D')) + ' | ' +
+                ? (item.selectedFormat?.quality ?? 'formato original')
+                : (item.selectedFormat ? (item.selectedFormat.width ?? '?') + '×' + (item.selectedFormat.height ?? '?') : 'N/D')) + ' | ' +
             (actual ? actual.width + '×' + actual.height : 'N/D') + ' | ' +
-            (item.download?.bytes || 0) + ' |');
+            (item.download?.bytes ?? 0) + ' | ' + cleanReason + ' |');
         if (item.feed?.notice) lines.push('', '**Feed notice:** ' + item.feed.notice);
         if (item.feed?.error) lines.push('', '**Feed error:** ' + item.feed.error);
         if (item.feed?.selectedEntryMatched === false) lines.push('', '**Feed match:** the supplied post was not present in the first returned page; quality test used the supplied public post URL.');
         if (item.formats?.items?.length) {
             lines.push('', '### Available quality variants', '', '| Quality | Dimensions | FPS | Bitrate (bps) | Scope | Approx. | Size (bytes) | Codec |', '|---|---:|---:|---:|---|---|---:|---|');
             for (const f of item.formats.items) {
-                lines.push('| ' + (f.quality || 'N/D') + ' | ' + (f.width || '?') + '×' + (f.height || '?') + ' | ' +
-                    (f.fps || 'N/D') + ' | ' + (f.rateBps || 'N/D') + ' | ' + (f.rateScope || 'N/D') + ' | ' +
+                lines.push('| ' + (f.quality ?? 'N/D') + ' | ' + (f.width ?? '?') + '×' + (f.height ?? '?') + ' | ' +
+                    (f.fps ?? 'N/D') + ' | ' + (f.rateBps ?? 'N/D') + ' | ' + (f.rateScope || 'N/D') + ' | ' +
                     (f.rateApproximate === null ? 'N/D' : f.rateApproximate ? 'yes' : 'no') + ' | ' +
-                    (f.filesize || 'N/D') + ' | ' + (f.videoCodec || 'N/D') + ' |');
+                    (f.filesize ?? 'N/D') + ' | ' + (f.videoCodec ?? 'N/D') + ' |');
             }
         }
         if (item.download?.error) lines.push('', '**Download error:** ' + item.download.error);
