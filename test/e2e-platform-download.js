@@ -33,7 +33,7 @@ const MD_PATH='/tmp/provider-test-report.md';
 const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.
 const MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,inconclusive:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,inconclusive:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0,platformsWithoutPassingSample:[]},platforms:[]};
 const EVENT_PATH='/tmp/provider-test-events.jsonl';
 const CLEAN_PATH='/tmp/provider-test-clean.log';
 const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
@@ -280,9 +280,12 @@ function writeReport(){
 async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
  for(const [platform,url,hosts,index] of PLATFORM_TESTS)await testPlatform(platform,url,hosts,index);
+ const configuredPlatforms=[...new Set(PLATFORM_TESTS.map(([platform])=>platform))];
+ report.summary.platformsWithoutPassingSample=configuredPlatforms.filter(platform=>
+  !report.platforms.some(item=>item.platform===platform&&item.status==='PASS'));
  writeReport();
  captureServerLog();writeReport();
  console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
- if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed||report.summary.passed===0)process.exitCode=1;
+ if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed||report.summary.passed===0||report.summary.platformsWithoutPassingSample.length)process.exitCode=1;
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
