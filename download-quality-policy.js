@@ -31,9 +31,17 @@ function getQualityCategory(format) {
     }
     const label = [format?.quality, format?.qualityLabel, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim().toLowerCase().replace(/[._-]+/g, ' ');
-    if (/\b(?:sd|standard|standard definition|480p|360p|240p)\b/.test(label)) return 'standard';
-    if (/\b(?:full\s*hd|fhd|1080p|hd|720p)\b/.test(label)) return 'hd';
-    if (/\b(?:2k|qhd|1440p|4k|uhd|2160p)\b/.test(label)) return 'twoK';
+    const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
+    const numericHeight = label.match(/\b(\d{3,4})p\b/);
+    const labeledHeight = dimensions
+        ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
+        : numericHeight ? Number(numericHeight[1]) : 0;
+    if (labeledHeight >= 144 && labeledHeight <= 699) return 'standard';
+    if (labeledHeight >= 700 && labeledHeight <= 1439) return 'hd';
+    if (labeledHeight >= 1440 && labeledHeight <= 4320) return 'twoK';
+    if (/\b(?:sd|standard|standard definition)\b/.test(label)) return 'standard';
+    if (/\b(?:full\s*hd|fhd|hd)\b/.test(label)) return 'hd';
+    if (/\b(?:2k|qhd|4k|uhd)\b/.test(label)) return 'twoK';
     return null;
 }
 
@@ -54,11 +62,21 @@ function getQualityLabel(format, category = getQualityCategory(format)) {
     }
     const label = [format?.qualityLabel, format?.quality, format?.resolution, format?.formatNote, format?.format_note, format?.label]
         .filter(Boolean).join(' ').trim();
-    if (/\b(?:full\s*hd|fhd|1080p)\b/i.test(label)) return 'Full HD';
-    if (/\b(?:uhd|4k|2160p)\b/i.test(label)) return '4K';
-    if (/\b(?:qhd|2k|1440p)\b/i.test(label)) return '2K';
-    if (/\b(?:sd|480p|360p|240p)\b/i.test(label)) return 'SD';
-    if (/\b(?:hd|720p)\b/i.test(label)) return 'HD';
+    const dimensions = label.match(/(\d{3,4})\s*[x×]\s*(\d{3,4})/);
+    const numericHeight = label.match(/\b(\d{3,4})p\b/);
+    const labeledHeight = dimensions
+        ? Math.min(Number(dimensions[1]), Number(dimensions[2]))
+        : numericHeight ? Number(numericHeight[1]) : 0;
+    if (labeledHeight >= 2160 && labeledHeight <= 4320) return '4K';
+    if (labeledHeight >= 1440 && labeledHeight < 2160) return '2K';
+    if (labeledHeight >= 1080 && labeledHeight < 1440) return 'Full HD';
+    if (labeledHeight >= 700 && labeledHeight < 1080) return 'HD';
+    if (labeledHeight >= 144 && labeledHeight < 700) return 'SD';
+    if (/\b(?:full\s*hd|fhd)\b/i.test(label)) return 'Full HD';
+    if (/\b(?:uhd|4k)\b/i.test(label)) return '4K';
+    if (/\b(?:qhd|2k)\b/i.test(label)) return '2K';
+    if (/\bsd\b/i.test(label)) return 'SD';
+    if (/\bhd\b/i.test(label)) return 'HD';
     return category === 'standard' ? 'SD' : category === 'hd' ? 'HD' : category === 'twoK' ? '2K' : category === 'unverified' ? 'Calidad no verificada' : 'NULL';
 }
 
