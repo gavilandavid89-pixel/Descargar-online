@@ -69,11 +69,14 @@ function recordObservation(type, data = {}) {
 function safePart(value) {
     return String(value || 'video').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'video';
 }
+function fieldValue(object, key) {
+    return object && Object.prototype.hasOwnProperty.call(object, key) ? object[key] : undefined;
+}
 function videoId(url) {
     try { return new URL(url).pathname.match(/\/(?:video|photo)\/(\d+)/)?.[1] || null; } catch { return null; }
 }
 function formatSummary(format) {
-    const field = key => Object.prototype.hasOwnProperty.call(format, key) ? format[key] : undefined;
+    const field = key => fieldValue(format, key);
     return {
         quality: field('quality'),
         width: field('width'),
@@ -289,9 +292,9 @@ async function runOne(rawUrl, index) {
         } else {
             const data = feedResult.data;
             item.creator = {
-                title: data.creator?.title ?? null,
-                url: data.creator?.url ?? null,
-                id: data.creator?.id ?? null,
+                title: fieldValue(data.creator, 'title'),
+                url: fieldValue(data.creator, 'url'),
+                id: fieldValue(data.creator, 'id'),
                 verified: typeof data.creator?.verified === 'boolean' ? data.creator.verified : null
             };
             item.creatorResolution = item.creator.id && item.creator.url
@@ -305,8 +308,8 @@ async function runOne(rawUrl, index) {
             else report.summary.creatorResolutionFailed = (report.summary.creatorResolutionFailed || 0) + 1;
             item.feed.status = Array.isArray(data.entries) && data.entries.length ? 'loaded' : 'empty';
             item.feed.entryCount = Array.isArray(data.entries) ? data.entries.length : 0;
-            item.feed.source = data.source || null;
-            item.feed.notice = data.notice || null;
+            item.feed.source = fieldValue(data, 'source');
+            item.feed.notice = fieldValue(data, 'notice');
             if (item.feed.status === 'loaded') report.summary.feedLoaded++;
             else report.summary.feedEmpty++;
             let canonicalUrl = null;
@@ -342,8 +345,8 @@ async function runOne(rawUrl, index) {
             count: useProviderOptions ? providerOptions.length : formats.length,
             items: (useProviderOptions ? providerOptions : ordered).map(format => ({
                 ...formatSummary(format),
-                quality: format.label ?? format.quality ?? null,
-                ext: format.ext ?? null
+                quality: fieldValue(format, 'label') ?? fieldValue(format, 'quality'),
+                ext: fieldValue(format, 'ext')
             }))
         };
 
@@ -354,12 +357,12 @@ async function runOne(rawUrl, index) {
         item.downloadOptions = Object.fromEntries(Object.entries(options).map(([category, option]) => [
             category, {
                 formatIdPresent: Boolean(option?.formatId),
-                width: option?.width ?? null,
-                height: option?.height ?? null,
-                qualityHeight: option?.qualityHeight ?? null,
-                qualityClass: option?.qualityClass ?? null,
-                qualityLabel: option?.qualityLabel ?? null,
-                category: option?.category ?? null,
+                width: fieldValue(option, 'width'),
+                height: fieldValue(option, 'height'),
+                qualityHeight: fieldValue(option, 'qualityHeight'),
+                qualityClass: fieldValue(option, 'qualityClass'),
+                qualityLabel: fieldValue(option, 'qualityLabel'),
+                category: fieldValue(option, 'category'),
                 hasAudio: typeof option?.hasAudio === 'boolean' ? option.hasAudio : null,
                 qualityUnverified: option?.qualityUnverified === true
             }
@@ -371,9 +374,9 @@ async function runOne(rawUrl, index) {
             selected = { ...providerOptions[0], height: 0, width: 0, category: 'provider' };
             selectedCategory = 'provider';
             item.providerOptions = providerOptions.map(option => ({
-                label: option.label ?? option.quality ?? null,
-                ext: option.ext ?? null,
-                filesize: option.filesize ?? null,
+                label: fieldValue(option, 'label') ?? fieldValue(option, 'quality'),
+                ext: fieldValue(option, 'ext'),
+                filesize: fieldValue(option, 'filesize'),
                 formatIdPresent: Boolean(option.formatId)
             }));
         } else {
@@ -406,14 +409,14 @@ async function runOne(rawUrl, index) {
         const actual = downloaded.ffprobe.video;
         item.download.qualityMatch = selectedCategory === 'provider'
             ? {
-                selectedLabel: selected.label ?? selected.quality ?? null,
+                selectedLabel: fieldValue(selected, 'label') ?? fieldValue(selected, 'quality'),
                 resolutionDeclaredByProvider: false,
                 actualWidth: Number(actual.width),
                 actualHeight: Number(actual.height),
                 matches: null
             }
             : {
-                selectedWidth: selected.width ?? null,
+                selectedWidth: fieldValue(selected, 'width'),
                 selectedHeight: Number(selected.height || 0),
                 actualWidth: Number(actual.width),
                 actualHeight: Number(actual.height),
