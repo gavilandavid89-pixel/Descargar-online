@@ -339,8 +339,8 @@ async function runOne(rawUrl, index) {
             count: useProviderOptions ? providerOptions.length : formats.length,
             items: (useProviderOptions ? providerOptions : ordered).map(format => ({
                 ...formatSummary(format),
-                quality: format.label || format.quality || null,
-                ext: format.ext || null
+                quality: format.label ?? format.quality ?? null,
+                ext: format.ext ?? null
             }))
         };
 
@@ -351,12 +351,12 @@ async function runOne(rawUrl, index) {
         item.downloadOptions = Object.fromEntries(Object.entries(options).map(([category, option]) => [
             category, {
                 formatIdPresent: Boolean(option?.formatId),
-                width: Number(option?.width) || 0,
-                height: Number(option?.height) || 0,
-                qualityHeight: Number(option?.qualityHeight) || 0,
-                qualityClass: option?.qualityClass || null,
-                qualityLabel: option?.qualityLabel || null,
-                category: option?.category || null,
+                width: option?.width ?? null,
+                height: option?.height ?? null,
+                qualityHeight: option?.qualityHeight ?? null,
+                qualityClass: option?.qualityClass ?? null,
+                qualityLabel: option?.qualityLabel ?? null,
+                category: option?.category ?? null,
                 hasAudio: typeof option?.hasAudio === 'boolean' ? option.hasAudio : null,
                 qualityUnverified: option?.qualityUnverified === true
             }
@@ -368,9 +368,9 @@ async function runOne(rawUrl, index) {
             selected = { ...providerOptions[0], height: 0, width: 0, category: 'provider' };
             selectedCategory = 'provider';
             item.providerOptions = providerOptions.map(option => ({
-                label: option.label || option.quality || null,
-                ext: option.ext || null,
-                filesize: Number(option.filesize || 0) || null,
+                label: option.label ?? option.quality ?? null,
+                ext: option.ext ?? null,
+                filesize: option.filesize ?? null,
                 formatIdPresent: Boolean(option.formatId)
             }));
         } else {
@@ -403,14 +403,14 @@ async function runOne(rawUrl, index) {
         const actual = downloaded.ffprobe.video;
         item.download.qualityMatch = selectedCategory === 'provider'
             ? {
-                selectedLabel: selected.label || selected.quality || null,
+                selectedLabel: selected.label ?? selected.quality ?? null,
                 resolutionDeclaredByProvider: false,
                 actualWidth: Number(actual.width),
                 actualHeight: Number(actual.height),
                 matches: null
             }
             : {
-                selectedWidth: Number(selected.width || 0) || null,
+                selectedWidth: selected.width ?? null,
                 selectedHeight: Number(selected.height || 0),
                 actualWidth: Number(actual.width),
                 actualHeight: Number(actual.height),
