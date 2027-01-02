@@ -38,3 +38,9 @@ test('does not invent an error message for an unstructured object', () => {
         providerCode: null, providerError: null
     });
 });
+
+test('redacts password, API-key and bearer credentials in provider errors', () => {
+    const message = sanitizeProviderError('password=hunter2 api_key=secret123 Bearer eyJhbGciOiJIUzI1NiJ9');
+    assert.doesNotMatch(message, /hunter2|secret123|eyJhbGciOiJIUzI1NiJ9/);
+    assert.match(message, /redacted-credential|Bearer \[redacted\]/);
+});

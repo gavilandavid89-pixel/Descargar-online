@@ -163,6 +163,10 @@
 
         <!-- Formularo de Inserción de URL -->
         <div class="bg-slate-800 p-3 sm:p-4 rounded-2xl border border-slate-700 shadow-2xl mb-8">
+            <div id="providerOptions" class="flex items-center gap-2 mb-3" role="group" aria-label="Elige una opción de descarga">
+                <button type="button" id="providerOption1" data-provider-option="1" aria-pressed="true" class="provider-option bg-indigo-600 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 1</button>
+                <button type="button" id="providerOption2" data-provider-option="2" aria-pressed="false" class="provider-option bg-slate-900/80 border border-slate-700 text-slate-300 font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 2</button>
+            </div>
             <form id="fetchForm" onsubmit="analizarVideo(event)" class="flex flex-col sm:flex-row gap-3">
                 <div class="relative flex-grow">
                     <i class="fa-solid fa-link absolute left-4 top-1/2 -translate-y-1/2 text-slate-500"></i>
@@ -346,6 +350,12 @@
             </div>
         </header>
 
+        <div id="creatorProviderOptions" class="mb-4 flex items-center gap-2" role="group" aria-label="Elige el proveedor para analizar y descargar publicaciones del creador">
+            <span class="mr-1 text-xs text-slate-400">Proveedor:</span>
+            <button type="button" id="creatorProviderOption1" data-provider-option="1" aria-pressed="true" class="provider-option bg-indigo-600 text-white font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 1</button>
+            <button type="button" id="creatorProviderOption2" data-provider-option="2" aria-pressed="false" class="provider-option bg-slate-900/80 border border-slate-700 text-slate-300 font-semibold px-4 py-2 rounded-lg text-sm transition">Opción 2</button>
+        </div>
+
         <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex flex-wrap gap-x-5 gap-y-1" role="group" aria-label="Orden de publicaciones">
                 <button type="button" data-creator-sort="recent" class="border-0 bg-transparent px-0 py-2 text-sm font-semibold text-amber-200">Más recientes</button>
@@ -390,7 +400,7 @@
             </div>
             <div id="transcriptionSourcePanel" class="rounded-xl border border-slate-700 bg-slate-950/70 p-4">
                 <h3 class="text-sm font-semibold text-slate-100">Audio del enlace</h3>
-                <p class="mt-1 text-xs text-slate-400">La transcripción extrae el audio directamente desde la plataforma con yt-dlp, de forma independiente del proveedor de descarga.</p>
+                <p class="mt-1 text-xs text-slate-400">La transcripción extrae el audio directamente desde la plataforma, de forma independiente del método de descarga.</p>
                 <label for="transcriptionAudioFormat" class="mt-4 mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">Formato y parámetros disponibles</label>
                 <select id="transcriptionAudioFormat" class="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 text-sm text-slate-100"></select>
             </div>
@@ -502,61 +512,6 @@
             if (youtubeFormatsPollTimer) clearInterval(youtubeFormatsPollTimer);
             youtubeFormatsPollTimer = null;
         }
-        let genDownloadAnalysisId = '';
-        let genDownloadAnalysisTimer = null;
-        function stopGenDownloadAnalysisPolling() {
-            if (genDownloadAnalysisTimer) clearTimeout(genDownloadAnalysisTimer);
-            genDownloadAnalysisTimer = null;
-        }
-        function startGenDownloadAnalysisPolling(analysisId, analyzedUrl, baseData) {
-            if (!/^[a-f0-9]{12}$/i.test(String(analysisId || ''))) return;
-            stopGenDownloadAnalysisPolling();
-            genDownloadAnalysisId = analysisId;
-            let lastRevision = 0;
-            let lastStatus = 'running';
-            const poll = async () => {
-                if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                try {
-                    const response = await fetch('/api/formats/analysis/' + encodeURIComponent(analysisId), { cache: 'no-store' });
-                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                    if (response.status === 404) {
-                        mostrarResultados({
-                            ...baseData, metadataVerificationPending: false,
-                            metadataVerificationFailed: true
-                        }, { preserveInteraction: true });
-                        stopGenDownloadAnalysisPolling();
-                        return;
-                    }
-                    if (!response.ok) throw new Error('No se pudo consultar el progreso del análisis.');
-                    const status = await response.json();
-                    if (currentUrl !== analyzedUrl || genDownloadAnalysisId !== analysisId) return;
-                    if (Number(status.revision || 0) !== lastRevision || status.status !== lastStatus) {
-                        lastRevision = Number(status.revision || 0);
-                        lastStatus = status.status;
-                        mostrarResultados({
-                        ...baseData, formats: status.formats || baseData.formats,
-                         downloadOptions: status.downloadOptions || {},
-                        metadataVerificationPending: status.metadataVerificationPending === true,
-                        metadataVerificationFailed: status.metadataVerificationFailed === true,
-                        metadataVerificationIncomplete: status.metadataVerificationIncomplete === true,
-                        remoteProbe: { probed: status.verified || 0, failed: Math.max(0, Number(status.total || 0) - Number(status.verified || 0)) }
-                        }, { preserveInteraction: true });
-                    }
-                    if (status.status !== 'running') { stopGenDownloadAnalysisPolling(); return; }
-                } catch {}
-                if (currentUrl === analyzedUrl && genDownloadAnalysisId === analysisId) genDownloadAnalysisTimer = setTimeout(poll, 1200);
-            };
-            genDownloadAnalysisTimer = setTimeout(poll, 700);
-        }
-        function cancelGenDownloadAnalysis() {
-            const id = genDownloadAnalysisId;
-            genDownloadAnalysisId = '';
-            stopGenDownloadAnalysisPolling();
-            if (id) fetch('/api/formats/analysis/' + encodeURIComponent(id) + '/cancel', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: currentUrl }), keepalive: true
-            }).catch(() => {});
-        }
-
         function renderYoutubeProviderStatus(status) {
             const element = document.getElementById('youtubeExtractionStatus');
             if (!element) return;
@@ -592,8 +547,6 @@
             } catch {}
         }
         window.cancelCurrentAnalysis = function() {
-            cancelGenDownloadAnalysis();
-            genDownloadAnalysisId = '';
             currentUrl = '';
             if (formatsAbortController) {
                 formatsAbortController.abort();
@@ -613,13 +566,28 @@
             }
         };
 
+        let selectedProviderOption = 1;
+        function setProviderOption(option) {
+            selectedProviderOption = Number(option) === 2 ? 2 : 1;
+            document.querySelectorAll('[data-provider-option]').forEach(button => {
+                const selected = Number(button.dataset.providerOption) === selectedProviderOption;
+                button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+                button.classList.toggle('bg-indigo-600', selected);
+                button.classList.toggle('text-white', selected);
+                button.classList.toggle('bg-slate-900/80', !selected);
+                button.classList.toggle('text-slate-300', !selected);
+            });
+        }
+        document.getElementById('providerOption1')?.addEventListener('click', () => setProviderOption(1));
+        document.getElementById('providerOption2')?.addEventListener('click', () => setProviderOption(2));
+        document.getElementById('creatorProviderOption1')?.addEventListener('click', () => setProviderOption(1));
+        document.getElementById('creatorProviderOption2')?.addEventListener('click', () => setProviderOption(2));
+
         async function analizarVideo(e) {
             e.preventDefault();
             const urlInput = document.getElementById('videoUrl').value.trim();
             if (!urlInput) return;
 
-            cancelGenDownloadAnalysis();
-            genDownloadAnalysisId = '';
             if (infoAbortController) infoAbortController.abort();
             if (formatsAbortController) formatsAbortController.abort();
             formatsAbortController = null;
@@ -654,7 +622,8 @@
             document.getElementById('errorMessage').classList.add('hidden');
 
             try {
-                localCachedResult = await window.MediaGrabLocalCache?.get(currentUrl) || null;
+                const cachedResult = await window.MediaGrabLocalCache?.get(currentUrl) || null;
+                localCachedResult = cachedResult?.providerOption === selectedProviderOption ? cachedResult : null;
                 if (controller.signal.aborted) return;
                 if (localCachedResult) {
                     mostrarResultados(localCachedResult);
@@ -663,7 +632,7 @@
                 const response = await fetch('/api/info', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url: currentUrl }),
+                    body: JSON.stringify({ url: currentUrl, providerOption: selectedProviderOption }),
                     signal: controller.signal
                 });
 
@@ -673,13 +642,7 @@
                     throw new Error(data.error || 'Ha ocurrido un error inesperado. Inténtalo de nuevo más tarde.');
                 }
 
-                const initialResult = data.analysisId
-                    ? { ...data, metadataVerificationPending: true }
-                    : (data.infoOnly && data.platform === 'youtube'
-                        ? { ...data, metadataVerificationPending: true, metadataVerificationSlots: 2 }
-                        : data);
-                mostrarResultados(initialResult);
-                if (!data.infoOnly && data.analysisId) startGenDownloadAnalysisPolling(data.analysisId, currentUrl, initialResult);
+                mostrarResultados(data);
 
                 // En YouTube la ficha aparece apenas responde la API oficial.
                 // La búsqueda de formatos continúa aparte y actualiza la misma ficha.
@@ -693,7 +656,7 @@
                     fetch('/api/formats', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId }),
+                        body: JSON.stringify({ url: analyzedUrl, diagnosticId: data.diagnosticId, providerOption: selectedProviderOption }),
                         signal: formatsController.signal,
                         cache: 'no-store'
                     }).then(async formatsResponse => {
@@ -717,16 +680,13 @@
                             if (value === undefined || value === null || value === '') mergedData[key] = formatsData[key];
                         }
                         Object.assign(mergedData, {
-                            metadataVerificationPending: Boolean(formatsData.analysisId) || formatsData.metadataVerificationPending === true,
                             formats: formatsData.formats,
                             downloadOptions: formatsData.downloadOptions || {},
+                            providerOptions: formatsData.providerOptions || [],
                             infoOnly: false,
                             notice: undefined
                         });
                         mostrarResultados(mergedData);
-                        if (formatsData.analysisId) {
-                            startGenDownloadAnalysisPolling(formatsData.analysisId, analyzedUrl, mergedData);
-                        }
                     }).catch(async () => {
                         if (currentUrl !== analyzedUrl) return;
                         stopYoutubeFormatsStatus();
@@ -838,8 +798,13 @@
             else if (Number(format.channels) === 2) parts.push('Estéreo');
             else if (Number(format.channels) > 2) parts.push(Math.round(Number(format.channels)) + ' canales');
             if (format.ext) parts.push(String(format.ext).toUpperCase());
+            if (Number.isInteger(Number(format.providerIndex)) && Number(format.providerIndex) >= 0) {
+                parts.push('Formato original #' + (Number(format.providerIndex) + 1));
+            }
             if (includeSize) {
-                const size = formatBytes(format.filesize || format.filesizeApprox);
+                const exactSize = Number(format.filesize) || 0;
+                const approximateSize = Number(format.filesizeApprox) || 0;
+                const size = exactSize > 0 ? formatBytes(exactSize) : (approximateSize > 0 ? '≈' + formatBytes(approximateSize) : '');
                 if (size) parts.push(size);
             }
             return parts.join(' · ') || 'Datos técnicos no informados';
@@ -901,19 +866,21 @@
                 ? 'rounded-xl border border-amber-300/50 bg-slate-800 px-3 py-3 text-sm font-semibold text-amber-100'
                 : 'rounded-xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm font-semibold text-slate-300';
         }
-        function renderTranscriptionAudioOptions(formats, transcriptionSource = null) {
+        function renderTranscriptionAudioOptions(formats, transcriptionSource = null, preserveOriginals = false) {
             const select = document.getElementById('transcriptionAudioFormat');
             const sourcePanel = document.getElementById('transcriptionSourcePanel');
             const sourceTab = document.getElementById('transcriptionSourceTab');
             select.replaceChildren();
-            currentAudioFormats = deduplicateAudioChoices(formats);
+            currentAudioFormats = preserveOriginals
+                ? (Array.isArray(formats) ? formats.slice() : [])
+                : deduplicateAudioChoices(formats);
             currentTranscriptionSourceToken = /^[a-f0-9]{36}$/.test(String(transcriptionSource?.formatId || ''))
                 ? String(transcriptionSource.formatId) : '';
             const transcriptionChoices = currentAudioFormats.length
                 ? currentAudioFormats
                 : (currentTranscriptionSourceToken ? [{
                     formatId: currentTranscriptionSourceToken,
-                    label: 'Extraer audio directamente con yt-dlp'
+                    label: 'Extraer audio directamente'
                 }] : []);
             transcriptionChoices.forEach(format => {
                 const option = document.createElement('option');
@@ -1018,78 +985,184 @@
                     formatsList.appendChild(row);
                 });
             } else {
-                const options = data.downloadOptions && typeof data.downloadOptions === 'object'
-                    ? data.downloadOptions : {};
-                const categories = [
-                    ['standard', 'Estándar', 'Descargar'],
-                    ['hd', 'HD', 'Descargar HD'],
-                    ['twoK', '2K', 'Descargar 2K']
-                ];
-                const availableCategories = categories.filter(([key]) => {
-                    const format = options[key];
-                    const height = Number(format?.height);
-                    const width = Number(format?.width);
-                    const tierHeight = Number(format?.qualityHeight) ||
-                        (width > 0 && height > 0 ? Math.min(width, height) : height);
-                    const inCategory = key === 'standard'
-                        ? tierHeight >= 144 && tierHeight <= 680
-                        : key === 'hd'
-                            ? tierHeight >= 720 && tierHeight <= 1260
-                            : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320;
-                    return Boolean(format && (data.cacheMode || format.formatId) &&
-                        Number.isInteger(height) && height >= 1 && height <= 4320 &&
-                        Number.isInteger(tierHeight) && inCategory);
-                });
-                hasDownloadOptions = availableCategories.length > 0;
-                availableCategories.forEach(([key, title, actionText]) => {
-                    const format = options[key];
-                    const row = document.createElement('div');
-                    row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
-                    const label = document.createElement('span');
-                    label.className = 'quality-row-label font-semibold text-slate-200';
-                    label.textContent = title;
-                    const action = document.createElement('button');
-                    action.type = 'button';
-                    action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
-                    action.textContent = data.cacheMode ? 'Solo datos' : actionText;
-                    if (data.cacheMode) {
-                        action.disabled = true;
-                        action.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
-                    } else {
-                        action.onclick = () => {
-                            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
-                            ejecutarDescargaDirecta(format.height, format.formatId, key);
+                const providerOptions = Array.isArray(data.providerOptions) ? data.providerOptions : [];
+                if (Array.isArray(data.providerOptions)) {
+                    // No deduplicar por metadatos: dos entradas originales pueden
+                    // compartir datos visibles y aun así tener enlaces distintos.
+                    hasDownloadOptions = providerOptions.length > 0;
+                    providerOptions.forEach(format => {
+                        const row = document.createElement('div');
+                        row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
+                        const label = document.createElement('span');
+                        label.className = 'quality-row-label font-semibold text-slate-200';
+                        label.textContent = String(format.label || format.quality || 'Formato del proveedor');
+                        const action = document.createElement('button');
+                        action.dataset.formatId = String(format.formatId || '');
+                        action.type = 'button';
+                        action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
+                        action.textContent = data.cacheMode ? 'Solo datos' : 'Descargar';
+                        if (data.cacheMode) {
+                            action.disabled = true;
+                            action.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
+                        } else {
+                            action.onclick = () => {
+                                if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+                                ejecutarDescargaDirecta(0, format.formatId, 'provider');
+                            };
+                        }
+                        const content = document.createElement('div');
+                        content.className = 'min-w-0 flex-1';
+                        const meta = document.createElement('span');
+                        meta.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                        const details = [];
+                        const width = Number(format.width) || 0;
+                        const height = Number(format.height) || 0;
+                        if (width > 0 && height > 0) details.push(width + '×' + height + ' px');
+                        else if (width > 0) details.push('Ancho ' + width + ' px');
+                        else if (height > 0) details.push('Alto ' + height + ' px');
+                        if (Number(format.fps) > 0) details.push(Number(format.fps) + ' fps');
+                        const videoCodec = String(format.videoCodec || '').split('.')[0].replace(/[^a-z0-9_-]/gi, '').toUpperCase();
+                        if (videoCodec) details.push(videoCodec);
+                        const bitrate = Number(format.bitrateKbps) || 0;
+                        if (bitrate > 0) details.push(bitrate >= 1000 ? (bitrate / 1000).toFixed(1) + ' Mbps' : Math.round(bitrate) + ' kbps');
+                        const totalBitrate = Number(format.totalBitrateKbps) || 0;
+                        if (totalBitrate > 0 && Math.abs(totalBitrate - bitrate) > 1) {
+                            details.push(totalBitrate >= 1000 ? 'Total ' + (totalBitrate / 1000).toFixed(1) + ' Mbps' : 'Total ' + Math.round(totalBitrate) + ' kbps');
+                        }
+                        if (format.hasAudio === false) details.push('Sin audio');
+                        else if (format.hasAudio === true) details.push('Con audio');
+                        if (format.audioCodec) details.push(String(format.audioCodec).split('.')[0].toUpperCase());
+                        if (Number(format.audioBitrateKbps) > 0) details.push('Audio ' + Math.round(Number(format.audioBitrateKbps)) + ' kbps');
+                        if (Number(format.sampleRateHz) > 0) details.push((Number(format.sampleRateHz) / 1000).toFixed(1) + ' kHz');
+                        if (Number(format.bitDepth) > 0) details.push(Math.round(Number(format.bitDepth)) + '-bit');
+                        if (Number(format.audioChannels) > 0) details.push(Number(format.audioChannels) + (Number(format.audioChannels) === 1 ? ' canal' : ' canales'));
+                        if (format.dynamicRange) details.push(String(format.dynamicRange));
+                        if (format.formatNote && String(format.formatNote) !== String(format.label || format.quality || '')) details.push(String(format.formatNote));
+                        if (Array.isArray(format.technicalExtras)) details.push(...format.technicalExtras.map(value => String(value)));
+                        if (Number(format.filesize) > 0) details.push(formatBytes(Number(format.filesize)));
+                        else if (Number(format.filesizeApprox) > 0) details.push('≈' + formatBytes(Number(format.filesizeApprox)));
+                        if (format.ext) details.push(String(format.ext).toUpperCase());
+                        if (Number.isInteger(Number(format.providerIndex)) && Number(format.providerIndex) >= 0) {
+                            details.push('Formato original #' + (Number(format.providerIndex) + 1));
+                        }
+                        meta.textContent = details.join(' · ');
+                        meta.hidden = details.length === 0;
+                        const expiry = document.createElement('span');
+                        expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                        const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                        const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                        const markPermissionExpired = () => {
+                            if (!permissionExpiryAt || permissionExpiryAt > Date.now() || action.disabled) return;
+                            action.disabled = true;
+                            action.textContent = 'Reanalizar';
+                            if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                            expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar.';
+                            expiry.hidden = false;
                         };
-                    }
-                    const content = document.createElement('div');
-                    content.className = 'min-w-0 flex-1';
-                    const expiry = document.createElement('span');
-                    expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
-                    expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
-                    expiry.hidden = Boolean(data.cacheMode);
-                    content.append(label, expiry);
-                    row.append(content, action);
-                    formatsList.appendChild(row);
-                });
+                        const markExpired = () => {
+                            if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                            if (!label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                            action.disabled = true;
+                            action.textContent = '[EXPIRO]';
+                            action.title = 'El enlace firmado expiró. Vuelve a analizar para obtener un enlace nuevo.';
+                            expiry.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener calidades nuevas.';
+                            expiry.hidden = false;
+                        };
+                        const alreadyExpired = providerExpiryAt > 0 && providerExpiryAt <= Date.now();
+                        expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
+                        expiry.hidden = Boolean(data.cacheMode);
+                        if (alreadyExpired) markExpired();
+                        content.append(label, meta, expiry);
+                        row.append(content, action);
+                        formatsList.appendChild(row);
+                        if (providerExpiryAt > Date.now() && !data.cacheMode) {
+                            setTimeout(markExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                        }
+                        if (permissionExpiryAt > 0 && !data.cacheMode) {
+                            if (permissionExpiryAt <= Date.now()) markPermissionExpired();
+                            else setTimeout(markPermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                        }
+                    });
+                } else {
+                    const options = data.downloadOptions && typeof data.downloadOptions === 'object'
+                        ? data.downloadOptions : {};
+                    const categories = [
+                        ['standard', 'Estándar', 'Descargar'],
+                        ['hd', 'HD', 'Descargar HD'],
+                        ['twoK', 'Ultra', 'Descargar Ultra'],
+                        ['unverified', 'Calidad no verificada', 'Descargar'],
+                        ['null', 'NULL', 'Descargar']
+                    ];
+                    const availableCategories = categories.filter(([key]) => {
+                        const format = options[key];
+                        const height = Number(format?.height);
+                        const width = Number(format?.width);
+                        const tierHeight = Number(format?.qualityHeight) ||
+                            (width > 0 && height > 0 ? Math.min(width, height) : height);
+                        const inCategory = key === 'null'
+                            ? format?.qualityClass === 'null' && tierHeight === 0
+                            : key === 'unverified'
+                                ? format?.qualityClass === 'unverified'
+                                : (format?.qualityClass === key) || (key === 'standard'
+                                    ? tierHeight >= 144 && tierHeight <= 699
+                                    : key === 'hd'
+                                        ? tierHeight >= 700 && tierHeight <= 1439
+                                        : key === 'twoK' && tierHeight >= 1440 && tierHeight <= 4320);
+                        return Boolean(format && (data.cacheMode || format.formatId) &&
+                            Number.isInteger(height) && height >= 0 && height <= 4320 &&
+                            Number.isInteger(tierHeight) && inCategory);
+                    });
+                    hasDownloadOptions = availableCategories.length > 0;
+                    availableCategories.forEach(([key, title, actionText]) => {
+                        const format = options[key];
+                        const row = document.createElement('div');
+                        row.className = 'relative isolate overflow-hidden flex items-center justify-between bg-slate-900/80 border border-slate-700/80 p-3 rounded-xl text-sm';
+                        const label = document.createElement('span');
+                        label.className = 'quality-row-label font-semibold text-slate-200';
+                        label.textContent = format.qualityLabel || title;
+                        const action = document.createElement('button');
+                        action.dataset.formatId = String(format.formatId || '');
+                        action.type = 'button';
+                        action.className = 'quality-row-action bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-3 py-2 rounded-lg text-xs transition';
+                        action.textContent = data.cacheMode ? 'Solo datos' : actionText;
+                        if (data.cacheMode) {
+                            action.disabled = true;
+                            action.title = 'Vuelve a analizar para obtener un permiso de descarga vigente.';
+                        } else {
+                            action.onclick = () => {
+                                if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
+                                ejecutarDescargaDirecta(format.height, format.formatId, key);
+                            };
+                        }
+                        const content = document.createElement('div');
+                        content.className = 'min-w-0 flex-1';
+                        const expiry = document.createElement('span');
+                        expiry.className = 'block mt-1 text-[10px] leading-snug text-slate-400';
+                        expiry.textContent = data.cacheMode ? '' : expirationNotice(format);
+                        expiry.hidden = Boolean(data.cacheMode);
+                        const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                        const markSelectionExpired = () => {
+                            if (!permissionExpiryAt || permissionExpiryAt > Date.now() || action.disabled) return;
+                            action.disabled = true;
+                            action.textContent = 'Reanalizar';
+                            if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                            expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar.';
+                            expiry.hidden = false;
+                        };
+                        if (permissionExpiryAt > 0 && !data.cacheMode) {
+                            if (permissionExpiryAt <= Date.now()) markSelectionExpired();
+                            else setTimeout(markSelectionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                        }
+                        content.append(label, expiry);
+                        row.append(content, action);
+                        formatsList.appendChild(row);
+                    });
+                }
             }
             // La API oficial de YouTube entrega metadatos, no archivos ni calidades.
             // No mostramos botones de descarga si yt-dlp no pudo resolver formatos.
 
-            if (!isImage && data.metadataVerificationPending) {
-                const pending = document.createElement('p');
-                pending.className = 'text-sm text-slate-300 bg-slate-900/70 border border-slate-700 rounded-xl p-3 flex items-center justify-center gap-3';
-                pending.setAttribute('role', 'status');
-                pending.setAttribute('aria-live', 'polite');
-                pending.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin text-amber-200" aria-hidden="true"></i><span>' + (hasDownloadOptions ? 'Verificando otras opciones de calidad…' : 'Comprobando archivos completos con audio y vídeo…') + '</span>';
-                formatsList.appendChild(pending);
-            }
-            if (!isImage && data.metadataVerificationIncomplete && hasDownloadOptions) {
-                const incomplete = document.createElement('p');
-                incomplete.className = 'text-xs text-slate-400 px-2 py-1';
-                incomplete.textContent = 'Solo se muestran opciones verificadas; algunas calidades no pudieron comprobarse.';
-                formatsList.appendChild(incomplete);
-            }
-            if (!data.metadataVerificationPending && !data.metadataVerificationFailed && !hasDownloadOptions) {
+            if (!hasDownloadOptions) {
                 const notice = document.createElement('p');
                 const waitingForFormats = Boolean(data.infoOnly && data.platform === 'youtube');
                 notice.className = waitingForFormats
@@ -1098,13 +1171,9 @@
                 notice.setAttribute('role', waitingForFormats ? 'status' : 'alert');
                 notice.setAttribute('aria-live', 'polite');
                 if (waitingForFormats) notice.id = 'youtubeExtractionStatus';
-                notice.innerText = data.metadataVerificationFailed
-                    ? 'No se pudieron verificar archivos que incluyan audio y vídeo juntos.'
-                    : (data.metadataVerificationIncomplete
-                        ? 'No se pudieron verificar todas las calidades. Para no ofrecer una descarga inferior sin confirmar, no mostramos esa opción.'
-                        : (waitingForFormats
-                        ? 'Comprobando archivos completos con audio y vídeo…'
-                        : (data.notice || 'No hay archivos completos con audio y vídeo en las categorías disponibles.')));
+                notice.innerText = waitingForFormats
+                    ? 'Obteniendo formatos del proveedor…'
+                    : (data.notice || 'El proveedor no devolvió formatos descargables para esta opción.');
                 notice.style.whiteSpace = 'pre-line';
                 formatsList.appendChild(notice);
                 if (isImage) {
@@ -1123,7 +1192,12 @@
             const audioMenu = document.getElementById('audioFormatsMenu');
             const audioChevron = document.getElementById('audioMenuChevron');
             const audioExpiryNotice = document.getElementById('audioExpiryNotice');
-            const availableAudioFormats = deduplicateAudioChoices(data.audioFormats);
+            audioButton.disabled = Boolean(data.cacheMode);
+            const audioButtonLabel = audioButton.querySelector('span');
+            if (audioButtonLabel) audioButtonLabel.textContent = 'Descargar solo audio (MP3)';
+            const availableAudioFormats = Number(data.providerOption) === 2
+                ? (Array.isArray(data.audioFormats) ? data.audioFormats.slice() : [])
+                : deduplicateAudioChoices(data.audioFormats);
             audioMenu.replaceChildren();
             audioMenu.classList.add('hidden');
             audioButton.setAttribute('aria-expanded', 'false');
@@ -1133,8 +1207,37 @@
             document.getElementById('transcriptionActionWrap').hidden = isImage || Boolean(data.cacheMode);
             audioButton.dataset.mode = availableAudioFormats.length > 1 ? 'menu' : 'direct';
             audioButton.dataset.formatId = availableAudioFormats.length === 1 ? String(availableAudioFormats[0].formatId || '') : '';
+            if (availableAudioFormats.length === 1) {
+                const format = availableAudioFormats[0];
+                const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                const markSingleProviderExpired = () => {
+                    if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                    audioButton.disabled = true;
+                    const label = audioButton.querySelector('span');
+                    if (label) label.textContent = '[EXPIRO]';
+                    audioExpiryNotice.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener audio nuevo.';
+                    audioExpiryNotice.hidden = false;
+                };
+                const markSinglePermissionExpired = () => {
+                    if (!permissionExpiryAt || permissionExpiryAt > Date.now() || audioButton.disabled) return;
+                    audioButton.disabled = true;
+                    const label = audioButton.querySelector('span');
+                    if (label) label.textContent = 'Reanalizar';
+                    audioExpiryNotice.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar audio.';
+                    audioExpiryNotice.hidden = false;
+                };
+                if (providerExpiryAt > 0) {
+                    if (providerExpiryAt <= Date.now()) markSingleProviderExpired();
+                    else setTimeout(markSingleProviderExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                }
+                if (permissionExpiryAt > 0) {
+                    if (permissionExpiryAt <= Date.now()) markSinglePermissionExpired();
+                    else setTimeout(markSinglePermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                }
+            }
             audioChevron.classList.toggle('hidden', availableAudioFormats.length <= 1);
-            renderTranscriptionAudioOptions(availableAudioFormats, data.transcriptionSource);
+            renderTranscriptionAudioOptions(availableAudioFormats, data.transcriptionSource, Number(data.providerOption) === 2);
             const transcriptionAudioSelect = document.getElementById('transcriptionAudioFormat');
             if (preserveInteraction && previousTranscriptionAudioId &&
                 (availableAudioFormats.some(format => String(format.formatId) === previousTranscriptionAudioId) ||
@@ -1148,6 +1251,7 @@
             availableAudioFormats.forEach(format => {
                 if (availableAudioFormats.length <= 1) return;
                 const option = document.createElement('button');
+                option.dataset.formatId = String(format.formatId || '');
                 option.type = 'button';
                 option.setAttribute('role', 'menuitem');
                 option.className = 'w-full flex items-center justify-between gap-3 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-3 text-left text-sm transition hover:border-amber-300/60 hover:bg-slate-800';
@@ -1164,6 +1268,30 @@
                 action.className = 'shrink-0 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white';
                 action.textContent = 'MP3';
                 option.append(labelWrap, action);
+                const providerExpiryAt = Number(format.providerUrlExpiresAt) || 0;
+                const permissionExpiryAt = Number(format.permissionExpiresAt) || 0;
+                const markAudioProviderExpired = () => {
+                    if (!providerExpiryAt || providerExpiryAt > Date.now()) return;
+                    option.disabled = true;
+                    if (!label.textContent.includes('[EXPIRO]')) label.textContent += ' [EXPIRO]';
+                    action.textContent = '[EXPIRO]';
+                    expiry.textContent = 'El enlace del proveedor expiró. Vuelve a analizar para obtener audio nuevo.';
+                };
+                const markAudioPermissionExpired = () => {
+                    if (!permissionExpiryAt || permissionExpiryAt > Date.now() || option.disabled) return;
+                    option.disabled = true;
+                    if (!label.textContent.includes('[SELECCIÓN VENCIDA]')) label.textContent += ' [SELECCIÓN VENCIDA]';
+                    action.textContent = 'Reanalizar';
+                    expiry.textContent = 'El permiso temporal expiró. Vuelve a analizar para descargar audio.';
+                };
+                if (providerExpiryAt > 0) {
+                    if (providerExpiryAt <= Date.now()) markAudioProviderExpired();
+                    else setTimeout(markAudioProviderExpired, Math.min(providerExpiryAt - Date.now(), 2147483647));
+                }
+                if (permissionExpiryAt > 0) {
+                    if (permissionExpiryAt <= Date.now()) markAudioPermissionExpired();
+                    else setTimeout(markAudioPermissionExpired, Math.min(permissionExpiryAt - Date.now(), 2147483647));
+                }
                 option.addEventListener('click', () => {
                     audioMenu.classList.add('hidden');
                     audioButton.setAttribute('aria-expanded', 'false');
@@ -1182,7 +1310,7 @@
                 cachedNotice.setAttribute('role', 'status');
                 cachedNotice.textContent = data.notice || 'Datos guardados localmente. Los enlaces y permisos no se almacenan.';
                 formatsList.prepend(cachedNotice);
-            } else if (!data.infoOnly && !data.metadataVerificationPending && window.MediaGrabLocalCache) {
+            } else if (!data.infoOnly && window.MediaGrabLocalCache) {
                 window.MediaGrabLocalCache.save(currentUrl, data);
             }
             document.getElementById('resultContainer').classList.remove('hidden');
@@ -1225,10 +1353,18 @@
                 'completado': isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada',
                 'error': isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga'
             };
-            status.textContent = failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
+            const providerUrlExpired = data.failureCode === 'PROVIDER_URL_EXPIRED';
+            const analysisLinkExpired = data.failureCode === 'ANALYSIS_LINK_EXPIRED';
+            status.textContent = providerUrlExpired
+                ? (isAudio ? 'El enlace de audio expiró' : 'El enlace de esta calidad expiró')
+                : analysisLinkExpired ? 'La selección de descarga expiró'
+                : failed ? (isAudio ? 'No se pudo preparar el audio' : 'No se pudo iniciar la descarga')
                 : completed ? (isAudio ? 'Descarga de audio iniciada' : 'Descarga iniciada')
                 : phaseLabels[data.phase] || (isAudio ? 'Preparando audio' : 'Preparando descarga');
-            hint.textContent = failed ? 'Vuelve a intentarlo.'
+            hint.textContent = providerUrlExpired
+                ? 'Se marcó como [EXPIRO]. Vuelve a analizar el enlace para obtener enlaces nuevos.'
+                : analysisLinkExpired ? 'Vuelve a analizar el enlace para generar una selección nueva.'
+                : failed ? 'Vuelve a intentarlo.'
                 : completed ? (isAudio ? 'El navegador ya recibió el MP3. Comprueba las descargas.' : 'El navegador ya recibió la descarga. Comprueba las descargas.')
                 : (isAudio ? 'Estamos preparando el MP3.' : 'Estamos preparando el archivo.');
             if (bar) bar.style.width = percent + '%';
@@ -1240,6 +1376,30 @@
                 if (failed) {
                     bar.classList.remove('bg-gradient-to-r', 'from-amber-400', 'to-amber-200');
                     bar.classList.add('bg-red-500');
+                }
+            }
+            if ((providerUrlExpired || analysisLinkExpired) && data.formatId) {
+                const action = Array.from(document.querySelectorAll('[data-format-id]'))
+                    .find(item => item.dataset.formatId === String(data.formatId));
+                if (action) {
+                    action.disabled = true;
+                    const expiryLabel = providerUrlExpired ? '[EXPIRO]' : '[REANALIZAR]';
+                    if (action.classList.contains('quality-row-action')) action.textContent = expiryLabel;
+                    if (action.id === 'downloadAudioButton') {
+                        const buttonLabel = action.querySelector('span');
+                        if (buttonLabel) buttonLabel.textContent = expiryLabel;
+                        else action.textContent = expiryLabel;
+                    }
+                    const label = action.querySelector?.('.text-slate-200') || action.parentElement?.querySelector('.quality-row-label');
+                    if (label && !label.textContent.includes(expiryLabel)) label.textContent += ' ' + expiryLabel;
+                    const badges = label?.parentElement?.querySelectorAll('.text-slate-400');
+                    const expiry = badges?.[badges.length - 1];
+                    const audioBadge = action.querySelector?.('.shrink-0');
+                    if (audioBadge) audioBadge.textContent = expiryLabel;
+                    if (expiry) {
+                        expiry.textContent = 'El enlace expiró. Vuelve a analizar para obtener calidades nuevas.';
+                        expiry.hidden = false;
+                    }
                 }
             }
             container.classList.remove('hidden');
@@ -1288,12 +1448,29 @@
             button.setAttribute('aria-expanded', String(open));
         });
 
+        function ensureDownloadSink() {
+            let frame = document.getElementById('downloadSink');
+            if (!frame) {
+                frame = document.createElement('iframe');
+                frame.id = 'downloadSink';
+                frame.name = 'downloadSink';
+                frame.hidden = true;
+                frame.tabIndex = -1;
+                frame.setAttribute('aria-hidden', 'true');
+                frame.title = 'Descarga de archivo';
+                document.body.appendChild(frame);
+            }
+            return frame;
+        }
+
         function ejecutarDescargaAudio(formatId) {
             if (!currentUrl || !formatId) return;
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = '/api/download-audio';
             form.style.display = 'none';
+            ensureDownloadSink();
+            form.target = 'downloadSink';
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
             for (const [name, value] of Object.entries({ url: currentUrl, formatId: String(formatId), jobId })) {
                 const input = document.createElement('input');
@@ -1320,20 +1497,18 @@
         }
 
         function ejecutarDescargaDirecta(height, formatId, category) {
-            if (formatsAbortController) formatsAbortController.remoteProbeUserInteracted = true;
-            const analysisId = genDownloadAnalysisId;
-            cancelGenDownloadAnalysis();
-            // Enviar el formulario al navegador, en vez de acumular todo el archivo
-            // en un Blob. Así Android/Chrome administra la descarga nativamente y
-            // puede mostrar el progreso mientras recibe el archivo del servidor.
+            // Enviar el archivo al gestor nativo del navegador sin cargarlo en un Blob.
+            // El iframe oculto conserva esta pantalla para que el seguimiento pueda marcar [EXPIRO] o mostrar errores.
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = '/api/download-best';
             // Mantener la descarga en la pestaña actual, sin abrir ventanas nuevas.
             form.style.display = 'none';
+            ensureDownloadSink();
+            form.target = 'downloadSink';
 
             const jobId = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
-            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId, analysisId };
+            const fields = { url: currentUrl, height: String(height), formatId: String(formatId || ''), category: String(category || ''), jobId };
             for (const [name, value] of Object.entries(fields)) {
                 const input = document.createElement('input');
                 input.type = 'hidden';

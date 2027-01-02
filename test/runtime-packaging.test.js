@@ -21,27 +21,28 @@ test('container startup never downloads or updates yt-dlp packages', () => {
     const docker = read('Dockerfile');
     assert.match(docker, /YTDLP_BINARY=\/app\/yt_dlp_instrumented\.py/);
     assert.doesNotMatch(docker, /yt-dlp_linux|\/usr\/local\/bin\/yt-dlp|update-ytdlp\.sh/);
-    assert.match(docker, /pip install --no-cache-dir "yt-dlp\[default,curl-cffi\]"/);
+    assert.match(docker, /pip install --no-cache-dir "yt-dlp\[default,curl-cffi\]==2026\.12\.12"/);
     assert.equal(fs.existsSync(path.join(__dirname, '..', 'update-ytdlp.sh')), false);
 });
 
-test('all reusable analysis caches stay in the browser; the server keeps only request-scoped provider context', () => {
+test('analysis caches stay in the browser and provider context is request-scoped on the server', () => {
     const server = read('server.js');
     const browser = read('public/creator-feed.js');
     const downloadCache = read('public/download-cache.js');
     assert.doesNotMatch(server, /infoCache|INFO_CACHE_TTL|tiktokDirectCache|creatorFeedCache|CREATOR_FEED_CACHE_TTL/);
     assert.match(server, /const providerContextByData = new WeakMap\(\)/);
-    assert.match(server, /providerContextByData\.set\(data, cacheEntry\)/);
-    assert.doesNotMatch(server, /providerContextByData\.set\(analysisCacheEntry\.data/);
-    assert.match(server, /providerAudioFormats: \[\]/);
+    assert.match(server, /const providerContextByDiagnosticId = new Map\(\)/);
+    assert.match(server, /providerContextByData\.set\(data, context\)/);
+    assert.match(server, /providerContextByDiagnosticId\.set\(String\(diagnosticId\), \{ data, context/);
+    assert.match(server, /providerAudioFormats: external\.providerAudioFormats \|\| \[\]/);
+    assert.match(server, /const remembered = providerContextByDiagnosticId\.get\(String\(requestedTokenEntry\?\.diagnosticId \|\| ''\)\)/);
+    assert.match(server, /providerContext\?\.providerAudioFormats/);
+    assert.doesNotMatch(server, /startGenDownloadAnalysis|releaseGenDownloadAnalysisProviderUrls/);
+    assert.match(server, /for \(const \[key, entry\] of providerContextByDiagnosticId\)/);
+    assert.match(server, /entry\.expiresAt <= now/);
     assert.doesNotMatch(server, /providerRawMetadata|rawProviderMetadata/);
-    assert.match(server, /function releaseGenDownloadAnalysisProviderUrls\(job\)/);
-    assert.match(server, /entry\.providerFormats = \[\]/);
-    assert.match(server, /entry\.providerAudioFormats = \[\]/);
-    assert.match(server, /releaseGenDownloadAnalysisProviderUrls\(job\)/);
-    assert.match(server, /const info = await getInfo\(url, platform, true/);
-    assert.match(server, /const providerContext = providerContextByData\.get\(info\)/);
-    assert.match(server, /sourceUrl, formatId: internalId, diagnosticId, expiresAt: permissionExpiresAt/);
+    assert.match(server, /sourceUrl: url, formatId: String\(providerFormat\.formatId\)/);
+    assert.match(server, /diagnosticId, providerName: 'gendownload'/);
     assert.doesNotMatch(server, /cacheEntry:\s*tokenCacheEntry|requestedCacheEntry|tokenEntry\.cacheEntry/);
     assert.match(browser, /cache: new Map\(\)/);
     assert.match(downloadCache, /indexedDB/);

@@ -49,38 +49,27 @@ function getBestProgressiveDirectFormat(formats, selected) {
     if (!Array.isArray(formats) || !selected || !Number.isFinite(Number(selected.height)) || Number(selected.height) <= 0) {
         return { url: null, reason: 'matching_quality_formats_missing', candidateReasons: [] };
     }
-    const sameHeight = formats.filter(format => Number(format?.height || 0) === Number(selected.height));
     const selectedId = String(selected.formatId || selected.format_id || '');
-    sameHeight.sort((a, b) => {
-        const aSelected = String(a.format_id || a.formatId || '') === selectedId ? 1 : 0;
-        const bSelected = String(b.format_id || b.formatId || '') === selectedId ? 1 : 0;
-        if (aSelected !== bSelected) return bSelected - aSelected;
-        return Number(b.tbr || b.abr || 0) - Number(a.tbr || a.abr || 0);
-    });
-    const candidateReasons = [];
-    for (const format of sameHeight) {
-        const decision = getProgressiveDirectDecision(format);
-        if (decision.url) {
-            return {
-                ...decision,
-                formatId: String(format.format_id || format.formatId || ''),
-                selectedFormatId: selectedId,
-                usedAlternateFormat: String(format.format_id || format.formatId || '') !== selectedId,
-                candidateReasons
-            };
-        }
-        candidateReasons.push({
-            formatId: String(format.format_id || format.formatId || ''),
-            reason: decision.reason
-        });
+    if (!selectedId) {
+        return { url: null, reason: 'selected_format_id_missing', candidateReasons: [] };
     }
+    // The analyzed winner is immutable. Never replace it with a different
+    // same-resolution format merely because that other URL is easier to redirect.
+    const exact = formats.find(format =>
+        String(format?.format_id || format?.formatId || '') === selectedId &&
+        Number(format?.height || 0) === Number(selected.height)
+    );
+    if (!exact) return { url: null, reason: 'selected_format_not_found', candidateReasons: [] };
+    const decision = getProgressiveDirectDecision(exact);
+    const candidateReasons = decision.url ? [] : [{ formatId: selectedId, reason: decision.reason }];
     return {
-        url: null,
-        reason: sameHeight.length ? 'no_eligible_progressive_format_at_selected_height' : 'no_format_at_selected_height',
+        ...decision,
+        formatId: selectedId,
+        selectedFormatId: selectedId,
+        usedAlternateFormat: false,
         candidateReasons
     };
 }
-
 function getSafeProgressiveDirectUrl(format) {
     return getProgressiveDirectDecision(format).url;
 }

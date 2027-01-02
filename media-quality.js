@@ -7,17 +7,21 @@ function assertDeliveredVideoHeight(selectedHeight, actualHeight, selectedWidth 
     const actualW = Number(actualWidth || 0);
     if (!Number.isInteger(expected) || expected < 1 || expected > 4320) throw new TypeError('La resolución seleccionada no es válida.');
     if (!Number.isInteger(actualH) || actualH < 1 || actualH > 4320 || (actualW && (!Number.isInteger(actualW) || actualW < 1 || actualW > 7680))) throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
-    // yt-dlp supplies both dimensions; providers exposing only a tier label (e.g. 1080p) are validated against the short edge, so portrait 1080x1920 remains 1080p.
+    // Compare the effective short edge (the "p" tier), not the exact width. A provider can report a stale or differently cropped width while preserving the selected resolution tier.
+    const expectedQualityHeight = expectedW > 0 ? Math.min(expectedW, expected) : expected;
     const qualityHeight = actualW ? Math.min(actualW, actualH) : actualH;
-    const dimensionsMatch = expectedW > 0 ? (expectedW === actualW && expected === actualH) : (expected === qualityHeight);
-    if (!dimensionsMatch) {
+    if (expectedQualityHeight !== qualityHeight) {
         const actualLabel = actualW ? actualW + 'x' + actualH + ' (' + qualityHeight + 'p)' : actualH + 'p';
-        const error = new Error('El proveedor declaró ' + expected + 'p, pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
-        error.code = 'PROVIDER_QUALITY_MISMATCH'; error.expectedHeight = expected; error.actualHeight = qualityHeight; error.actualWidth = actualW || null; throw error;
+        const error = new Error('Se seleccionó una calidad efectiva de ' + expectedQualityHeight + 'p, pero FFprobe detectó ' + actualLabel + '. Se canceló la entrega para no sustituir la calidad seleccionada.');
+        error.code = 'PROVIDER_QUALITY_MISMATCH';
+        error.expectedHeight = expectedQualityHeight;
+        error.reportedHeight = expected;
+        error.actualHeight = qualityHeight;
+        error.actualWidth = actualW || null;
+        throw error;
     }
-    return { expectedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
+    return { expectedHeight: expectedQualityHeight, reportedHeight: expected, actualHeight: actualH, actualWidth: actualW || null, qualityHeight, verified: true };
 }
-
 function getReportedQualityHeight(label) {
     const text = String(label || '');
     const tier = /\b(\d{3,4})p\b/i.exec(text);
@@ -25,6 +29,30 @@ function getReportedQualityHeight(label) {
     if (/\b4k\b/i.test(text)) return 2160;
     if (/\b2k\b/i.test(text)) return 1440;
     return 0;
+}
+
+function assertQualityLabelCompatible(label, actualWidth, actualHeight) {
+    const text = String(label || '').trim().toLowerCase().replace(/[._-]+/g, ' ');
+    const width = Number(actualWidth);
+    const height = Number(actualHeight);
+    if (!Number.isInteger(width) || width < 1 || width > 7680 ||
+        !Number.isInteger(height) || height < 1 || height > 4320) {
+        throw new TypeError('No se pudieron verificar las dimensiones reales del vídeo.');
+    }
+    const qualityHeight = Math.min(width, height);
+    const minimum = /\b(?:full\s*hd|fhd)\b/.test(text) ? 1080
+        : /\b(?:4k|uhd)\b/.test(text) ? 2160
+            : /\b(?:2k|qhd)\b/.test(text) ? 1440
+                : /\bhd\b/.test(text) ? 700
+                    : /\bsd\b/.test(text) ? 144 : 0;
+    if (minimum && qualityHeight < minimum) {
+        const error = new Error('La etiqueta declarada no coincide con las dimensiones detectadas. Se canceló la entrega para no mostrar una calidad superior a la real.');
+        error.code = 'PROVIDER_QUALITY_LABEL_MISMATCH';
+        error.expectedMinimumHeight = minimum;
+        error.actualHeight = qualityHeight;
+        throw error;
+    }
+    return { qualityHeight, verified: true, verificationMode: minimum ? 'provider-label-minimum' : 'detected-after-download' };
 }
 
 function assertDetectedVideoDimensions(actualHeight, actualWidth) {
@@ -44,4 +72,4 @@ function assertDetectedVideoDimensions(actualHeight, actualWidth) {
     };
 }
 
-module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions, getReportedQualityHeight };
+module.exports = { assertDeliveredVideoHeight, assertDetectedVideoDimensions, assertQualityLabelCompatible, getReportedQualityHeight };

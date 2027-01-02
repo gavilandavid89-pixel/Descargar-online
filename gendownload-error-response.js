@@ -6,7 +6,8 @@ function sanitizeProviderError(value) {
     if (typeof value !== 'string' || !value.trim()) return null;
     return value
         .replace(/https?:\/\/[^\s"'<>]+/gi, '[redacted-url]')
-        .replace(/(?:token|key|secret|cookie|authorization)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+        .replace(/(?:token|key|secret|cookie|authorization|password|credential|api.?key)\s*[:=]\s*[^\s,;]+/gi, '[redacted-credential]')
+        .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [redacted]')
         .replace(/[?&][^\s"'<>]+/g, '?[redacted-query]')
         .replace(/[\u0000-\u001f\u007f]/g, ' ')
         .replace(/\s+/g, ' ')

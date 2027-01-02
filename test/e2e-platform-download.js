@@ -1,9 +1,9 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { summarizeProviderEvidence } = require('./provider-attribution');
-const { getReportedQualityHeight } = require('../media-quality');
+
 const PLATFORM_CONFIGS = [
  ['youtube','YOUTUBE',['youtube.com','youtu.be']],
  ['tiktok','TIKTOK',['tiktok.com']],
@@ -11,476 +11,301 @@ const PLATFORM_CONFIGS = [
  ['facebook','FACEBOOK',['facebook.com','fb.watch']],
  ['x','X',['x.com','twitter.com']],
  ['douyin','DOUYIN',['douyin.com']],
- ['reddit','REDDIT',['reddit.com','redd.it']]
+ ['reddit','REDDIT',['reddit.com','redd.it']],
+ ['xhamster','XHAMSTER',['xhamster.com']],
+ ['pornhub','PORNHUB',['pornhub.com']],
+ ['xvideos','XVIDEOS',['xvideos.com']],
+ ['redgifs','REDGIFS',['redgifs.com']],
+ ['adult_extra','ADULT_EXTRA',['redtube.com','youporn.com','tube8.com','spankbang.com','eporner.com','tnaflix.com','xnxx.com']]
 ];
 function parsePlatformUrls(key) {
  const plural=String(process.env['TEST_'+key+'_URLS']||'').trim();
  const singular=String(process.env['TEST_'+key+'_URL']||'').trim();
  return [...new Set((plural||singular).split(/[;\r\n]+/).map(value=>value.trim()).filter(Boolean))];
 }
-const PLATFORM_TESTS = PLATFORM_CONFIGS.flatMap(([platform,key,hosts]) =>
- parsePlatformUrls(key).map((url,index)=>[platform,url,hosts,index+1]));
+const PLATFORM_TESTS=PLATFORM_CONFIGS.flatMap(([platform,key,hosts])=>parsePlatformUrls(key).map((url,index)=>[platform,url,hosts,index+1]));
 const BASE_URL=process.env.DOWNLOADER_BASE_URL||'http://127.0.0.1:3000';
-const REMOTE_SERVICE=process.env.DOWNLOADER_REMOTE_SERVICE==='1';
-const LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH||'/tmp/downloader-server.log';
+const PROVIDER_OPTION=Number(process.env.PROVIDER_OPTION||2)===1?1:2;
+const EXPECTED_PROVIDER=PROVIDER_OPTION===1?'yt-dlp':'gendownload';
+const DOWNLOAD_DIR='/tmp/provider-downloads';
 const JSON_PATH='/tmp/provider-test-report.json';
 const MD_PATH='/tmp/provider-test-report.md';
-const MAX_BYTES=50*1024*1024;
-const DOWNLOAD_DIR='/tmp/provider-downloads';
+const MAX_VIDEO_BYTES=512*1024*1024; // Máximo explícito de vídeo GenDownload en el servidor.
+const MAX_AUDIO_BYTES=250*1024*1024; // Máximo explícito de audio GenDownload en el servidor.
 fs.mkdirSync(DOWNLOAD_DIR,{recursive:true});
-const report={schemaVersion:1,generatedAt:new Date().toISOString(),baseUrl:BASE_URL,executionTarget:REMOTE_SERVICE?'deployed_service':'local_server',limits:{maxDownloadBytes:MAX_BYTES,maxAudioDownloadBytes:MAX_BYTES},summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,restricted:0,providerUnavailable:0,noMuxedFormats:0,primaryWorked:0,fallbackRescued:0,audioAvailable:0,audioPassed:0,audioFailed:0},platforms:[]};
+const report={schemaVersion:2,generatedAt:new Date().toISOString(),providerOption:PROVIDER_OPTION,selectedProvider:EXPECTED_PROVIDER,baseUrl:BASE_URL,summary:{total:PLATFORM_TESTS.length,passed:0,failed:0,inconclusive:0,providerSelectionMismatch:0,downloadProviderMismatch:0,formatFailures:0,downloadFailures:0,audioAvailable:0,audioPassed:0,audioFailed:0,platformsWithoutPassingSample:[]},platforms:[]};
+const EVENT_PATH='/tmp/provider-test-events.jsonl';
+const CLEAN_PATH='/tmp/provider-test-clean.log';
+const SERVER_LOG_PATH=process.env.DOWNLOADER_SERVER_LOG_PATH;
+let serverLogOffset=0;
+report.observationLog={events:[],serverLines:[],limitations:[]};
+function safeDiagnosticValue(value,key=''){
+ if(/^(?:format_?id|token|access_?token|refresh_?token|authorization|cookie|secret|api_?key|password|credential)$/i.test(key))return value==null?value:'[redacted]';
+ if(typeof value==='string'){
+  const trimmed=value.trim();
+  if(/^https?:\/\//i.test(trimmed)){try{const u=new URL(trimmed);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}}
+  return value.replace(/https?:\/\/[^\s\"'<>]+/gi,raw=>{try{const u=new URL(raw);return u.protocol+'//'+u.hostname+'/[path-redacted]';}catch{return '[redacted-url]';}})
+   .replace(/((?:token|key|secret|cookie|authorization|password)[=: ]+)[^\s,;]+/gi,'$1[redacted]')
+   .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,30000);
+ }
+ if(Array.isArray(value))return value.map(item=>safeDiagnosticValue(item,key));
+ if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([childKey,item])=>[childKey,safeDiagnosticValue(item,childKey)]));
+ return value;
+}
+function recordEvent(type,data={}){
+ const event={sequence:report.observationLog.events.length+1,timestamp:new Date().toISOString(),elapsedMs:Date.now()-runStartedAt,type,...data};
+ const safe=safeDiagnosticValue(event);
+ report.observationLog.events.push(safe);
+ fs.appendFileSync(EVENT_PATH,JSON.stringify(safe)+'\n');
+}
+const runStartedAt=Date.now();
+fs.writeFileSync(EVENT_PATH,'');
+function captureServerLog(){
+ if(!SERVER_LOG_PATH){if(!report.observationLog.limitations.includes('DOWNLOADER_SERVER_LOG_PATH no configurado; no se pudo adjuntar la salida completa del servidor.'))report.observationLog.limitations.push('DOWNLOADER_SERVER_LOG_PATH no configurado; no se pudo adjuntar la salida completa del servidor.');return;}
+ try{
+  if(!fs.existsSync(SERVER_LOG_PATH))return;
+  const stat=fs.statSync(SERVER_LOG_PATH);
+  if(stat.size<serverLogOffset){report.observationLog.limitations.push('El archivo de log del servidor se truncó o rotó durante la prueba.');serverLogOffset=0;}
+  const fd=fs.openSync(SERVER_LOG_PATH,'r');
+  try{const length=stat.size-serverLogOffset;const buffer=Buffer.alloc(length);fs.readSync(fd,buffer,0,length,serverLogOffset);const chunk=buffer.toString('utf8');for(const line of chunk.split(/\r?\n/)){if(line)report.observationLog.serverLines.push(sanitizeDiagnostic(line));}serverLogOffset=stat.size;}finally{fs.closeSync(fd);}
+ }catch(error){report.observationLog.limitations.push('No se pudo leer el log del servidor: '+sanitizeDiagnostic(error.message));}
+}
 
 function allowedUrl(platform,raw,hosts){
- let u; try{u=new URL(raw)}catch{throw new Error('URL inválida')}
+ let u;try{u=new URL(raw)}catch{throw new Error('URL inválida')}
  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new Error('Solo HTTP(S) público sin credenciales');
  const host=u.hostname.toLowerCase().replace(/^www\./,'');
  if(!hosts.some(h=>host===h||host.endsWith('.'+h)))throw new Error('Host no corresponde a '+platform+': '+host);
  return u;
 }
-function logs(){return !REMOTE_SERVICE&&fs.existsSync(LOG_PATH)?fs.readFileSync(LOG_PATH,'utf8').split(/\r?\n/):[]}
-function eventsFor(lines,id,platform){
- return lines.map(line=>{const i=line.indexOf('{');if(i<0)return null;try{return {marker:line.slice(0,i).trim(),...JSON.parse(line.slice(i))}}catch{return null}})
- .filter(e=>e&&e.platform===platform&&(!id||e.diagnosticId===id));
+async function post(pathname,body,timeoutMs=150000){
+ const started=Date.now();
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,body:safeDiagnosticValue(body)});
+ const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:Date.now()-started,contentType:response.headers.get('content-type')||null});
+ const text=await response.text();
+ let data;try{data=JSON.parse(text)}catch{data={error:text.slice(0,1000)}}
+ const result={response,data,elapsedMs:Date.now()-started};recordEvent('http_response',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,responseData:safeDiagnosticValue(data)});
+ return result;
 }
-function youtubeProviderUnavailable(logStartIndex) {
- // The deployed public API does not expose private server logs. Never infer
- // provider-specific rejection from an HTTP status alone in remote mode.
- if(REMOTE_SERVICE)return false;
- const recent=logs().slice(logStartIndex);
- const providerFailure=recent.some(line=>
-  (line.includes('[provider attempt failed]') && line.includes('"provider":"gendownload"')) ||
-  (line.includes('[download failed]') && /GenDownload|GENDOWNLOAD_|PRIMARY_PROVIDER_FAILED/i.test(line)) ||
-  (line.includes('[formats failed]') && /PRIMARY_PROVIDER_FAILED/i.test(line))
- );
- const ytDlpAttempt=recent.some(line=>
-  line.includes('[extractor attempt]') && line.includes('"platform":"youtube"')
- );
- return providerFailure && !ytDlpAttempt;
+async function postRaw(pathname,body,timeoutMs=600000){
+ const started=Date.now();
+ recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,body:safeDiagnosticValue(body)});
+ const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ const result={response,elapsedMs:Date.now()-started};
+ recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,contentLength:response.headers.get('content-length')||null,redirected:response.redirected,finalUrl:safeDiagnosticValue(response.url,'url')});
+ return result;
 }
-
-function fmt(f){return {formatId:String(f.formatId||''),provider:f.sourceLabel||null,quality:String(f.quality||''),ext:f.ext||null,protocol:f.protocol||null,width:Number(f.width||0),height:Number(f.height||0),actualWidth:Number(f.detectedWidth||f.actualWidth||0),actualHeight:Number(f.detectedHeight||f.actualHeight||0),metadataVerified:f.metadataVerified===true,qualityUnverified:f.qualityUnverified===true,providerReportedWidth:Number(f.providerReportedWidth||0),providerReportedHeight:Number(f.providerReportedHeight||0),metadataSource:f.metadataSource||null,metadataProbeBytes:Number(f.probeBytes||f.metadataProbeBytes||0),frameRate:f.frameRate||null,fps:Number(f.fps||0),hasAudio:typeof f.hasAudio==='boolean'?f.hasAudio:null,canCombineAudio:f.canCombineAudio===true,rateBps:Number(f.rateBps||0),rateApproximate:f.rateApproximate===null?null:Boolean(f.rateApproximate),rateScope:f.rateScope||null,filesize:Number(f.filesize||f.filesizeApprox||0),videoCodec:f.vcodec||f.videoCodec||null,audioCodec:f.acodec||f.audioCodec||null}}
-
-function collectProviderDiagnostics(p, diagnosticId, platform) {
- const ev=eventsFor(logs(),diagnosticId,platform);
- const policy=ev.find(e=>e.marker.includes('[platform extraction policy]'));
- if(policy)p.policy={primary:policy.primary||null,fallbacks:policy.fallbacks||[],metadataProvider:policy.metadataProvider||null};
- p.providerEvents=ev.filter(e=>e.marker.includes('[provider ')||e.marker.includes('[extractor ')||e.marker.includes('[extract provider ')||e.marker.includes('[platform extraction policy]')||e.marker.includes('[download selection]')).map(e=>({marker:e.marker,provider:e.provider||e.extractor||e.extractionProvider||null,elapsedMs:e.elapsedMs??null,formats:e.formats??null,reason:e.reason||e.message||e.detail||null,primary:e.primary||null,fallbacks:e.fallbacks||null}));
- const primaryName=String(policy?.primary||p.primary.provider||'unknown');
- if(policy?.primary)p.primary.provider=policy.primary;
- const remoteFailures=ev.filter(e=>e.marker.includes('[gendownload remote probe failed]'));
- if(remoteFailures.length)p.remoteProbeFailures=remoteFailures.map(e=>({
-  formatId:e.formatId||null,phase:e.phase||null,stages:e.stages||[],
-  stageTimings:e.stageTimings||[],upstreamBytes:Number(e.upstreamBytes||0),
-  upstreamStatus:e.upstreamStatus||null,finalHost:e.finalHost||null,
-  requestCount:Number(e.requestCount||0),proxyErrorCode:e.proxyErrorCode||null,
-  probeErrorCode:e.probeErrorCode||null,error:e.error||null
- }));
- const remoteProbe=ev.find(e=>e.marker.includes('[gendownload remote probe summary]'));
- if(remoteProbe){
-  const probes=ev.filter(e=>e.marker.includes('[gendownload remote probe success]'));
-  p.remoteProbe={probed:Number(remoteProbe.probed||0),failed:Number(remoteProbe.failed||0),elapsedMs:Number(remoteProbe.elapsedMs||0),formats:probes.map(e=>({formatId:e.formatId||null,quality:e.quality||null,actualWidth:Number(e.actualWidth||0),actualHeight:Number(e.actualHeight||0),probeBytes:Number(e.probeBytes||0),elapsedMs:Number(e.elapsedMs||0),stageTimings:Array.isArray(e.stageTimings)?e.stageTimings:[]}))};
+async function readBounded(response,limit=MAX_VIDEO_BYTES,mediaLabel='archivo'){
+ const reader=response.body?.getReader();if(!reader)throw new Error('La respuesta no contiene archivo');
+ const chunks=[];let bytes=0;
+ try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>limit){await reader.cancel();throw new Error('El archivo de '+mediaLabel+' supera el límite de seguridad de la prueba ('+Math.round(limit/(1024*1024))+' MiB)')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
+ return {bytes,buffer:Buffer.concat(chunks)};
+}
+function pickVideo(data,requireSparseMetadata=false){
+ if(PROVIDER_OPTION===2){
+  const items=Array.isArray(data.providerOptions)?data.providerOptions:[];
+  // Prefer a valid original resource whose metadata is sparse so the real transfer
+  // proves whether it contains video; missing metadata is not an invalid-link signal.
+  const sparse=items.find(item=>item?.formatId&&(
+   item.qualityUnverified===true||(
+    !(Number(item.width)>0&&Number(item.height)>0)&&
+    !(Number(item.bitrateKbps||item.bitrate||item.tbr)>0)&&
+    !(Number(item.filesize||item.filesizeExact||item.filesizeApprox)>0)&&
+    !String(item.vcodec||item.videoCodec||'').trim()&&
+    !String(item.acodec||item.audioCodec||'').trim()
+   )
+  ));
+  if(requireSparseMetadata)return sparse||null;
+  return sparse||items.find(item=>item?.formatId)||null;
  }
- const evidence=summarizeProviderEvidence(ev,primaryName);
- p.primary.rawFormats=evidence.rawFormats;
- p.primary.normalizedFormats=evidence.normalizedFormats;
- p.primary.elapsedMs=evidence.elapsedMs;
- p.primary.evidence=ev.length?'server_logs':(REMOTE_SERVICE?'remote_api_no_server_logs':'unavailable');
- p.primary.worked=evidence.primaryWorked;
- p.fallback.attempts=evidence.fallbackAttempts;
- p.fallback.used=evidence.fallbackUsed;
- p.fallback.provider=evidence.fallbackProvider;
- p.formats.selectedProvider=evidence.selectedProvider;
- if(p.extractionProvider){
-  const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
-  p.primary.provider=expectedPrimary;
-  p.primary.worked=p.extractionProvider===expectedPrimary;
-  p.primary.evidence='api_response_header';
-  p.formats.selectedProvider=p.extractionProvider;
-  p.policy={primary:expectedPrimary,fallbacks:platform==='youtube'?[]:['gendownload'],metadataProvider:p.extractionProvider};
-  for(const item of p.formats?.items||[])item.provider=p.extractionProvider;
-  if(p.extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=p.extractionProvider;p.fallback.evidence='api_response_header';}
+ const options=data.downloadOptions&&typeof data.downloadOptions==='object'?data.downloadOptions:{};
+ for(const key of ['twoK','hd','standard','unverified','null']){
+  if(options[key]?.formatId)return {...options[key],category:key};
+ }
+ return null;
+}
+async function verifyAudio(platform,url,formats,record){
+ for(let i=0;i<formats.length;i++){
+  const selected=formats[i];const item={index:i+1,success:false,provider:EXPECTED_PROVIDER};
+  try{
+   const response=await postRaw('/api/download-audio',{url,formatId:selected.formatId},600000);
+   item.httpStatus=response.response.status;item.contentType=String(response.response.headers.get('content-type')||'').toLowerCase();item.contentLength=response.response.headers.get('content-length')||null;item.redirected=response.response.redirected;
+   const audioProvider=String(response.response.headers.get('x-audio-provider')||'').toLowerCase();
+   if(audioProvider!==EXPECTED_PROVIDER)throw new Error('Proveedor de audio incorrecto: '+(audioProvider||'sin header'));
+   if(!response.response.ok)throw new Error('/api/download-audio HTTP '+response.response.status+': '+(await response.response.text()).slice(0,500));
+   if(!item.contentType.startsWith('audio/mpeg'))throw new Error('MIME de audio inesperado: '+item.contentType);
+   const file=await readBounded(response.response,MAX_AUDIO_BYTES,'audio');if(file.bytes<1024)throw new Error('El MP3 está vacío o incompleto');
+   const name=platform+'-'+record.sampleNumber+'-audio-'+(i+1)+'.mp3';
+   fs.writeFileSync(path.join(DOWNLOAD_DIR,name),file.buffer);
+   item.success=true;item.bytes=file.bytes;item.file=name;item.sha256=crypto.createHash('sha256').update(file.buffer).digest('hex');item.signature=file.buffer.subarray(0,16).toString('hex');report.summary.audioPassed++;
+   recordEvent('audio_file_verified',{platform,sampleNumber:record.sampleNumber,file:name,bytes:file.bytes,sha256:item.sha256,signature:item.signature,contentType:item.contentType});
+  }catch(error){item.error=sanitizeDiagnostic(error?.message||error);report.summary.audioFailed++}
+  record.audio.results.push(item);
  }
 }
-
-function redactSelectionTokens(value){
- if(Array.isArray(value))return value.map(redactSelectionTokens);
- if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([key,child])=>[key,key==='formatId'&&typeof child==='string'&&child.startsWith('v1.')?'[selection-token-redacted]':redactSelectionTokens(child)]));
- return value;
+function sanitizeDiagnostic(value){
+ return String(safeDiagnosticValue(String(value||''))).slice(0,30000);
+}
+function recentServerDiagnostics(platform){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath))return [];
+ try{
+  return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
+   .filter(line=>line.includes(platform)&&/\[(?:provider video|provider extraction|provider audio|extractor attempt|extractor result|download failed|download winner|media probe|yt-dlp format inventory|platform format selection diagnostic|quality options empty)/i.test(line))
+   .slice(-12).map(sanitizeDiagnostic);
+ }catch{return []}
+}
+function countProviderExtractions(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{
+  return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
+   .filter(line=>line.includes('[platform extraction selected]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length;
+ }catch{return null}
+ }
+function countYtDlpExtractionAttempts(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{return fs.readFileSync(logPath,'utf8').split(/\r?\n/).filter(line=>line.includes('[extractor attempt]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length}catch{return null}
+}
+function countInitialExtractionDownloads(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{return fs.readFileSync(logPath,'utf8').split(/\r?\n/).filter(line=>line.includes('[yt-dlp download using initial extraction]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length}catch{return null}
+}
+async function testPlatform(platform,rawUrl,hosts,sampleNumber){
+ recordEvent('sample_started',{platform,sampleNumber,providerOption:PROVIDER_OPTION});
+ const record={platform,sampleNumber,url:'',providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:null,providerSelectionConfirmed:false,status:'FAIL',formats:{success:false,count:0},download:{success:false},audio:{results:[]}};
+ report.platforms.push(record);
+ const started=Date.now();
+ try{
+  const url=allowedUrl(platform,rawUrl,hosts);record.url=url.origin+url.pathname;
+  const initial=await post('/api/info',{url:rawUrl,providerOption:PROVIDER_OPTION});
+  if(!initial.response.ok)throw new Error('/api/info HTTP '+initial.response.status+': '+String(initial.data.error||'').slice(0,900));
+  const extracted=initial.data.infoOnly&&platform==='youtube'
+   ? await post('/api/formats',{url:rawUrl,diagnosticId:initial.data.diagnosticId,providerOption:PROVIDER_OPTION})
+   : initial;
+  const downloadOptions=extracted.data.downloadOptions&&typeof extracted.data.downloadOptions==='object'?extracted.data.downloadOptions:{};
+  const usableCategoryCount=Object.values(downloadOptions).filter(option=>option&&option.formatId).length;
+  const providerOptionCount=Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions.filter(option=>option&&option.formatId).length:0;
+  record.formats={success:false,httpStatus:extracted.response.status,elapsedMs:extracted.elapsedMs,rawFormatCount:Array.isArray(extracted.data.formats)?extracted.data.formats.length:0,downloadOptionCount:usableCategoryCount,providerOptionCount,count:PROVIDER_OPTION===2?providerOptionCount:usableCategoryCount,diagnosticId:extracted.data.diagnosticId||initial.data.diagnosticId||null,topLevelKeys:Object.keys(extracted.data||{}),downloadOptionCategories:Object.keys(downloadOptions),providerInventory:PROVIDER_OPTION===2?safeDiagnosticValue(Array.isArray(extracted.data.providerOptions)?extracted.data.providerOptions:[]):[]};
+  record.selectedProvider=String(extracted.response.headers.get('x-extraction-provider')||'').toLowerCase()||null;
+  if(!extracted.response.ok)throw new Error('/api/formats HTTP '+extracted.response.status+': '+String(extracted.data.error||'').slice(0,900));
+  if(!record.formats.count)throw new Error('El proveedor seleccionado no devolvió opciones de descarga seleccionables para esta plataforma.');
+  record.formats.success=true;
+  if(Number(extracted.data.providerOption)!==PROVIDER_OPTION)throw new Error('La API devolvió una opción de proveedor distinta a la solicitada.');
+  record.providerSelectionConfirmed=record.selectedProvider===EXPECTED_PROVIDER;
+  if(PROVIDER_OPTION===2&&!Array.isArray(extracted.data.providerOptions))throw new Error('Opción 2 no devolvió providerOptions desde el flujo /api/info.');
+  if(!record.providerSelectionConfirmed){
+   report.summary.providerSelectionMismatch++;
+   throw new Error('Proveedor incorrecto: opción '+PROVIDER_OPTION+' debía usar '+EXPECTED_PROVIDER+' y la API indicó '+(record.selectedProvider||'ninguno'));
+  }
+  const requireSparseMetadata=PROVIDER_OPTION===2&&rawUrl.includes('0ssIKgu3O-4');
+  const selected=pickVideo(extracted.data,requireSparseMetadata);
+  record.formats.sparseMetadataTest=requireSparseMetadata;
+  if(requireSparseMetadata&&!selected)throw new Error('La muestra GenDownload de metadatos escasos ya no devolvió una opción original con metadatos incompletos; no se sustituye por otra calidad.');
+  if(!selected?.formatId)throw new Error('El proveedor seleccionado no devolvió un formato descargable.');
+  record.formats.selected={quality:selected.quality||selected.label||null,formatId:'[token redactado]',width:Number(selected.width||0)||null,height:Number(selected.height||0)||null,qualityUnverified:selected.qualityUnverified===true,bitrateKbps:Number(selected.bitrateKbps||selected.bitrate||selected.tbr)||null,filesize:Number(selected.filesize||0)||null,filesizeApprox:selected.filesizeApprox===true,videoCodec:selected.vcodec||selected.videoCodec||null,audioCodec:selected.acodec||selected.audioCodec||null,hasAudio:typeof selected.hasAudio==='boolean'?selected.hasAudio:null};
+  const jobId=require('node:crypto').randomBytes(8).toString('hex');
+  const downloaded=await postRaw('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
+  record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:String(downloaded.response.headers.get('x-download-provider')||'').toLowerCase()||null};
+  if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+(await downloaded.response.text()).slice(0,900));
+  if(PROVIDER_OPTION===1){
+   record.ytDlpExtractionAttempts=countYtDlpExtractionAttempts(record.formats.diagnosticId);
+   record.initialExtractionReuseCount=countInitialExtractionDownloads(record.formats.diagnosticId);
+   if(record.ytDlpExtractionAttempts!==1||record.initialExtractionReuseCount!==1){
+    throw new Error('La opción 1 no reutilizó exactamente una vez la extracción inicial de yt-dlp (extracciones='+record.ytDlpExtractionAttempts+', reutilizaciones='+record.initialExtractionReuseCount+').');
+   }
+  }
+  if(record.download.selectedProvider!==EXPECTED_PROVIDER){report.summary.downloadProviderMismatch++;throw new Error('Proveedor de descarga incorrecto: esperado '+EXPECTED_PROVIDER+', recibido '+(record.download.selectedProvider||'ninguno'));}
+  if(!(record.download.contentType.startsWith('video/')||record.download.contentType==='application/octet-stream'||record.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+record.download.contentType);
+  const file=await readBounded(downloaded.response,MAX_VIDEO_BYTES,'vídeo');if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
+  const extension=record.download.contentType.includes('webm')?'webm':record.download.contentType.includes('quicktime')?'mov':record.download.contentType.includes('mpeg')?'mpg':record.download.contentType.includes('mp4')?'mp4':'bin';
+  record.download.bytes=file.bytes;record.download.file=platform+'-'+sampleNumber+'.'+extension;
+  const outputPath=path.join(DOWNLOAD_DIR,record.download.file);
+  fs.writeFileSync(outputPath,file.buffer);
+  record.download.sha256=crypto.createHash('sha256').update(file.buffer).digest('hex');
+  record.download.signature=file.buffer.subarray(0,16).toString('hex');
+  try{
+   const probe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate','-of','json',outputPath],{encoding:'utf8',timeout:20000}));
+   const streams=(probe.streams||[]).map(stream=>({index:stream.index,codecType:stream.codec_type,codecName:stream.codec_name,width:Number(stream.width)||null,height:Number(stream.height)||null,frameRate:stream.avg_frame_rate||null,bitrate:Number(stream.bit_rate)||null}));
+   record.download.mediaProbe={format:probe.format||null,streams,videoStreamCount:streams.filter(stream=>stream.codecType==='video').length,audioStreamCount:streams.filter(stream=>stream.codecType==='audio').length};
+   if(!record.download.mediaProbe.videoStreamCount)throw new Error('La transferencia terminó, pero FFprobe no encontró una pista de vídeo.');
+  }catch(error){record.download.mediaProbeError=sanitizeDiagnostic(error?.message||error);throw error;}
+  recordEvent('download_file_verified',{platform,sampleNumber,file:record.download.file,bytes:file.bytes,sha256:record.download.sha256,signature:record.download.signature,mediaProbe:record.download.mediaProbe});
+  const audioFormats=Array.isArray(extracted.data.audioFormats)?extracted.data.audioFormats.filter(item=>item?.formatId):[];
+  report.summary.audioAvailable+=audioFormats.length;
+  if(audioFormats.length){record.audio.availableCount=audioFormats.length;await verifyAudio(platform,rawUrl,audioFormats.slice(0,1),record);record.audio.success=record.audio.results.every(item=>item.success)}
+  const extractionCount=countProviderExtractions(record.formats.diagnosticId);
+  record.extractionCount=extractionCount;
+  if(extractionCount!==null&&extractionCount!==1)throw new Error('El análisis y sus descargas ejecutaron '+extractionCount+' extracciones del proveedor; se esperaba exactamente una.');
+  record.status='PASS';report.summary.passed++;
+ }catch(error){
+  record.error=sanitizeDiagnostic(error?.message||error);
+  const message=String(error?.message||error);
+  const restricted=/AUDIENCE_RESTRICTED|This post may not be comfortable|content isn't available to everyone|not available to everyone|sign in to confirm|not a bot|login for access/i.test(message);
+  const upstreamRejected=/GENDOWNLOAD_REQUEST_REJECTED|\/api\/info HTTP 422|\/api\/formats HTTP 422/i.test(message);
+  const invalidProviderMedia=/GENDOWNLOAD_(?:HLS_MANIFEST_UNSUPPORTED|NON_MEDIA_RESPONSE|INVALID_MEDIA_FILE)/i.test(message);
+  const emptyProviderMedia=/The downloaded file is empty|downloaded file is empty|file is empty/i.test(message);
+  const transient=/HTTP (?:429|502|503|504|522)|ETIMEDOUT|ECONNRESET|EAI_AGAIN|timeout|timed out|GENDOWNLOAD_(?:HEADER_TIMEOUT|NETWORK_ERROR|RATE_LIMITED)/i.test(message);
+  const unavailable=/HTTP (?:404|410)|page is not available|content is unavailable|not found/i.test(message);
+  const emptyFormats=!record.formats.count&&record.formats.httpStatus>=200&&record.formats.httpStatus<300;
+  if(restricted||upstreamRejected||invalidProviderMedia||emptyProviderMedia||transient||unavailable||emptyFormats){
+   record.status='INCONCLUSIVE';
+   record.outcomeClass=restricted?'source_restricted':upstreamRejected?'upstream_request_rejected':invalidProviderMedia?'provider_invalid_media':emptyProviderMedia?'empty_provider_media_response':transient?'transient_provider_or_network_failure':unavailable?'source_unavailable':'no_usable_formats';
+   report.summary.inconclusive++;
+  }else{
+   if(!record.formats.success)report.summary.formatFailures++;else report.summary.downloadFailures++;
+   record.status='FAIL';report.summary.failed++;
+  }
+  recordEvent('sample_outcome',{platform,sampleNumber,status:record.status,outcomeClass:record.outcomeClass||'application_or_transfer_failure',error:record.error});
+ }finally{
+  record.elapsedMs=Date.now()-started;
+  writeReport();
+  if(record.status==='FAIL')console.error('[provider test diagnostic] '+JSON.stringify({platform,sampleNumber,providerOption:PROVIDER_OPTION,expectedProvider:EXPECTED_PROVIDER,selectedProvider:record.selectedProvider,phase:record.formats.success?'download':'formats',formatsHttpStatus:record.formats.httpStatus||null,downloadHttpStatus:record.download.httpStatus||null,extractionCount:record.extractionCount??null,elapsedMs:record.elapsedMs,error:record.error,server:recentServerDiagnostics(platform)}));
+  console.log(record.status+' '+platform+' #'+sampleNumber+' option='+PROVIDER_OPTION+' provider='+(record.selectedProvider||'unknown')+' '+record.elapsedMs+'ms');
+ }
 }
 function writeReport(){
+ captureServerLog();
  report.generatedAt=new Date().toISOString();
- const safeReport=redactSelectionTokens(report);
- fs.writeFileSync(JSON_PATH,JSON.stringify(safeReport,null,2));
- const out=['# Informe E2E de proveedores','', 'Generado: '+safeReport.generatedAt,
- 'Descargas completadas: '+safeReport.summary.passed+'; sin formatos combinados (sin intento de vídeo): '+safeReport.summary.noMuxedFormats+'; restricciones: '+safeReport.summary.restricted+'; proveedores no disponibles: '+safeReport.summary.providerUnavailable+'; fallos técnicos: '+safeReport.summary.failed,
- 'Proveedor principal confirmado por evidencia (logs/cabecera HTTP): '+safeReport.summary.primaryWorked+'/'+safeReport.summary.total,
- 'Respaldo que rescató una extracción: '+safeReport.summary.fallbackRescued,
- 'Pruebas MP3 disponibles: '+safeReport.summary.audioPassed+'/'+safeReport.summary.audioAvailable+'; fallos de audio: '+safeReport.summary.audioFailed,'',
- 'Los enlaces se muestran sin parámetros de consulta. Los identificadores de selección se redactan porque son permisos temporales. Tiempos en milisegundos.',''];
- for(const p of safeReport.platforms){
-  const providerMetrics=p.primary?.evidence==='api_response_header'
-   ? 'formatos públicos '+(p.formats?.count??0)+'; métricas internas no expuestas'
-   : 'tiempo '+(p.primary?.elapsedMs??'N/D')+' ms; raw '+(p.primary?.rawFormats||0)+'; normalizados '+(p.primary?.normalizedFormats||0);
-  const providerEvidence=p.primary?.evidence==='server_logs'?'logs del servidor':p.primary?.evidence==='api_response_header'?'cabecera HTTP X-Extraction-Provider':p.primary?.evidence==='remote_api_no_server_logs'?'atribución no disponible: API pública sin logs privados':'no disponibles';
-  out.push('## '+p.platform+' — '+p.status,'',
-   '- URL: '+(p.url||'N/D'),
-   '- Tiempo total: '+(p.totalElapsedMs??'N/D')+' ms',
-   '- /api/formats: '+(p.formats?.elapsedMs??'N/D')+' ms; HTTP '+(p.formats?.httpStatus??'N/D')+'; formatos: '+(p.formats?.count??0),
-   '- Política: principal '+(p.policy?.primary||'N/D')+'; respaldos configurados '+JSON.stringify(p.policy?.fallbacks||[]),
-   '- Código de fallo: '+(p.formats?.failureCode||'N/D'),
-   '- Proveedor principal ('+(p.primary?.provider||'no identificado')+'): '+(p.primary?.worked?'FUNCIONÓ':'NO CONFIRMADO')+'; '+providerMetrics,
-   '- Evidencia del proveedor: '+providerEvidence,
-   '- Respaldo: '+(p.fallback?.used?'SÍ — '+p.fallback.provider:'no detectado')+'; intentos '+(p.fallback?.attempts||[]).map(a=>a.provider+':'+a.status+' '+(a.elapsedMs??'N/D')+'ms').join(', '),
-   '- Proveedor de la pista: '+(p.formats?.selectedProvider||'N/D'),
-   '- FFprobe remoto: '+(p.remoteAnalysis&&Number(p.remoteAnalysis.total||0)>0?(Number(p.remoteAnalysis.verified||0)+' formatos verificados; '+Math.max(0,Number(p.remoteAnalysis.total||0)-Number(p.remoteAnalysis.verified||0))+' fallidos; '+(p.remoteAnalysis.probeElapsedMs||'N/D')+' ms; fases '+JSON.stringify((p.remoteAnalysis.successes||[]).map(x=>({formatId:x.formatId,width:x.actualWidth,height:x.actualHeight,elapsedMs:x.elapsedMs})))):(p.remoteProbe?(p.remoteProbe.probed+' formatos verificados; '+p.remoteProbe.failed+' fallidos; '+p.remoteProbe.elapsedMs+' ms; fases '+JSON.stringify(p.remoteProbe.formats||[])):'no aplicado')),
-   '- Fallos FFprobe por fase: '+JSON.stringify(p.remoteAnalysis?.failures||p.remoteProbeFailures||[]),
-   '- Análisis FFprobe en segundo plano (presupuesto 15s; diagnóstico opcional): '+JSON.stringify(p.remoteAnalysis||{}),
-   '- Cancelación FFprobe antes de descarga: '+(p.analysisCancellation?(p.analysisCancellation.cancelled?'cancelado':(p.analysisCancellation.status||'no activo')):'no solicitada'),
-   '- FFprobe local: '+JSON.stringify(p.mediaTools?.ffprobe||[]),
-   '- FFmpeg: '+JSON.stringify(p.mediaTools?.ffmpeg||[])+'; fallos '+JSON.stringify(p.mediaTools?.ffmpegFailures||[]),
-   '- /api/download-audio: '+(p.audio?.success?'MP3 verificado':'no disponible / no verificado')+'; '+(p.audio?.elapsedMs??'N/D')+' ms; '+(p.audio?.bytes||0)+' bytes; '+(p.audio?.contentType||'sin MIME')+'; proveedor '+(p.audio?.provider||'N/D'),
-   '- /api/download-best: '+(p.download?.success?'COMPLETADA':'FALLÓ')+'; '+(p.download?.elapsedMs??'N/D')+' ms; '+(p.download?.bytes||0)+' bytes; '+(p.download?.contentType||'sin MIME')+'; proveedor '+(p.download?.selectedProvider||p.formats?.selectedProvider||'N/D'));
-  if(p.download?.quality)out.push('- Calidad final: '+JSON.stringify(p.download.quality));
-  if(p.download?.qualityMatch)out.push('- Resolución real verificada por FFprobe: '+p.download.qualityMatch.actualWidth+'×'+p.download.qualityMatch.actualHeight+' px; '+p.download.qualityMatch.note);
-  if(p.download?.concurrentDirectProbe)out.push('- Concurrencia de transferencias CDN (2 lecturas simultáneas): '+JSON.stringify(p.download.concurrentDirectProbe));
-  if(p.restrictionMessage)out.push('- Restricción de acceso: '+p.restrictionMessage);
-  if(p.error)out.push('- Error: '+p.error);
-  out.push('','### Formatos devueltos','','| Proveedor | ID de selección | Calidad / dimensiones declaradas | FPS | Tasa bps | Tamaño bytes | Contenedor | Codecs |','|---|---|---|---:|---:|---:|---|---|');
-  for(const f of p.formats?.items||[]){const declared=f.quality?f.quality+(f.width>0&&f.height>0?' ('+f.width+'×'+f.height+' px)':''):(f.width>0&&f.height>0?f.width+'×'+f.height+' px':f.height>0?f.height+' px de alto':'N/D');const actual=f.metadataVerified&&f.actualWidth>0&&f.actualHeight>0?' · FFprobe '+f.actualWidth+'×'+f.actualHeight+' px':(f.width>0&&f.height>0?'':' (dimensiones no declaradas)');const dimensionLabel=declared+actual;out.push('| '+(f.provider||'No verificable')+' | '+f.formatId+' | '+dimensionLabel+' | '+(f.frameRate||f.fps)+' | '+(f.rateBps||'N/D')+(f.rateApproximate?' (aprox.)':'')+' | '+f.filesize+' | '+(f.ext||'N/D')+' | '+(f.videoCodec||'N/D')+'/'+(f.audioCodec||'N/D')+' |');}
-  out.push('');
+ fs.writeFileSync(JSON_PATH,JSON.stringify(report,null,2));
+ const lines=['# Informe E2E de proveedores','', 'Opción: '+PROVIDER_OPTION+' ('+EXPECTED_PROVIDER+')','',
+  'Éxitos: '+report.summary.passed+'/'+report.summary.total,
+  'Inconclusos por restricciones/fallos externos/sin formatos: '+report.summary.inconclusive,
+  'Discrepancias de proveedor de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
+  'Fallos: '+report.summary.failed+'; discrepancias de extracción: '+report.summary.providerSelectionMismatch+'; de descarga: '+report.summary.downloadProviderMismatch,
+  'Fallos de extracción: '+report.summary.formatFailures+'; fallos de descarga: '+report.summary.downloadFailures,
+  'Audio: '+report.summary.audioPassed+'/'+report.summary.audioAvailable+'; fallos: '+report.summary.audioFailed,
+  '', 'No se usa FFprobe remoto ni para seleccionar calidades; FFprobe local se ejecuta solo después de transferir el archivo para confirmar que contiene vídeo. No existe fallback automático.','',
+  '## Registro integral adicional','',
+  'Eventos observados: '+report.observationLog.events.length,
+  'Líneas originales del servidor capturadas: '+report.observationLog.serverLines.length,
+  'Limitaciones de captura: '+(report.observationLog.limitations.join(' | ')||'ninguna declarada'),
+  'El registro integral se conserva en provider-test-report.json y provider-test-clean.log; el análisis no modifica los eventos observados.',''];
+ for(const p of report.platforms){
+  lines.push('## '+p.platform+' #'+p.sampleNumber+' — '+p.status,'',
+   '- URL: '+p.url,'- Opción solicitada: '+p.providerOption,'- Proveedor esperado: '+p.expectedProvider,
+   '- Proveedor confirmado: '+(p.selectedProvider||'N/D')+' ('+p.providerSelectionConfirmed+')',
+   '- Formatos: '+p.formats.count+'; HTTP '+(p.formats.httpStatus??'N/D'),
+   '- Descarga: '+(p.download.success?'OK':'fallida')+'; '+(p.download.bytes||0)+' bytes; '+(p.download.contentType||'sin MIME'),
+   '- Audio: '+(p.audio.results||[]).filter(x=>x.success).length+'/'+(p.audio.results||[]).length,
+   ...(p.error?['- Error: '+p.error]:[]),'');
  }
- fs.writeFileSync(MD_PATH,out.join('\n'));
-}
-async function runDirectConcurrencyProbe(directUrl) {
- const concurrency=2, started=Date.now();
- try {
-  const target=new URL(String(directUrl||''));
-  if(target.protocol!=='https:')throw new Error('el enlace firmado no es HTTPS');
-  // Reuse the already-issued provider URL. Do not call /api/download-best
-  // again: that would trigger more provider extractions and can consume a
-  // one-time/rate-limited URL, contaminating the platform download result.
-  const transfers=await Promise.all(Array.from({length:concurrency},async(_,index)=>{
-   const transferStarted=Date.now();
-   const response=await fetch(target.toString(),{signal:AbortSignal.timeout(240000),redirect:'follow'});
-   if(!response.ok)throw new Error('CDN HTTP '+response.status+' en transferencia '+(index+1));
-   const finalUrl=new URL(response.url);
-   if(finalUrl.protocol!=='https:')throw new Error('el CDN terminó fuera de HTTPS');
-   const reader=response.body?.getReader();
-   if(!reader)throw new Error('CDN sin cuerpo');
-   let bytes=0;
-   try{
-    while(true){
-     const chunk=await reader.read();if(chunk.done)break;
-     bytes+=chunk.value?.byteLength||0;
-     if(bytes>MAX_BYTES){await reader.cancel();throw new Error('el clip supera 50 MB')}
-    }
-   }finally{try{reader.releaseLock()}catch{}}
-   if(bytes<1024)throw new Error('el CDN entregó menos de 1 KB');
-   return {request:index+1,host:finalUrl.hostname,bytes,elapsedMs:Date.now()-transferStarted};
-  }));
-  return {status:'passed',concurrency,source:'existing_provider_redirect',host:target.hostname,transfers,bytesDeliveredByProvider:transfers.reduce((n,x)=>n+x.bytes,0),bytesRelayedByServer:0,elapsedMs:Date.now()-started};
- } catch(error) {
-  return {status:'warning',concurrency,error:String(error?.message||error).slice(0,350),elapsedMs:Date.now()-started};
- }
-}
-async function post(path,payload,timeout){
- const start=Date.now();const response=await fetch(BASE_URL+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(timeout)});
- const elapsedMs=Date.now()-start;const data=await response.json().catch(()=>({}));return {response,data,elapsedMs};
-}
-async function inspectGenDownloadBackgroundAnalysis(rawUrl, reportPlatform) {
- const started=Date.now();
- try{
-  const extraction=await post('/api/formats',{url:rawUrl},150000);
-  reportPlatform.remoteAnalysis={initialFormatsMs:extraction.elapsedMs,httpStatus:extraction.response.status};
-  if(!extraction.response.ok||!extraction.data.analysisId){
-   reportPlatform.remoteAnalysis.status='not_started';
-   reportPlatform.remoteAnalysis.error=extraction.data.error||null;
-   return;
-  }
-  const id=String(extraction.data.analysisId);
-  let latest=null;
-  while(Date.now()-started<130000){
-   const response=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(id),{
-    cache:'no-store',signal:AbortSignal.timeout(10000)
-   });
-   if(!response.ok){reportPlatform.remoteAnalysis.status='status_unavailable';break;}
-   latest=await response.json();
-   if(latest.status!=='running')break;
-   await new Promise(resolve=>setTimeout(resolve,1200));
-  }
-  const events=eventsFor(logs(),id,'youtube');
-  reportPlatform.remoteAnalysis={
-   ...reportPlatform.remoteAnalysis,
-   diagnosticId:id,status:latest?.status==='running'?'client_timeout':(latest?.status||reportPlatform.remoteAnalysis.status||'client_timeout'),
-   budgetExceeded:latest?.status==='running',
-   completed:Number(latest?.completed||0),total:Number(latest?.total||0),
-   verified:Number(latest?.verified||0),revision:Number(latest?.revision||0),
-   probeElapsedMs:Number(latest?.elapsedMs||0),
-   cancelReason:latest?.cancelReason||null,budgetReached:latest?.cancelReason==='budget_exceeded',
-   elapsedMs:Date.now()-started,
-   failures:events.filter(event=>event.marker.includes('[gendownload remote probe failed]')).map(event=>({
-    formatId:event.formatId||null,phase:event.phase||null,stages:event.stages||[],
-    stageTimings:event.stageTimings||[],upstreamBytes:Number(event.upstreamBytes||0),
-    upstreamStatus:event.upstreamStatus||null,finalHost:event.finalHost||null,
-    requestCount:Number(event.requestCount||0),proxyErrorCode:event.proxyErrorCode||null,
-    probeErrorCode:event.probeErrorCode||null,error:event.error||null
-   })),
-   successes:events.filter(event=>event.marker.includes('[gendownload remote probe success]')).map(event=>({
-    formatId:event.formatId||null,actualWidth:Number(event.actualWidth||0),
-    actualHeight:Number(event.actualHeight||0),elapsedMs:Number(event.elapsedMs||0),
-    stageTimings:event.stageTimings||[]
-   }))
-  };
-  if(reportPlatform.remoteAnalysis.budgetExceeded)process.exitCode=1;
-  if(!Array.isArray(reportPlatform.remoteAnalysis.successes)||!reportPlatform.remoteAnalysis.successes.length){
-   // Remote FFprobe is optional diagnostics: an upstream stream that withholds
-   // headers must not fail an otherwise valid download or block the user.
-   reportPlatform.remoteAnalysis.requiredProbeSuccess=false;
-   reportPlatform.remoteAnalysis.diagnosticOnly=true;
-  }else reportPlatform.remoteAnalysis.requiredProbeSuccess=true;
- }catch(error){
-  reportPlatform.remoteAnalysis={...(reportPlatform.remoteAnalysis||{}),status:'diagnostic_error',elapsedMs:Date.now()-started,error:String(error?.message||error)};
- }
-}
-
-async function verifyAudioDownload(platform, rawUrl, audioFormats, p) {
- if(!audioFormats.length)return;
- p.audio.tested=true;
- report.summary.audioAvailable++;
- const started=Date.now();
- try{
-  const audioSelected=audioFormats[0];
-  const audioResponse=await fetch(BASE_URL+'/api/download-audio',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,formatId:String(audioSelected.formatId)}),signal:AbortSignal.timeout(600000),redirect:'follow'});
-  p.audio.httpStatus=audioResponse.status;p.audio.contentType=String(audioResponse.headers.get('content-type')||'').toLowerCase();p.audio.provider=audioResponse.headers.get('x-audio-provider')||null;
-  if(!audioResponse.ok)throw new Error('/api/download-audio HTTP '+audioResponse.status+': '+(await audioResponse.text()).slice(0,700));
-  if(!p.audio.contentType.startsWith('audio/mpeg'))throw new Error('El endpoint de audio no entregó audio/mpeg: '+p.audio.contentType);
-  const reader=audioResponse.body?.getReader();if(!reader)throw new Error('Descarga MP3 sin cuerpo');
-  let bytes=0;const chunks=[];
-  try{while(true){const part=await reader.read();if(part.done)break;const chunk=Buffer.from(part.value||[]);bytes+=chunk.length;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El MP3 supera 50 MB en la prueba E2E')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
-  if(bytes<1024)throw new Error('El MP3 descargado está vacío o incompleto: '+bytes+' bytes');
-  const audioPath=path.join(DOWNLOAD_DIR,platform+'-'+p.sampleNumber+'-audio.mp3');fs.writeFileSync(audioPath,Buffer.concat(chunks));
-  const audioProbe=JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_type,codec_name','-of','json',audioPath],{encoding:'utf8',timeout:15000}));
-  const audioStream=audioProbe.streams?.find(stream=>stream.codec_type==='audio');
-  if(!audioStream||audioStream.codec_name!=='mp3')throw new Error('FFprobe no verificó un stream MP3');
-  p.audio.success=true;p.audio.bytes=bytes;p.audio.elapsedMs=Date.now()-started;p.audio.codec=audioStream.codec_name;p.audio.file=platform+'-audio.mp3';
-  report.summary.audioPassed++;
-  console.log('AUDIO_OK '+platform+' provider='+(p.audio.provider||'no-verificado')+' ms='+p.audio.elapsedMs+' bytes='+bytes);
- }catch(error){
-  p.audio.error=String(error?.message||error);p.audio.elapsedMs=Date.now()-started;
-  report.summary.audioFailed++;
-  console.error('AUDIO_FAILED '+platform+': '+p.audio.error);
- }
-}
-async function testPlatform(platform,rawUrl,hosts,sampleNumber=1){
- const started=Date.now();
- const logStartIndex=logs().length;let audioFormats=[];const p={platform,sampleNumber,url:'',status:'FAIL',startedAt:new Date().toISOString(),primary:{provider:null,worked:false,rawFormats:0,normalizedFormats:0},fallback:{used:false,provider:null,attempts:[]},formats:{success:false,items:[]},audio:{available:false,success:false,formatCount:0},download:{success:false,bytes:0}};
- report.platforms.push(p);
- try{
-  const u=allowedUrl(platform,rawUrl,hosts);p.url=u.origin+u.pathname;
-  console.log('\n=== '+platform+' ===');
-  // GenDownload's signed /api/stream URLs are sequential and may be consumed by FFprobe.
-  // Keep them untouched; the selected file is verified locally after download.
-  if(platform==='youtube') p.remoteAnalysis={status:'deferred_until_download',diagnosticOnly:true,reason:'signed stream is not byte-range safe'};
-  const fr=await post('/api/formats',{url:rawUrl},150000);p.formats.elapsedMs=fr.elapsedMs;p.formats.httpStatus=fr.response.status;p.formats.success=fr.response.ok;p.formats.diagnosticId=fr.data.diagnosticId||null;p.formats.platformDetected=fr.data.platform||null;p.formats.failureCode=fr.data.failureCode||null;
-  collectProviderDiagnostics(p,p.formats.diagnosticId,platform);
-   const extractionProvider=String(fr.response.headers.get('x-extraction-provider')||'').toLowerCase();
-   if(extractionProvider){
-    p.extractionProvider=extractionProvider;
-    p.formats.selectedProvider=extractionProvider;
-    const expectedPrimary=platform==='youtube'?'gendownload':'yt-dlp';
-    p.primary.provider=expectedPrimary;
-    p.primary.worked=extractionProvider===expectedPrimary;
-    p.primary.evidence='api_response_header';
-    if(extractionProvider!==expectedPrimary){p.fallback.used=true;p.fallback.provider=extractionProvider;p.fallback.evidence='api_response_header';}
-   }
-  if(!fr.response.ok){
-   if(platform==='youtube' && fr.data.failureCode==='PROVIDER_UNAVAILABLE' && (REMOTE_SERVICE||youtubeProviderUnavailable(logStartIndex))){
-    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'formats',failureCode:fr.data.failureCode,message:fr.data.error||null,evidence:REMOTE_SERVICE?'public_api_failure_code':'server_logs'};
-    console.log('PROVIDER_UNAVAILABLE youtube stage=formats; GenDownload exclusivo no entregó enlaces; yt-dlp no se intentó.');
-    return;
-   }
-   if(fr.data.failureCode==='AUDIENCE_RESTRICTED'){
-    p.status='BLOCKED_RESTRICTION';p.restrictionMessage=fr.data.error||'La plataforma restringió esta publicación por audiencia.';
-    console.log('CONTENT_RESTRICTED '+platform+' code='+fr.data.failureCode+' elapsedMs='+fr.elapsedMs);
-    return;
-   }
-   throw new Error('/api/formats HTTP '+fr.response.status+': '+(fr.data.error||'respuesta inválida'));
-  }
-  let info=fr.data;
-  if(info.platform!==platform)throw new Error('Plataforma detectada: '+String(info.platform));
-  audioFormats=Array.isArray(info.audioFormats)?info.audioFormats:[];
-  p.audio.available=audioFormats.length>0;p.audio.formatCount=audioFormats.length;
-  p.formats.title=info.title||null;p.formats.durationSeconds=Number(info.duration||0);
-  if(info.analysisId){
-   const analysisStarted=Date.now();let analysisState=null;
-   while(Date.now()-analysisStarted<90000){
-    const stateResponse=await fetch(BASE_URL+'/api/formats/analysis/'+encodeURIComponent(info.analysisId),{cache:'no-store',signal:AbortSignal.timeout(10000)});
-    if(!stateResponse.ok)throw new Error('No se pudo consultar el análisis de archivos combinados: HTTP '+stateResponse.status);
-    analysisState=await stateResponse.json();
-    info.formats=analysisState.formats||[];info.downloadOptions=analysisState.downloadOptions||{};
-    if(analysisState.status!=='running')break;
-    await new Promise(resolve=>setTimeout(resolve,750));
-   }
-   p.analysisWarmup={status:analysisState?.status||'unknown',completed:Number(analysisState?.completed||0),total:Number(analysisState?.total||0),revision:Number(analysisState?.revision||0),elapsedMs:Date.now()-analysisStarted};
-  }
-  p.formats.items=Array.isArray(info.formats)?info.formats.map(fmt):[];
-  p.formats.count=p.formats.items.length;
-  collectProviderDiagnostics(p,info.diagnosticId,platform);
-  if(p.analysisWarmup?.status==='running')throw new Error('El análisis de formatos combinados sigue pendiente; no se puede clasificar como ausencia de formatos.');
-  const advertisedCategories=Object.entries(info.downloadOptions||{}).filter(([key,format])=>{
-   const height=Number(format?.height),width=Number(format?.width);
-   const tierHeight=Number(format?.qualityHeight)||(width>0&&height>0?Math.min(width,height):height);
-   const inCategory=key==='standard'?tierHeight>=144&&tierHeight<=680:
-    key==='hd'?tierHeight>=720&&tierHeight<=1260:
-    key==='twoK'&&tierHeight>=1440&&tierHeight<=4320;
-   return Boolean(format&&['standard','hd','twoK'].includes(key)&&String(format.formatId||'')&&
-    Number.isInteger(height)&&height>=1&&height<=4320&&Number.isInteger(tierHeight)&&inCategory);
-  });
-  if(!p.formats.items.length&&!advertisedCategories.length){
-   p.formats.noMuxedFormats=true;
-   p.audio.noMuxedVideo=true;
-   await verifyAudioDownload(platform,rawUrl,audioFormats,p);
-   p.status='NO_MUXED_FORMATS';
-   console.log('NO_MUXED_FORMATS '+platform+'; no había archivo muxed ni categoría split-track seleccionable; audio probado por separado.');
-   return;
-  }
-  if(!p.formats.items.length&&advertisedCategories.length){
-   p.formats.noMuxedFormats=true;
-   p.formats.splitTrackFallback=true;
-   p.audio.noMuxedVideo=true;
-   console.log('SPLIT_TRACK_LAST_RESORT '+platform+' '+JSON.stringify({categories:advertisedCategories.map(([key,format])=>({key,formatId:format.formatId,height:format.height}))}));
-  }
-  if(p.formats.items.some(format=>format.hasAudio!==true&&!format.audioCodec))throw new Error('/api/formats expuso un formato sin confirmación de audio integrado');
-  if(platform==='youtube'&&p.formats.items.some(format=>format.provider==='GenDownload'||format.provider==='gendownload')){
-   const unverified=p.formats.items.filter(format=>format.metadataVerified!==true||format.qualityUnverified===true||Number(format.width)<=0||Number(format.height)<=0);
-   if(unverified.length)throw new Error('GenDownload expuso opciones sin dimensiones y audio verificados');
-   console.log('MUXED_FORMATS_VERIFIED '+JSON.stringify({count:p.formats.items.length,dimensions:p.formats.items.map(format=>({width:format.width,height:format.height,quality:format.quality,hasAudio:format.hasAudio}))}));
-  }
-  const internalRateFields=['bitrateKbps','videoBitrateKbps','totalBitrateKbps','audioBitrateKbps','estimatedBitrateKbps','reportedBitrateKbps'];
-  const leakedRateFields=info.formats.some(format=>internalRateFields.some(key=>Object.prototype.hasOwnProperty.call(format,key)));
-  if(leakedRateFields)throw new Error('/api/formats expuso campos internos de tasa');
-  if(info.formats.some(format=>format.rateBps!==null&&format.rateBps!==undefined&&(!Number.isFinite(Number(format.rateBps))||Number(format.rateBps)<=0)))throw new Error('/api/formats devolvió una tasa inválida');
-  if(info.formats.some(format=>format.rateBps&& !['video','total','unknown'].includes(format.rateScope)))throw new Error('/api/formats devolvió una tasa sin alcance identificado');
-
-  const categoryKey=['twoK','hd','standard'].find(key=>advertisedCategories.some(([candidate])=>candidate===key));
-  const selected=categoryKey?info.downloadOptions[categoryKey]:null;
-  if(!selected)throw new Error('No hay una categoría disponible con un archivo combinado.');
-  p.formats.selected=fmt(selected);
-  const ds=Date.now();
-  const response=await fetch(BASE_URL+'/api/download-best',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({url:rawUrl,height:Number(selected.height),formatId:String(selected.formatId),category:categoryKey,analysisId:String(info.analysisId||info.diagnosticId||'')}),signal:AbortSignal.timeout(240000),redirect:'follow'});
-  p.download.responseHeadersMs=Date.now()-ds;p.download.httpStatus=response.status;p.download.contentType=String(response.headers.get('content-type')||'').toLowerCase();p.download.requestedHeight=Number(selected.height);p.download.selectedProvider=response.headers.get('x-download-provider')||p.formats.selectedProvider||null;
-  p.download.actualHeightHeader=Number(response.headers.get('x-actual-height')||0)||null;p.download.actualWidthHeader=Number(response.headers.get('x-actual-width')||0)||null;
-  if(!response.ok){
-   const failureBody=(await response.text()).slice(0,1000);
-   let failurePayload={};try{failurePayload=JSON.parse(failureBody)}catch{}
-   if(platform==='youtube' && response.status===502 && ((REMOTE_SERVICE&&failurePayload.failureCode==='PROVIDER_UNAVAILABLE')||youtubeProviderUnavailable(logStartIndex))){
-    p.status='BLOCKED_PROVIDER';p.providerUnavailable={stage:'download',httpStatus:response.status,failureCode:failurePayload.failureCode||null,evidence:REMOTE_SERVICE?'public_api_failure_code':'server_logs',message:failureBody.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').trim().slice(0,300)};
-    console.log('PROVIDER_UNAVAILABLE youtube stage=download; GenDownload no entregó el stream; yt-dlp no se intentó.');
-    return;
-   }
-   throw new Error('/api/download-best HTTP '+response.status+': '+failureBody);
-  }
-  const reader=response.body?.getReader();if(!reader)throw new Error('Descarga sin cuerpo');
-  let bytes=0;const chunks=[];try{while(true){const r=await reader.read();if(r.done)break;const chunk=Buffer.from(r.value||[]);bytes+=chunk.length;if(bytes>MAX_BYTES){await reader.cancel();throw new Error('El clip supera 50 MB')}chunks.push(chunk)}}finally{try{reader.releaseLock()}catch{}}
-  p.download.bytes=bytes;p.download.elapsedMs=Date.now()-ds;p.download.transferMs=Math.max(0,p.download.elapsedMs-p.download.responseHeadersMs);if(bytes<1024)throw new Error('Muy pocos bytes descargados: '+bytes);
-  if(!(p.download.contentType.startsWith('video/')||p.download.contentType.startsWith('application/octet-stream')||p.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+p.download.contentType);
-  const ext=p.download.contentType.includes('webm')?'webm':p.download.contentType.includes('quicktime')?'mov':p.download.contentType.includes('mp4')?'mp4':p.download.contentType.includes('mpeg')?'mpg':'bin';
-  const filename=platform+'-'+sampleNumber+'.'+ext;const filePath=path.join(DOWNLOAD_DIR,filename);fs.writeFileSync(filePath,Buffer.concat(chunks));p.download.file=filename;
-  try{const probe=execFileSync('ffprobe',['-v','error','-show_entries','format=duration,size,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,bit_rate,sample_rate,channels','-of','json',filePath],{encoding:'utf8',timeout:15000});p.download.mediaInfo=JSON.parse(probe)}catch(e){p.download.mediaInfoError=String(e?.message||e)}
-  const videoStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='video');
-  const actualWidth=Number(videoStream?.width||0),actualHeight=Number(videoStream?.height||0);
-  if(!actualWidth||!actualHeight)throw new Error('FFprobe no pudo verificar las dimensiones reales del vídeo descargado');
-  const audioStream=p.download.mediaInfo?.streams?.find(s=>s.codec_type==='audio');
-  if(!audioStream)throw new Error('El archivo descargado no contiene audio integrado; no se aceptan uniones posteriores.');
-  const selectedHeight=Number(selected.height);
-  const reportedTierHeight=Number(selected.providerReportedHeight||getReportedQualityHeight(selected.quality)||0);
-  const expectedQualityHeight=selectedHeight||reportedTierHeight;
-  const actualHeightHeader=Number(response.headers.get('x-actual-height')||0);
-  const reportedWidth=Number(selected.providerReportedWidth||selected.width||0);
-  const widthKnown=reportedWidth>0;
-  const qualityHeight=Math.min(actualWidth,actualHeight);
-  const heightMatches=expectedQualityHeight===0?qualityHeight>0:(widthKnown?actualHeight===expectedQualityHeight:qualityHeight===expectedQualityHeight);
-  const finalResponseOrigin = (() => {
-   try { return new URL(response.url).origin; } catch { return new URL(BASE_URL).origin; }
-  })();
-  const directExternalDelivery = finalResponseOrigin !== new URL(BASE_URL).origin;
-  const finalResponseProtocol = (() => {
-   try { return new URL(response.url).protocol; } catch { return ''; }
-  })();
-  // A provider redirect ends at the CDN, whose response cannot carry our
-  // server-only X-Actual-Height header. FFprobe remains the source of truth.
-  const headerMatches = directExternalDelivery
-   ? finalResponseProtocol === 'https:'
-   : actualHeightHeader === actualHeight;
-  p.download.deliveryMode = directExternalDelivery ? 'provider_direct' : 'server_delivery';
-  if(directExternalDelivery){
-   p.download.concurrentDirectProbe=await runDirectConcurrencyProbe(response.url);
-   console.log('DIRECT_CONCURRENCY '+platform+' '+JSON.stringify(p.download.concurrentDirectProbe));
-  }
-  const widthMatches=!widthKnown||actualWidth===reportedWidth;
-  p.download.qualityMatch={
-   qualityTier:String(selected.quality||''),
-   providerReportedWidth:Number(selected.providerReportedWidth||selected.width||0),providerReportedHeight:expectedQualityHeight,
-   actualWidth,actualHeight,actualHeightHeader,
-   verifiedByFfprobe:true,
-   heightMatches,widthMatches,headerMatches,
-   effectiveQualityHeight:qualityHeight,
-   note:expectedQualityHeight===0
-    ? 'El proveedor no declaró un nivel numérico; FFprobe verificó las dimensiones reales del archivo.'
-    : (selectedHeight===0
-      ? 'El nivel declarado por el proveedor ('+expectedQualityHeight+'p) se contrastó con FFprobe después de descargar.'
-      : 'FFprobe verificó la calidad seleccionada; para proveedores sin ancho declarado se compara el lado menor (1080×1920 = 1080p), y se comprueba la cabecera del servidor')
-  };
-  if(!heightMatches)
-   throw new Error('La calidad declarada/seleccionada era '+expectedQualityHeight+'p, pero FFprobe encontró '+qualityHeight+'p de resolución efectiva ('+actualWidth+'×'+actualHeight+').');
-  if(!headerMatches)
-   throw new Error('La cabecera X-Actual-Height ('+actualHeightHeader+'p) no coincide con FFprobe ('+actualHeight+'p)');
-  if(!widthMatches)
-   throw new Error('El ancho real ('+actualWidth+' px) no coincide con el ancho informado ('+reportedWidth+' px)');
-  p.download.success=true;
-  collectProviderDiagnostics(p,info.diagnosticId,platform);
-  p.download.selectedProvider=p.download.selectedProvider||p.formats.selectedProvider||null;
-  const ls=logs();
-  const platformLogLines=ls.slice(logStartIndex);
-  const readTimingEvents=marker=>platformLogLines.filter(line=>line.includes(marker)).map(line=>{
-   const jsonStart=line.indexOf('{');
-   if(jsonStart<0)return null;
-   try{return JSON.parse(line.slice(jsonStart))}catch{return null}
-  }).filter(Boolean);
-  p.mediaTools={
-   ffprobe:readTimingEvents('[media probe timing]'),
-   ffmpeg:readTimingEvents('[ffmpeg operation timing]'),
-   ffmpegFailures:readTimingEvents('[ffmpeg operation failed]')
-  };
-  console.log('MEDIA_TOOLS_PLATFORM '+platform+' '+JSON.stringify(p.mediaTools));
-  const dline=ls.filter(l=>(l.includes('[download delivered]')||l.includes('[provider direct delivery]')||l.includes('[mobile direct delivery]')||l.includes('[download failed]'))&&(l.includes('"platform":"'+platform+'"')||l.includes('platform='+platform))).at(-1);
-  if(dline){const i=dline.indexOf('{');if(i>=0)try{p.download.serverEvent=JSON.parse(dline.slice(i))}catch{}}
-  const providerLine=ls.filter(l=>l.includes('[provider video received]')&&l.includes('"platform":"'+platform+'"')).at(-1);
-  if(providerLine){const i=providerLine.indexOf('{');if(i>=0)try{p.download.providerTransfer=JSON.parse(providerLine.slice(i)).transferTimings||null}catch{}}
-  const mline=ls.filter(l=>l.includes('[mini-agent decision]')&&l.includes('"platform":"'+platform+'"')).at(-1);
-  if(mline){const i=mline.indexOf('{');if(i>=0)try{p.download.quality=JSON.parse(mline.slice(i))}catch{}}
-  await verifyAudioDownload(platform,rawUrl,audioFormats,p);
-  p.status=p.audio.error?'PASS_WITH_DIAGNOSTIC_WARNING':p.primary.worked?'PASS_PRIMARY':p.fallback.used?'PASS_FALLBACK_ONLY':'PASS_UNVERIFIED_PROVIDER';
-  console.log('DOWNLOAD_OK '+platform+' provider='+p.download.selectedProvider+' audioProvider='+(p.audio.provider||'unknown')+' ms='+p.download.elapsedMs+' bytes='+bytes);
- }catch(e){if(audioFormats.length&&!p.audio.tested)await verifyAudioDownload(platform,rawUrl,audioFormats,p);p.error=String(e?.message||e);p.status=p.download.success?'PASS_WITH_DIAGNOSTIC_WARNING':'FAIL';console.error('PLATFORM_FAILED '+platform+': '+p.error)}
- finally{
-  p.totalElapsedMs=Date.now()-started;p.finishedAt=new Date().toISOString();
-  report.summary.passed=report.platforms.filter(x=>x.status.startsWith('PASS')).length;
-  report.summary.restricted=report.platforms.filter(x=>x.status==='BLOCKED_RESTRICTION').length;
-  report.summary.providerUnavailable=report.platforms.filter(x=>x.status==='BLOCKED_PROVIDER').length;
-  report.summary.noMuxedFormats=report.platforms.filter(x=>x.status==='NO_MUXED_FORMATS').length;
-  report.summary.failed=report.platforms.length-report.summary.passed-report.summary.restricted-report.summary.providerUnavailable-report.summary.noMuxedFormats;
-  report.summary.primaryWorked=report.platforms.filter(x=>x.primary.worked).length;
-  report.summary.fallbackRescued=report.platforms.filter(x=>!x.primary.worked&&x.fallback.used&&x.download.success).length;
-  writeReport();
- }
+ fs.writeFileSync(MD_PATH,lines.join('\n'));
+ const cleanLines=['REGISTRO EN LIMPIO — observaciones cronológicas','', 'EVENTOS E2E (JSON completo, valores sensibles redactados)', ...report.observationLog.events.map(event=>JSON.stringify(event)), '', 'RESULTADOS POR MUESTRA (JSON completo, valores sensibles redactados)', ...report.platforms.map(item=>JSON.stringify(safeDiagnosticValue(item))), '', 'LOG ORIGINAL DEL SERVIDOR (todas las líneas capturadas; valores sensibles redactados)', ...report.observationLog.serverLines, '', 'LIMITACIONES DE CAPTURA', ...(report.observationLog.limitations.length?report.observationLog.limitations:['Ninguna declarada'])];
+ fs.writeFileSync(CLEAN_PATH,cleanLines.join('\n')+'\n');
 }
 async function main(){
  if(!PLATFORM_TESTS.length)throw new Error('No se proporcionaron URLs');
- for(const t of PLATFORM_TESTS)await testPlatform(t[0],t[1],t[2],t[3]);
- console.log('\n=== RESUMEN ===');
- for(const p of report.platforms)console.log(p.status+' '+p.platform+' #'+p.sampleNumber+' primary='+p.primary.worked+' fallback='+(p.fallback.provider||'none')+' totalMs='+p.totalElapsedMs);
- console.log('Informe JSON: '+JSON_PATH+'\nInforme Markdown: '+MD_PATH);
- if(report.summary.failed||report.summary.audioFailed)process.exitCode=1;
+ for(const [platform,url,hosts,index] of PLATFORM_TESTS)await testPlatform(platform,url,hosts,index);
+ const configuredPlatforms=[...new Set(PLATFORM_TESTS.map(([platform])=>platform))];
+ report.summary.platformsWithoutPassingSample=configuredPlatforms.filter(platform=>
+  !report.platforms.some(item=>item.platform===platform&&item.status==='PASS'));
+ writeReport();
+ captureServerLog();writeReport();
+ console.log('Informe JSON: '+JSON_PATH+'; Markdown: '+MD_PATH+'; registro limpio: '+CLEAN_PATH+'; eventos: '+EVENT_PATH);
+ if(report.summary.failed||report.summary.providerSelectionMismatch||report.summary.downloadProviderMismatch||report.summary.audioFailed||report.summary.passed===0||report.summary.platformsWithoutPassingSample.length)process.exitCode=1;
 }
-main().catch(e=>{console.error(e);report.fatalError=String(e?.message||e);writeReport();process.exitCode=1});
+main().catch(error=>{console.error(error);process.exitCode=1});

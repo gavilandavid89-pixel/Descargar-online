@@ -1,21 +1,26 @@
 # MediaGrab Pro: proveedores y enlaces de imagen
 
-## Proveedores de video
+## Proveedores de vídeo
 
-### Política de selección por plataforma
+### Selector explícito por plataforma
 
-La extracción de metadatos y formatos utiliza **un único proveedor por intento exitoso**. Los proveedores no se ejecutan en paralelo ni se consultan ambos para enriquecer, comparar o fusionar sus respuestas.
+La interfaz presenta **Opción 1** y **Opción 2** (sin mostrar los nombres internos de los proveedores). La persona elige cuál utilizar antes de analizar el enlace. **No hay cambio automático al otro proveedor si el elegido falla**, ni ejecución en paralelo, comparación de resultados o mezcla de respuestas.
 
-| Plataforma | Proveedor principal | Respaldo | Política |
+- **Opción 1** corresponde al proveedor principal declarado para la plataforma.
+- **Opción 2** corresponde al proveedor alternativo declarado para esa plataforma; solo aparece cuando existe.
+- YouTube ofrece una única opción porque GenDownload es su proveedor exclusivo.
+- El nombre interno `fallbacks` de la configuración de plataforma se reutiliza como catálogo de proveedores alternativos disponibles para el selector; en el flujo normal de la interfaz no significa que se ejecuten como respaldo automático.
+
+| Plataforma | Opción 1 | Opción 2 | Política de formatos |
 |---|---|---|---|
-| YouTube | GenDownload | Ninguno | Proveedor exclusivo. Conserva las etiquetas de GenDownload como no verificadas hasta la validación del archivo descargado; no consulta yt-dlp como respaldo. |
-| TikTok | yt-dlp | GenDownload | Conserva el orden de prioridad del extractor TikTok (índice original de formato); la resolución define la categoría y el orden del proveedor desempata variantes equivalentes. GenDownload solo se intenta ante fallo o ausencia total de resultado útil, no para reemplazar una respuesta válida que no tenga pistas combinadas. |
-| Instagram | yt-dlp | GenDownload | Dentro de la misma resolución prioriza el bitrate de vídeo y luego el orden del proveedor. Si el códec de vídeo no viene informado, exige dimensiones y URL/manifest válidos. No invoca GenDownload solo porque falten formatos combinados: las sondas históricas de sus streams no fueron concluyentes (0/4). El fallback normal sigue disponible si yt-dlp falla. |
-| Facebook | yt-dlp | GenDownload | Conserva el orden de prioridad de yt-dlp para variantes equivalentes. Si yt-dlp devuelve vídeo pero ninguna pista combinada con audio integrado, consulta GenDownload una vez; solo cambia al resultado secundario si este entrega un archivo combinado verificable. La auditoría previa verificó 4/4 streams GenDownload para muestras de Facebook. |
-| X/Twitter | yt-dlp | GenDownload | Las variantes sin códec solo se aceptan con dimensiones y URL/manifest; una publicación que sea solo imagen se devuelve como imagen y no dispara fallback de vídeo. Si yt-dlp termina correctamente sin medios, no se consulta GenDownload. |
-| Douyin | yt-dlp | GenDownload | Mantiene la extracción primaria y el fallback independiente ante fallos compatibles; un desafío del extractor no se etiqueta automáticamente como inicio de sesión. No se inventan formatos si ambos proveedores no responden. |
-| Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles; si yt-dlp termina correctamente sin medios, no se consulta GenDownload. Solo se anuncian archivos combinados que el proveedor identifique explícitamente. |
-| Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el extractor por defecto y desempata por bitrate cuando no hay una regla de plataforma documentada. El fallback solo se usa ante un fallo o resultado no utilizable según la política de cada sitio. |
+| YouTube | GenDownload | No disponible | Proveedor exclusivo. Conserva las etiquetas de GenDownload como no verificadas hasta la validación del archivo descargado; no consulta yt-dlp. |
+| TikTok | yt-dlp | GenDownload | Conserva el orden original de formatos de yt-dlp; la resolución define la categoría y el orden del proveedor desempata variantes equivalentes. La opción elegida se respeta durante análisis y descarga. |
+| Instagram | yt-dlp | GenDownload | Dentro de la misma resolución prioriza el bitrate de vídeo y luego el orden del proveedor. Si el códec de vídeo no viene informado, exige dimensiones y URL/manifest válidos. Las sondas históricas de streams GenDownload no fueron concluyentes (0/4); elegir esa opción no garantiza que el proveedor entregue formatos. |
+| Facebook | yt-dlp | GenDownload | Conserva el orden de prioridad de yt-dlp para variantes equivalentes. La auditoría previa verificó 4/4 streams GenDownload para muestras de Facebook. |
+| X/Twitter | yt-dlp | GenDownload | Las variantes sin códec solo se aceptan con dimensiones y URL/manifest; una publicación que sea solo imagen se devuelve como imagen. |
+| Douyin | yt-dlp | GenDownload | Mantiene el orden del proveedor elegido; un desafío del extractor no se etiqueta automáticamente como inicio de sesión. No se inventan formatos si el proveedor seleccionado no responde. |
+| Reddit | yt-dlp | GenDownload | Las publicaciones de texto/imagen/galería sin vídeo no se tratan como descargas de vídeo disponibles. Solo se anuncian archivos combinados que el proveedor seleccionado identifique explícitamente. |
+| Resto de plataformas compatibles | yt-dlp | GenDownload | Prioriza el orden del extractor seleccionado y desempata por bitrate cuando no hay una regla de plataforma documentada. |
 
 El grupo **Resto de plataformas compatibles** incluye XHamster, Pornhub, XVideos, RedGifs y los sitios agrupados como `adult_extra` (RedTube, YouPorn, Tube8, SpankBang, Eporner, Tnaflix y XNXX), además de enlaces `generic` compatibles con yt-dlp. X/Twitter, Douyin y Reddit tienen filas propias porque sus respuestas y condiciones no son equivalentes.
 
@@ -44,19 +49,27 @@ La aplicación tiene cuatro secciones funcionales independientes. Compartir util
 
 La matriz describe la política general vigente. Si las pruebas demuestran que una plataforma rechaza una operación, no entrega una respuesta utilizable o requiere una excepción, se documentará esa capacidad y se actualizará la fila correspondiente. No se debe asumir que todos los sitios aceptan las mismas operaciones.
 
-Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma resolución no lo es: TikTok y Facebook respetan el orden de preferencia del proveedor; Instagram prioriza el bitrate de vídeo y después el orden original; YouTube conserva el orden GenDownload y la validación diferida. Solo Facebook tiene habilitado el fallback específico de proveedor cuando yt-dlp devuelve únicamente pistas separadas. Para la selección de calidad, primero se consideran todos los archivos muxed del proveedor: si existe al menos uno en cualquier resolución/categoría, se muestran únicamente las categorías que esos archivos cubren y no se combinan pistas para completar las demás. La combinación de una pista de vídeo y una de audio del mismo resultado de yt-dlp queda como último recurso, únicamente cuando no existe ningún archivo muxed válido en todo el resultado y el extractor confirma una pista de audio separada. No se combinan resultados de proveedores distintos ni se recodifica para inventar una calidad.
+Las categorías Standard/HD/2K son comunes, pero el desempate dentro de la misma resolución no lo es: TikTok y Facebook respetan el orden de preferencia del proveedor; Instagram prioriza el bitrate de vídeo y después el orden original; YouTube conserva el orden GenDownload y la validación diferida. La elección de Opción 1 u Opción 2 es explícita y se mantiene durante el análisis y la descarga. Para la selección de calidad, primero se consideran todos los archivos muxed del proveedor elegido: si existe al menos uno en cualquier resolución/categoría, se muestran únicamente las categorías que esos archivos cubren y no se combinan pistas para completar las demás. La combinación de una pista de vídeo y una de audio del mismo resultado del proveedor elegido queda como último recurso, únicamente cuando no existe ningún archivo muxed válido en todo el resultado y el extractor confirma una pista de audio separada. No se combinan resultados de proveedores distintos ni se recodifica para inventar una calidad.
 
 **Ficha inicial de YouTube:** cuando `YOUTUBE_API_KEY` está configurada, `POST /api/info` puede mostrar por separado metadatos oficiales básicos antes de solicitar formatos. Esa ficha no es un proveedor de formatos ni de descarga: no se fusiona con la respuesta de GenDownload y no habilita yt-dlp como respaldo.
 
-### Reglas de ejecución
+### Reglas de selección y ejecución
 
-1. **Ejecución secuencial:** se intenta primero el proveedor principal. El respaldo no se ejecuta mientras el principal entregue un resultado utilizable.
-2. **Fallback directo:** si el principal falla o no puede producir un resultado utilizable, se intenta el proveedor secundario indicado en la matriz, sin una consulta exploratoria adicional. La excepción son las restricciones explícitas de privacidad o audiencia: no se reenvía contenido restringido a otro proveedor ni se intenta eludir el control de la plataforma.
-3. **Sin fallback para YouTube:** no se intenta yt-dlp después de un fallo de GenDownload. No existe una segunda vía de extracción configurada para YouTube.
-4. **Resultados separados:** se conserva el resultado del proveedor que resolvió el intento. No se combinan metadatos de GenDownload y yt-dlp, no se hace una segunda extracción para completar campos y el respaldo no sobrescribe parcialmente la respuesta del principal.
-5. **Trazabilidad interna:** los diagnósticos registran qué proveedor se intentó, cuál resolvió la solicitud y el motivo del fallo cuando corresponda. Estos datos son métricas internas y no deben exponerse como detalles técnicos al cliente.
-6. **Sin llamadas redundantes:** un resultado exitoso del principal termina la selección de proveedor; no se llama al respaldo para comparar calidades ni para buscar datos adicionales.
+1. **Elección del usuario:** la interfaz conserva la selección numerada y la envía tanto a `/api/info` como a `/api/formats`. La opción predeterminada es Opción 1, pero la persona puede elegir Opción 2 antes de analizar.
+2. **Un proveedor por solicitud:** el servidor resuelve la opción para la plataforma y consulta únicamente al proveedor elegido. No ejecuta el otro proveedor en paralelo ni lo consulta para comparar, enriquecer o completar metadatos.
+3. **Misma elección al descargar:** el permiso opaco de cada formato conserva la identidad del proveedor y la descarga vuelve a consultar ese mismo proveedor. No se cambia silenciosamente de proveedor ni de formato.
+4. **Fallo del proveedor elegido:** se informa que esa opción no entregó enlaces utilizables y se invita a probar la otra opción, si está disponible. El cambio debe hacerlo la persona; no se realiza automáticamente.
+5. **Opciones por plataforma:** Opción 2 solo existe cuando la plataforma declara un proveedor alternativo. YouTube solo ofrece Opción 1 (GenDownload).
+6. **Trazabilidad interna:** los diagnósticos registran qué proveedor se eligió y el motivo del fallo cuando corresponda. Los detalles técnicos y URLs internas no se exponen al cliente.
 
+### Presentación de formatos y entrega directa
+
+- **Opción 1:** conserva el selector categorizado existente (Estándar/SD, HD, 2K/Ultra y las opciones no verificadas que correspondan). Solo publica los ganadores que cumplan la política de calidad y audio.
+- **Opción 2 cuando corresponde a GenDownload:** muestra cada formato de vídeo que el proveedor entregó, en su orden original y con su etiqueta original. No lo fuerza a las categorías de Opción 1 ni inventa resolución, tamaño, extensión o presencia de audio cuando esos datos no fueron informados.
+- Cada formato de Opción 2 tiene un permiso cifrado ligado al ID exacto del formato, a la URL analizada y a su etiqueta/extensión reportadas. Al descargar, se vuelve a consultar el mismo proveedor y se rechaza la selección si cambió o desapareció; nunca se sustituye por otra opción.
+- **Entrega directa:** cuando el formato exacto ofrece un archivo HTTPS apto, un host/CDN permitido, un contenedor admitido y evidencia de audio integrado, el servidor redirige el navegador al proveedor. El archivo no atraviesa Render.
+- Los streams secuenciales `/api/stream`, enlaces que requieren cabeceras privadas, formatos sin extensión admitida o audio no confirmado no se redirigen directamente. Se usa la ruta segura del servidor y FFprobe valida el archivo recibido. Si FFprobe confirma que el vídeo no tiene audio, solo se combina una pista separada explícita del mismo resultado de GenDownload y como último recurso; si no puede confirmarse un archivo completo, la descarga se rechaza.
+- La entrega directa no significa saltarse la validación del destino: se mantienen la lista de hosts permitidos, comprobación HTTPS/DNS/IP pública y validación de redirecciones. La selección explícita del usuario no activa un proveedor alternativo automáticamente.
 ### YouTube: enlaces firmados y verificación de calidad
 
 GenDownload entrega YouTube mediante enlaces firmados del endpoint secuencial `/api/stream`, que no admite rangos de bytes. No se debe ejecutar FFprobe remoto sobre esos enlaces antes de la descarga: la inspección consume un prefijo del stream y puede invalidar el enlace que después necesita la descarga. La calidad se verifica sobre el archivo recibido, antes de entregarlo; si el proveedor declaró una etiqueta como 720p, las dimensiones reales deben coincidir con ese nivel. Mientras no se descargue el archivo, la calidad se presenta como no verificada.
@@ -97,48 +110,22 @@ Los proveedores externos pueden fallar por cambios en sus plataformas, límites,
 - La extracción depende de que el extractor de cada plataforma exponga los elementos por separado. Si una publicación aparece como un único elemento, está restringida o el extractor no devuelve URLs de página, la galería puede no estar disponible.
 - La consulta tiene un límite de 45 segundos, una lista acotada y no descarga automáticamente todos los archivos. Los elementos se procesan uno a uno para evitar descargas masivas accidentales.
 
-## Buscador de perfiles y publicaciones
+## Perfiles de creador y transcripción: inventario vigente
 
-La vista de creador usa un flujo de fuentes escalonado, independiente del proveedor de descarga:
+La descripción factual de las fuentes realmente implementadas, sus límites, rutas y pruebas está centralizada en **[docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md](docs/CREATOR_AND_TRANSCRIPTION_INVENTORY.md)**. Ese inventario distingue expresamente el código existente de las reglas objetivo.
 
-- **YouTube:** usa YouTube Data API cuando `YOUTUBE_API_KEY` está configurada para obtener avatar, descripción, estadísticas y publicaciones. Si la clave falta o la API falla, el orden reciente puede recurrir al feed público de yt-dlp; la API ya no es un requisito para abrir perfiles. El orden por popularidad solo se ofrece cuando la API puede respaldarlo.
-- **Otras plataformas compatibles:** yt-dlp intenta leer el perfil público y sus publicaciones en modo `--flat-playlist`. La disponibilidad de avatar, descripción, seguidores, fechas y miniaturas depende de los datos públicos que cada plataforma exponga.
-- **Datos incompletos:** los campos que la fuente no entrega permanecen vacíos. No se inventan seguidores, fechas, visualizaciones ni otros valores.
-- **Paginación:** se procesa una página limitada por solicitud. El navegador conserva las páginas ya consultadas durante la sesión; el servidor no mantiene una caché paralela de feeds ni ejecuta consultas periódicas.
-- **Caché de análisis y descargas:** los metadatos reutilizables se guardan únicamente en IndexedDB/sesión del navegador. El servidor no mantiene cachés de análisis por URL ni conserva URLs firmadas de TikTok entre solicitudes. Al iniciar una descarga de vídeo o audio, vuelve a consultar al proveedor y resuelve la selección solicitada. Los contextos internos asociados a una respuesta solo viven durante esa operación; los trabajos de FFprobe y permisos efímeros existen únicamente mientras una operación activa los necesita.
+- El feed de YouTube usa YouTube Data API cuando está disponible, pero hoy conserva yt-dlp como alternativa para el orden reciente.
+- TikTok combina oEmbed/metadatos nativos para identificar al creador, pero el feed todavía usa yt-dlp.
+- Otras plataformas dependen actualmente de yt-dlp y de sus adaptaciones específicas.
+- La búsqueda genérica de subtítulos todavía usa yt-dlp; TikTok nativo es un segundo intento.
+- Los motores ASR son Groq, Speechmatics y Whisper local.
+- **Audio de análisis y transcripción:** yt-dlp y GenDownload pueden entregar pistas/formats de audio como parte de la extracción normal. Esos recursos deben conservarse como opciones descargables de audio. Si la persona inicia una transcripción desde una pista ya obtenida, el flujo puede reutilizar ese mismo recurso; eso no significa que el proveedor de descarga sea el motor ASR ni autoriza una nueva extracción.
 
-#### Extractores ligeros de perfiles (sin APIs externas)
-
-- **XVideos:** se incorpora `yt_dlp_plugins/extractor/creator_profiles.py`, un plugin local para perfiles públicos, canales y modelos. Enumera publicaciones con la lista pública del sitio y entrega cada URL al extractor individual upstream de yt-dlp. No añade paquetes, navegador, servicio externo ni proceso residente. El Dockerfile lo instala junto al binario standalone y comprueba que yt-dlp lo detecte al construir la imagen.
-- **XHamster:** se conserva el extractor upstream de yt-dlp para las rutas públicas `/users/` y `/creators/`. No se copia el plugin de terceros encontrado para `/pornstars/` porque ese repositorio no declara una licencia de reutilización verificable; esa variante queda pendiente de una implementación propia con pruebas.
-- **Douyin:** no se integra todavía el repositorio `jiji262/douyin-downloader`. Su CLI actual documenta bloqueos de verificación para descargas individuales y el fallback de perfiles depende de Playwright/Chromium, lo que añade memoria y complejidad en Render sin garantizar resultados. Se mantiene fuera hasta encontrar un extractor ligero que funcione sin navegador.
-- **Reddit y X:** se mantiene yt-dlp como primera vía donde sus extractores de perfil funcionen. No se añade `reddit-dl` porque exige Node.js 22.14+ y el contenedor actual usa Node 20; tampoco se añade gallery-dl como dependencia de producción en esta etapa. Las alternativas se pueden probar aisladas antes de asumir su coste y obligaciones de licencia.
-- **RedGifs:** no se incorpora el servicio de API no documentada. No queremos añadir un servicio residente que dependa de endpoints internos cambiantes.
-- No se añaden proveedores de pago, claves nuevas, APIs comerciales, Playwright, Chromium ni nuevos servicios externos para estas mejoras.
-
-La integración de XVideos solo amplía la lectura de perfiles: el extractor upstream de yt-dlp sigue resolviendo los vídeos, formatos y descargas. Los perfiles vacíos, privados, bloqueados o sin publicaciones públicas deben devolver el error real; no se inventan datos ni se eluden controles de acceso.
-
-## Presupuesto de yt-dlp para perfiles de YouTube
-
-El presupuesto de yt-dlp de esta sección aplica únicamente a la consulta del feed público de creador cuando se usa el buscador de perfiles, no al análisis ni a la descarga de vídeos de YouTube. En el flujo de vídeo, la matriz de proveedores establece GenDownload como única vía; yt-dlp no se consulta como respaldo.
-
-Las llamadas de yt-dlp usadas para consultar el feed público de creador comparten un presupuesto máximo de **10 segundos por flujo de extracción**. Los reintentos alternativos consumen el mismo presupuesto, no diez segundos adicionales. Si se agota, el buscador de perfiles puede recurrir a las fuentes de perfil que tenga disponibles y conserva los metadatos oficiales si los obtuvo. Esta excepción de perfiles no modifica la política de proveedores de vídeo.
-
-## Subtítulos nativos de TikTok
-
-El flujo de transcripción conserva yt-dlp como primer intento de subtítulos. Si no encuentra una pista utilizable y la fuente es un vídeo público de TikTok, ejecuta el extractor `tiktok-transcript` upstream fijado en el commit `95e3985ee4ed08478af3de24fcf22f0c4aef7572`.
-
-El extractor consulta la página pública del vídeo, lee `__UNIVERSAL_DATA_FOR_REHYDRATION__`, localiza `video.claInfo.captionInfos` (también acepta las variantes snake_case), descarga la pista WebVTT y la normaliza a texto. No descarga el vídeo ni consume Whisper cuando encuentra subtítulos. El wrapper local `transcription/tiktok_native.py` devuelve solo el texto y el idioma a un archivo temporal privado; los ticks identifican el proceso como `tiktok-native` sin exponer URLs firmadas ni identificadores internos.
-
-El upstream usa `yt-dlp` para descubrir publicaciones de perfiles y `curl_cffi` con impersonación Chrome para solicitar páginas públicas. En MediaGrab, el wrapper de transcripción opera sobre la URL de vídeo seleccionada, no consulta perfiles completos. La dependencia se instala en un entorno virtual aislado para no mezclar sus paquetes con los de Python del sistema.
-
-**Límites:** depende del HTML/JSON público y del esquema de captions de TikTok; puede dejar de funcionar por cambios de estructura, ausencia de subtítulos, bloqueos o límites de frecuencia. Si falla, el motor continúa con la descarga de audio y Whisper. No se realizan reintentos ilimitados ni se debe tratar una respuesta 403/429 o una verificación como autorización para acceder a contenido restringido.
-
-Fuente upstream: https://github.com/smnmxn/tiktok-transcript (MIT, según el README del proyecto).
+Las brechas específicas de cada ruta están descritas en el inventario. No se deben considerar corregidas por el mero hecho de estar documentadas.
 
 ## Reconocimiento de voz externo (opt-in)
 
-El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
+El flujo intenta primero los subtítulos disponibles de la plataforma y mantiene Whisper local como respaldo. El audio puede proceder de un archivo aportado o de una pista de audio ya disponible en la extracción inicial seleccionada; reutilizar esa pista no implica una nueva extracción. Solo si la persona activa expresamente la casilla de consentimiento se envía el audio al proveedor externo configurado. La clave permanece en una variable privada del servidor y nunca se expone al navegador ni se guarda en el repositorio.
 
 ### Proveedores integrados
 
@@ -176,3 +163,23 @@ Fuentes:
 - Supadata pricing: https://supadata.ai/pricing
 - Supadata terms: https://supadata.ai/legal/terms
 - YouTube captions API: https://developers.google.com/youtube/v3/docs/captions/download
+
+
+## Separación de metadatos por plataforma, audio y transcripción
+
+No existe un proveedor global de perfiles/metadatos. Cada plataforma requiere su propia integración:
+- **YouTube:** YouTube Data API mediante `YOUTUBE_API_KEY` para miniatura, duración y demás metadatos que la API exponga. Es independiente de la extracción de formatos.
+- **TikTok:** integración específica de TikTok ya implementada para sus metadatos.
+- **Otras plataformas:** aunque estén soportadas para análisis y descarga, la obtención adicional de metadatos/perfiles todavía debe añadirse individualmente. Hasta entonces se dejan los campos no disponibles como ausentes/nulos; no se recurre a yt-dlp ni GenDownload para rellenarlos.
+- Los feeds de creador también necesitan una integración específica por plataforma. No se debe utilizar yt-dlp `--flat-playlist` ni GenDownload como sustituto genérico.
+
+### Recursos de audio y transcripción
+
+La selección Opción 1/Opción 2 también rige los formatos de audio:
+- Si la extracción inicial de **yt-dlp** o **GenDownload** devuelve una pista de audio separada, se conserva en la respuesta original como formato disponible y se ofrece para descarga de audio. No se elimina, oculta ni descarta por estar trabajando con transcripción.
+- La descarga de esa pista usa el recurso/enlace de la extracción inicial, sin volver a analizar ni extraer.
+- Si se inicia una transcripción desde esa pista, se reutiliza el recurso asociado al `formatId` de la extracción original. No se hace una segunda extracción ni se cambia de proveedor.
+- Esto no convierte a yt-dlp ni GenDownload en motores de transcripción: son proveedores de análisis/formatos/descarga. El reconocimiento de voz lo realizan Groq, Speechmatics o Whisper local.
+- La búsqueda de subtítulos debe usar integraciones nativas específicas de la plataforma cuando existan. No confundir esa búsqueda con la disponibilidad de una pista de audio separada.
+
+Brechas detectadas en la revisión de esta rama: `getFlatCreatorPage()` todavía usa yt-dlp para feeds de plataformas sin integración propia, y `transcription/subtitles.js` todavía usa yt-dlp para buscar subtítulos. La documentación no declara estas rutas conformes: deben retirarse y probarse. La ruta remota actual de transcripción reutiliza un stream firmado de GenDownload resuelto desde un `formatId` ya existente; no es una nueva extracción. La ruta equivalente para recursos de audio de yt-dlp no queda demostrada en el código actual. No se debe presentar una integración específica de YouTube o TikTok como cobertura de todas las plataformas.

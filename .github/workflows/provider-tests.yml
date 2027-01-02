@@ -2,7 +2,8 @@ name: Provider routing and real download checks
 
 # Push and PR events for the same commit must not run the external-provider E2E twice.
 concurrency:
-  group: provider-e2e-${{ github.event.pull_request.head.sha || github.sha }}
+  # Keep only the newest E2E for a PR; otherwise every diagnostic commit queues another six-hour matrix.
+  group: provider-e2e-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 on:
@@ -74,6 +75,34 @@ on:
         description: "Public Reddit video post URL"
         required: false
         type: string
+      adult_extra_urls:
+        description: "Public video URLs for RedTube, YouPorn, SpankBang, Eporner, TNAFlix and XNXX, separated by semicolons"
+        required: false
+        type: string
+      xhamster_urls:
+        description: "Public XVideos/XHamster test URLs separated by semicolons"
+        required: false
+        type: string
+      pornhub_urls:
+        description: "Public Pornhub test URLs separated by semicolons"
+        required: false
+        type: string
+      xvideos_urls:
+        description: "Public XVideos test URLs separated by semicolons"
+        required: false
+        type: string
+      redgifs_urls:
+        description: "Public RedGIFs test URLs separated by semicolons"
+        required: false
+        type: string
+      provider_option:
+        description: "Provider option to test across every supplied platform"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+        default: "2"
 
 permissions:
   contents: read
@@ -87,118 +116,120 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install FFmpeg and FFprobe for local media integration tests
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends ffmpeg
+          ffmpeg -version
+          ffprobe -version
       - run: npm install --no-audit --no-fund
       - name: Check server and integration test syntax
         run: |
           node --check server.js
-          node --check gendownload-remote-probe.js
-          node --check test/gendownload-remote-probe.test.js
           node --check test/e2e-platform-download.js
           node --check test/compare-youtube-providers.js
-          node --check test/ffprobe-gendownload-direct.js
-          node --check test/ffprobe-gendownload-proxy.js
       - name: Run provider policy tests
         run: npm test
 
   real-download:
-    name: Real download flow (public test URLs)
+    name: Real download flow — option ${{ matrix.provider_option }}
     if: >-
+      github.event_name == 'pull_request' || github.ref == 'refs/heads/main' ||
       (github.event_name == 'workflow_dispatch' &&
        (inputs.youtube_urls != '' || inputs.tiktok_urls != '' || inputs.instagram_urls != '' ||
         inputs.facebook_urls != '' || inputs.x_urls != '' || inputs.douyin_urls != '' || inputs.reddit_urls != '' ||
+        inputs.adult_extra_urls != '' || inputs.xhamster_urls != '' || inputs.pornhub_urls != '' || inputs.xvideos_urls != '' || inputs.redgifs_urls != '' ||
         inputs.youtube_url != '' || inputs.tiktok_url != '' || inputs.instagram_url != '' ||
-        inputs.facebook_url != '' || inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != '')) ||
-      github.ref == 'refs/heads/main'
+        inputs.facebook_url != '' || inputs.x_url != '' || inputs.douyin_url != '' || inputs.reddit_url != ''))
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        provider_option: ${{ github.event_name == 'workflow_dispatch' && inputs.provider_option != '' && fromJSON(format('["{0}"]', inputs.provider_option)) || fromJSON('["1","2"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install FFmpeg
+      - name: Install FFmpeg for media transfer/remux only
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            # GitHub-hosted Ubuntu images may include Microsoft's package feed.
-            # A transient 403 from that unrelated feed must not block Ubuntu's
-            # FFmpeg packages, so disable only that feed for this ephemeral job.
-            while IFS= read -r source; do
-              [ -n "$source" ] || continue
-              sudo mv "$source" "$source.disabled"
-              echo "Temporarily disabled unrelated Microsoft APT source: $source"
-            done < <(sudo grep -rl 'packages.microsoft.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null || true)
+          if ! command -v ffmpeg >/dev/null 2>&1; then
             sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 update
             sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=60 -o Acquire::https::Timeout=60 install -y --no-install-recommends ffmpeg
-          else
-            echo "FFmpeg and FFprobe are already available on this runner."
           fi
-      - name: Verify FFmpeg installation
-        run: |
           command -v ffmpeg
           ffmpeg -version
-          ffprobe -version
-      - name: Benchmark FFprobe concurrency and FFmpeg stream-copy remux
-        run: node --test test/media-tools-benchmark.test.js
 
-      - name: Verify distro FFprobe for comparison
-        run: /usr/bin/ffprobe -version
-      - name: Wait for the exact deployed Render revision to stabilize
-        env:
-          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
-          EXPECTED_RENDER_COMMIT: ${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Deno and pinned yt-dlp for the PR server
         run: |
-          expected="${EXPECTED_RENDER_COMMIT:-}"
-          stable=0
-          last_commit=""
-          for attempt in $(seq 1 80); do
-            status=$(curl --silent --show-error --output /tmp/render-health.json --write-out '%{http_code}' "$DOWNLOADER_BASE_URL/api/health" || true)
-            commit=$(node -e "try { process.stdout.write(require('/tmp/render-health.json').commit || '') } catch {}")
-            if [ "$status" = "200" ] && { [ -z "$expected" ] || [ "$commit" = "$expected" ]; }; then
-              if [ "$commit" = "$last_commit" ]; then stable=$((stable + 1)); else stable=1; fi
-              last_commit="$commit"
-              echo "Render healthy on commit ${commit:-unknown}; stable check ${stable}/3."
-              if [ "$stable" -ge 3 ]; then
-                cat /tmp/render-health.json
-                exit 0
-              fi
-            else
-              stable=0
-              last_commit="$commit"
-              echo "Waiting for exact Render revision ($attempt/80); HTTP ${status:-unavailable}; deployed=${commit:-unknown}; expected=${expected:-any}."
-            fi
-            sleep 15
-          done
-          echo "Render service did not reach the expected stable revision within 20 minutes."
-          cat /tmp/render-health.json 2>/dev/null || true
-          exit 1
-      - name: Test each supplied platform through /api/formats and /api/download-best
+          curl -fsSL https://deno.land/install.sh | DENO_INSTALL="$HOME/.deno" sh
+          echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
+          python -m pip install --upgrade pip
+          python -m pip install "yt-dlp[default,curl-cffi]==2026.12.12"
+      - name: Install application dependencies
+        run: npm install --no-audit --no-fund
+      - name: Start this PR revision locally
         env:
-          DOWNLOADER_BASE_URL: https://descargar-online.onrender.com
-          DOWNLOADER_REMOTE_SERVICE: '1'
-          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || (github.ref == 'refs/heads/main' && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
-          TEST_TIKTOK_URL: ${{ inputs.tiktok_url || (github.ref == 'refs/heads/main' && 'https://vt.tiktok.com/ZSsobmdrG/') }}
-          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/EMDkDyBbd') }}
-          TEST_FACEBOOK_URL: ${{ inputs.facebook_url || (github.ref == 'refs/heads/main' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
-          TEST_X_URL: ${{ inputs.x_url || (github.ref == 'refs/heads/main' && '') }}
-          TEST_DOUYIN_URL: ${{ inputs.douyin_url || (github.ref == 'refs/heads/main' && '') }}
-          TEST_REDDIT_URL: ${{ inputs.reddit_url || (github.ref == 'refs/heads/main' && '') }}
-          TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || (github.ref == 'refs/heads/main' && 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb') }}
-          TEST_TIKTOK_URLS: ${{ inputs.tiktok_urls || inputs.tiktok_url || (github.ref == 'refs/heads/main' && 'https://vt.tiktok.com/ZSGtMhYFu/;https://vt.tiktok.com/ZSGt6pWt2/;https://vt.tiktok.com/ZSGt2LnB5/;https://vt.tiktok.com/ZSGtNYdyP/;https://vt.tiktok.com/ZSGt8U3kJ/;https://vt.tiktok.com/ZSGtBj8hB/;https://vt.tiktok.com/ZSGtBeGMU/') }}
-          TEST_INSTAGRAM_URLS: ${{ inputs.instagram_urls || inputs.instagram_url || (github.ref == 'refs/heads/main' && 'https://www.instagram.com/share/EMDkDyBbd;https://www.instagram.com/share/ELNS00Hft;https://www.instagram.com/share/BnhJaoK7ZU;https://www.instagram.com/share/EHbU1e48S;https://www.instagram.com/share/Fdpjs5Nst') }}
-          TEST_FACEBOOK_URLS: ${{ inputs.facebook_urls || inputs.facebook_url || (github.ref == 'refs/heads/main' && 'https://www.facebook.com/share/r/1A5uXubex3/') }}
-          # X stays opt-in until a public test post with a verified audio/video stream is available.
-          TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url }}
+          PORT: '3000'
+          GENDOWNLOAD_HEADER_TIMEOUT_MS: '120000'
+        run: |
+          YTDLP_PATH="$(command -v yt-dlp)"
+          DENO_PATH="$HOME/.deno/bin/deno"
+          echo "Using yt-dlp at $YTDLP_PATH"
+          echo "Using Deno at $DENO_PATH"
+          nohup env PORT=3000 YTDLP_BINARY="$YTDLP_PATH" node server.js >/tmp/downloader-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --show-error --output /tmp/local-health.json --write-out '%{http_code}' http://127.0.0.1:3000/api/health || true)
+            if [ "$status" = "200" ]; then
+              cat /tmp/local-health.json
+              exit 0
+            fi
+            echo "Waiting for local PR server ($attempt/60, HTTP ${status:-unavailable})."
+            tail -n 30 /tmp/downloader-server.log || true
+            sleep 5
+          done
+          cat /tmp/downloader-server.log
+          exit 1
+      - name: Test actual provider flow through /api/info, optional YouTube /api/formats, and /api/download-best
+        env:
+          DOWNLOADER_BASE_URL: http://127.0.0.1:3000
+          DOWNLOADER_SERVER_LOG_PATH: /tmp/downloader-server.log
+          PROVIDER_OPTION: ${{ matrix.provider_option }}
+          TEST_YOUTUBE_URL: ${{ inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb' }}
+          TEST_TIKTOK_URL: ${{ inputs.tiktok_url || 'https://vt.tiktok.com/ZSsobmdrG/' }}
+          TEST_INSTAGRAM_URL: ${{ inputs.instagram_url || 'https://www.instagram.com/share/EMDkDyBbd' }}
+          TEST_FACEBOOK_URL: ${{ inputs.facebook_url || 'https://www.facebook.com/share/r/1A5uXubex3/' }}
+          TEST_X_URL: ${{ inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
+          TEST_DOUYIN_URL: ${{ inputs.douyin_url || '' }}
+          TEST_REDDIT_URL: ${{ inputs.reddit_url || '' }}
+          TEST_YOUTUBE_URLS: ${{ inputs.youtube_urls || inputs.youtube_url || 'https://youtube.com/shorts/XGDsI4Ky1Xg?si=Doh5bREMlY2GjShb;https://youtube.com/shorts/0ssIKgu3O-4?si=sDudmdAOU9KKuc9y' }}
+          TEST_TIKTOK_URLS: ${{ inputs.tiktok_urls || inputs.tiktok_url || 'https://vt.tiktok.com/ZSGtMhYFu/;https://vt.tiktok.com/ZSGt6pWt2/;https://vt.tiktok.com/ZSGt2LnB5/;https://vt.tiktok.com/ZSGtNYdyP/;https://vt.tiktok.com/ZSGt8U3kJ/;https://vt.tiktok.com/ZSGtBj8hB/;https://vt.tiktok.com/ZSGtBeGMU/;https://vt.tiktok.com/ZSsob5rcc/;https://vt.tiktok.com/ZSGFawrxh/;https://vt.tiktok.com/ZSG1PUVh5/;https://vt.tiktok.com/ZSG8e9ovP/;https://vt.tiktok.com/ZSG1kJyxA/' }}
+          TEST_INSTAGRAM_URLS: ${{ inputs.instagram_urls || inputs.instagram_url || 'https://www.instagram.com/reel/C9AEmIxyTQb/;https://www.instagram.com/share/EMDkDyBbd;https://www.instagram.com/share/ELNS00Hft;https://www.instagram.com/share/BnhJaoK7ZU;https://www.instagram.com/share/EHbU1e48S;https://www.instagram.com/share/Fdpjs5Nst' }}
+          TEST_FACEBOOK_URLS: ${{ inputs.facebook_urls || inputs.facebook_url || 'https://www.facebook.com/share/r/1A5uXubex3/' }}
+          TEST_X_URLS: ${{ inputs.x_urls || inputs.x_url || 'https://x.com/i/broadcasts/1ZkKzeyrPbaxv' }}
           TEST_DOUYIN_URLS: ${{ inputs.douyin_urls || inputs.douyin_url }}
           TEST_REDDIT_URLS: ${{ inputs.reddit_urls || inputs.reddit_url }}
+          TEST_XHAMSTER_URLS: ${{ inputs.xhamster_urls || 'https://xhamster.com/videos/femaleagent-shy-beauty-takes-the-bait-1509445;https://xhamster.com/videos/britney-spears-sexy-booty-2221348' }}
+          TEST_PORNHUB_URLS: ${{ inputs.pornhub_urls || 'https://www.pornhub.com/view_video.php?viewkey=648719015' }}
+          TEST_XVIDEOS_URLS: ${{ inputs.xvideos_urls || 'https://www.xvideos.com/video.ucuvbkfda4e/a_beautiful_red-haired_stranger_was_refused_but_still_came_to_my_room_for_sex;https://www.xvideos.com/video65982001/what_s_her_name;https://www.xvideos.com/video4588838/biker_takes_his_girl' }}
+          TEST_REDGIFS_URLS: ${{ inputs.redgifs_urls || 'https://www.redgifs.com/watch/squeakyhelplesswisent' }}
+          TEST_ADULT_EXTRA_URLS: ${{ inputs.adult_extra_urls || 'https://www.redtube.com/38864951;https://it.redtube.com/66418;https://www.youporn.com/watch/505835/sex-ed-is-it-safe-to-masturbate-daily/;https://www.youporn.com/watch/561726/big-tits-awesome-brunette-on-amazing-webcam-show/;https://spankbang.com/56b3d/video/the+slut+maker+hmv;https://spankbang.com/1vt0/video/solvane+gangbang;https://www.eporner.com/embed/5dQMHuySsfb/;https://www.xnxx.com/video-55awb78/skyrim_test_video;https://www.tnaflix.com/porn-stars/Carmella-Decesare-striptease/video553878;https://www.tnaflix.com/amateur-porn/bunzHD-Ms.Donk/video358632' }}
         run: node test/e2e-platform-download.js
-      - name: Upload deployed-service provider test report and downloaded media
+      - name: Upload local PR server provider test report and downloaded media
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: provider-download-diagnostics
+          name: provider-download-diagnostics-option-${{ matrix.provider_option }}
           path: |
             /tmp/provider-test-report.json
             /tmp/provider-test-report.md
+            /tmp/provider-test-clean.log
+            /tmp/provider-test-events.jsonl
             /tmp/provider-downloads/
           if-no-files-found: ignore
           retention-days: 7

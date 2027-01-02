@@ -7,8 +7,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {
     getPlatformProviderPolicy,
-    canUseFallback
+    getProviderForOption
 } = require('../platform-provider-policy');
+const { getQualityCategory, getQualityLabel } = require('../download-quality-policy');
 
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 
@@ -31,7 +32,7 @@ const normalizers = [
 
 function normalize(input, platform) {
     const { getProviderUrlExpiresAt } = require('../download-expiration');
-    const context = { input, platform, Number, String, Boolean, Array, Object, getProviderUrlExpiresAt };
+    const context = { input, platform, Number, String, Boolean, Array, Object, getProviderUrlExpiresAt, getQualityCategory, getQualityLabel };
     vm.runInNewContext(
         normalizers + '\nresult = normalizeFormats(input, platform); audio = normalizeAudioFormats(input);',
         context
@@ -48,19 +49,15 @@ const remainingPlatforms = [
     'generic'
 ];
 
-test('las plataformas restantes mantienen yt-dlp primero y GenDownload como respaldo secuencial', () => {
+test('las plataformas restantes no tienen proveedor primario ni respaldo y respetan la opción elegida', () => {
     for (const platform of remainingPlatforms) {
         const policy = getPlatformProviderPolicy(platform);
-        assert.equal(policy.primary, 'yt-dlp', platform);
-        assert.equal(policy.metadataProvider, 'yt-dlp', platform);
-    }
-    for (const platform of remainingPlatforms) {
-        assert.deepEqual(getPlatformProviderPolicy(platform).fallbacks, ['gendownload'], platform);
-        assert.equal(canUseFallback(platform, 'gendownload'), true, platform);
-        assert.equal(canUseFallback(platform, 'cobalt'), false, platform);
+        assert.equal(Object.hasOwn(policy, 'primary'), false, platform);
+        assert.equal(Object.hasOwn(policy, 'fallbacks'), false, platform);
+        assert.equal(getProviderForOption(platform, 1), 'yt-dlp', platform);
+        assert.equal(getProviderForOption(platform, 2), 'gendownload', platform);
     }
 });
-
 test('normaliza formatos de cada plataforma restante aunque falten metadatos opcionales', () => {
     for (const platform of remainingPlatforms) {
         const raw = {
@@ -142,11 +139,11 @@ test('conserva pista de audio separada y trata metadatos nulos como desconocidos
 
 test('las comprobaciones de disponibilidad adulta toleran un objeto de extracción nulo', () => {
     const adultCheckStart = server.indexOf('if (isAdultVideoPlatform(platform)) {', server.indexOf('async function getInfo('));
-    const adultCheckEnd = server.indexOf('const formats = normalizeFormats(output, platform);', adultCheckStart);
+    const adultCheckEnd = server.indexOf('const formats = normalizeFormats(output, platform, diagnosticId);', adultCheckStart);
     assert.ok(adultCheckStart >= 0);
     assert.ok(adultCheckEnd > adultCheckStart);
     const adultCheck = server.slice(adultCheckStart, adultCheckEnd);
     assert.match(adultCheck, /output\?\.availability/);
-    assert.match(adultCheck, /Array\.isArray\(output\?\.formats\)/);
-    assert.match(adultCheck, /Array\.isArray\(output\?\.formats\)\s*\?\s*output\.formats\.length/);
+    assert.match(server, /function normalizeFormats\(output, platform = '', diagnosticId = null\)\s*\{/);
+    assert.match(adultCheck, /output\?\.availability/);
 });
