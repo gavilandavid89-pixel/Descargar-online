@@ -4475,7 +4475,7 @@ app.post('/api/download-best', async (req, res) => {
 
             if (received) {
                 let splitAudioPath = null;
-                if (selected.hasAudio === false && selected.canCombineAudio === true && selected.providerRawSelection !== true) {
+                if (selected.hasAudio === false && selected.canCombineAudio === true) {
                     const audioCandidates = (providerContext?.providerAudioFormats || [])
                         .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
                         .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
@@ -4568,7 +4568,7 @@ app.post('/api/download-best', async (req, res) => {
         let finalPath;
         let finalProbe;
         let agentDecision = 'archivo_original_passthrough_sin_conversion';
-        if (videoFile.audio || selected.providerRawSelection === true) {
+        if (videoFile.audio) {
             // Opción 2 conserva el archivo original aunque sea silencioso. El
             // usuario eligió el formato exacto de GenDownload, no un mux automático.
             // El probe inicial confirma vídeo y determina si trae audio realmente.
