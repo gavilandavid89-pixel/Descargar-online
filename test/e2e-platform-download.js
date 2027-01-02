@@ -91,7 +91,7 @@ async function post(pathname,body,timeoutMs=150000){
 async function postRaw(pathname,body,timeoutMs=600000){
  const started=Date.now();
  recordEvent('http_request',{method:'POST',path:pathname,timeoutMs,body:safeDiagnosticValue(body)});
- const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+ const response=await fetch(BASE_URL+pathname,{method:'POST',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
  const result={response,elapsedMs:Date.now()-started};
  recordEvent('http_response_headers',{path:pathname,status:response.status,elapsedMs:result.elapsedMs,contentType:response.headers.get('content-type')||null,contentLength:response.headers.get('content-length')||null,redirected:response.redirected,finalUrl:safeDiagnosticValue(response.url,'url')});
  return result;
