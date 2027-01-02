@@ -113,6 +113,7 @@ Las etiquetas visibles y las categorías internas cumplen funciones distintas. L
 - Las pruebas cubren metadatos presentes, nulos, vacíos y cero sin inventar valores ni reemplazar datos originales.
 - Las pruebas de expiración distinguen HTTP 410 confirmado de errores transitorios y comprueban que la opción afectada se marca [EXPIRO] sin renovación automática.
 - FFprobe no es requisito para mostrar ni seleccionar calidades. La verificación local posterior a la descarga es una comprobación distinta del análisis.
+- La combinación GenDownload de pistas separadas tiene una prueba de integración local con archivos sintéticos: ejecuta el mismo constructor de argumentos FFmpeg que usa producción, verifica `-c copy` y confirma con FFprobe local que el resultado contiene vídeo y audio, conserva resolución, códecs y duración. No consulta proveedores ni realiza una segunda extracción.
 
 ## Retirada de lógica anterior
 
