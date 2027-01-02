@@ -26,6 +26,7 @@ const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./
 const { createSelectionToken, readSelectionToken } = require('./selection-token');
 const { audioFormatFingerprint } = require('./audio-format-fingerprint');
 const { classifyMediaPrefix } = require('./media-response-signature');
+const { buildSeparateTrackMuxArgs } = require('./media-mux');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -4614,15 +4615,9 @@ app.post('/api/download-best', async (req, res) => {
                 ['aac', 'mp3', 'alac'].includes(audioCodec);
             const outputExtension = mp4Compatible ? 'mp4' : 'mkv';
             const mergedPath = path.join(tempDir, id + '-merged.' + outputExtension);
-            const muxArgs = [
-                '-hide_banner', '-loglevel', 'error', '-y',
-                '-i', videoFile.path, '-i', audioFile.path,
-                '-map', '0:v:0', '-map', '1:a:0',
-                '-map_metadata', '0', '-sn', '-dn',
-                '-c', 'copy', '-shortest'
-            ];
-            if (outputExtension === 'mp4') muxArgs.push('-movflags', '+faststart');
-            muxArgs.push(mergedPath);
+            const muxArgs = buildSeparateTrackMuxArgs(
+                videoFile.path, audioFile.path, mergedPath, outputExtension
+            );
             await runFfmpeg(muxArgs, {
                 timeoutMs: 4 * 60 * 1000,
                 signal: downloadAbortController.signal,
