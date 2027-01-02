@@ -16,6 +16,8 @@ Estas reglas describen el sistema vigente de Descargar-online. Son requisitos de
 - Cada análisis llama una sola vez al proveedor seleccionado.
 - Los formatos, enlaces y metadatos de esa primera respuesta son la fuente de verdad de la sesión.
 - No se vuelve a llamar al proveedor para comparar, inspeccionar, completar, reconstruir o verificar los formatos.
+- Opción 1 conserva el JSON completo de la primera extracción y descarga con yt-dlp mediante `--load-info-json`; no vuelve a pasar la URL de la publicación al extractor cuando el usuario pulsa una calidad. El formato elegido debe existir en ese JSON original.
+- Opción 2 conserva el enlace de GenDownload de la primera respuesta y lo transfiere directamente. Si el enlace está vencido o el cuerpo no es un archivo multimedia válido, se informa el fallo sin renovar el enlace ni sustituir el formato.
 - No se fusionan respuestas de yt-dlp y GenDownload ni se sustituye un formato por otro de igual resolución.
 - La ficha oficial de YouTube puede cargarse aparte como metadatos de presentación; la extracción de formatos del proveedor sigue siendo una sola llamada.
 - La respuesta de análisis debe entregar los formatos originales de GenDownload en providerOptions, también cuando el flujo normal usa /api/info. No se debe obligar a la interfaz a hacer una segunda extracción para obtener esa lista.
