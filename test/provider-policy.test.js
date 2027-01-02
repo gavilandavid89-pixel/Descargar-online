@@ -271,7 +271,7 @@ test('Opción 1 conserva categorías completas y Opción 2 permite vídeos mudos
     assert.match(ui, /downloadOptions/);
     assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawSelection = true/);
-    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
+    assert.match(server, /if \(videoFile\.audio\) \{/);
     assert.match(server, /video-audio-last-resort-mux/);
     const formatPolicy = fs.readFileSync(path.join(__dirname, '..', 'download-quality-policy.js'), 'utf8');
     assert.match(formatPolicy, /hasEmbeddedAudio/);
@@ -321,7 +321,7 @@ test('Opción 1 conserva su política de pistas y Opción 2 permite vídeos mudo
     assert.match(server, /formatId \+ '\+bestaudio'/);
     assert.match(server, /downloadOptions: buildPublicDownloadOptions\(/);
     assert.match(server, /selected\.providerRawSelection = true/);
-    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
+    assert.match(server, /if \(videoFile\.audio\) \{/);
     assert.match(ui, /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
 });
 
@@ -345,7 +345,7 @@ test('los formatos de yt-dlp y GenDownload conservan el orden del proveedor', ()
 test('las descargas con audio integrado conservan el archivo original sin transcodificar', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(source, /agentDecision = 'archivo_original_passthrough_sin_conversion'/);
-    assert.match(source, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\) \{[\s\S]*?finalPath = videoFile\.path;/);
+    assert.match(source, /if \(videoFile\.audio\) \{[\s\S]*?finalPath = videoFile\.path;/);
     assert.doesNotMatch(source, /libx264|libx265|videoNeedsTranscode|audioNeedsTranscode|shouldDownscale/);
     assert.doesNotMatch(source, /scale=-2:/);
 });
