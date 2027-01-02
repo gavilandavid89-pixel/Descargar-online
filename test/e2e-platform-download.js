@@ -163,6 +163,16 @@ function countProviderExtractions(diagnosticId){
   return fs.readFileSync(logPath,'utf8').split(/\r?\n/)
    .filter(line=>line.includes('[platform extraction selected]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length;
  }catch{return null}
+ }
+function countYtDlpExtractionAttempts(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{return fs.readFileSync(logPath,'utf8').split(/\r?\n/).filter(line=>line.includes('[extractor attempt]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length}catch{return null}
+}
+function countInitialExtractionDownloads(diagnosticId){
+ const logPath=process.env.DOWNLOADER_SERVER_LOG_PATH;
+ if(!logPath||!fs.existsSync(logPath)||!diagnosticId)return null;
+ try{return fs.readFileSync(logPath,'utf8').split(/\r?\n/).filter(line=>line.includes('[yt-dlp download using initial extraction]')&&line.includes('"diagnosticId":"'+diagnosticId+'"')).length}catch{return null}
 }
 async function testPlatform(platform,rawUrl,hosts,sampleNumber){
  recordEvent('sample_started',{platform,sampleNumber,providerOption:PROVIDER_OPTION});
@@ -201,6 +211,13 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   const downloaded=await postRaw('/api/download-best',{url:rawUrl,height:PROVIDER_OPTION===2?0:Number(selected.height||0),category:PROVIDER_OPTION===2?'provider':String(selected.category||'standard'),formatId:selected.formatId,jobId},600000);
   record.download={success:downloaded.response.ok,httpStatus:downloaded.response.status,elapsedMs:downloaded.elapsedMs,contentType:String(downloaded.response.headers.get('content-type')||'').toLowerCase(),selectedProvider:String(downloaded.response.headers.get('x-download-provider')||'').toLowerCase()||null};
   if(!downloaded.response.ok)throw new Error('/api/download-best HTTP '+downloaded.response.status+': '+(await downloaded.response.text()).slice(0,900));
+  if(PROVIDER_OPTION===1){
+   record.ytDlpExtractionAttempts=countYtDlpExtractionAttempts(record.formats.diagnosticId);
+   record.initialExtractionReuseCount=countInitialExtractionDownloads(record.formats.diagnosticId);
+   if(record.ytDlpExtractionAttempts!==1||record.initialExtractionReuseCount!==1){
+    throw new Error('La opción 1 no reutilizó exactamente una vez la extracción inicial de yt-dlp (extracciones='+record.ytDlpExtractionAttempts+', reutilizaciones='+record.initialExtractionReuseCount+').');
+   }
+  }
   if(record.download.selectedProvider!==EXPECTED_PROVIDER){report.summary.downloadProviderMismatch++;throw new Error('Proveedor de descarga incorrecto: esperado '+EXPECTED_PROVIDER+', recibido '+(record.download.selectedProvider||'ninguno'));}
   if(!(record.download.contentType.startsWith('video/')||record.download.contentType==='application/octet-stream'||record.download.contentType.startsWith('audio/')))throw new Error('MIME inesperado: '+record.download.contentType);
   const file=await readBounded(downloaded.response,MAX_VIDEO_BYTES,'vídeo');if(file.bytes<1024)throw new Error('La descarga contiene menos de 1 KiB');
@@ -228,12 +245,15 @@ async function testPlatform(platform,rawUrl,hosts,sampleNumber){
   record.error=sanitizeDiagnostic(error?.message||error);
   const message=String(error?.message||error);
   const restricted=/AUDIENCE_RESTRICTED|This post may not be comfortable|content isn't available to everyone|not available to everyone|sign in to confirm|not a bot|login for access/i.test(message);
+  const upstreamRejected=/GENDOWNLOAD_REQUEST_REJECTED|\/api\/info HTTP 422|\/api\/formats HTTP 422/i.test(message);
+  const invalidProviderMedia=/GENDOWNLOAD_(?:HLS_MANIFEST_UNSUPPORTED|NON_MEDIA_RESPONSE|INVALID_MEDIA_FILE)/i.test(message);
+  const emptyProviderMedia=/The downloaded file is empty|downloaded file is empty|file is empty/i.test(message);
   const transient=/HTTP (?:429|502|503|504|522)|ETIMEDOUT|ECONNRESET|EAI_AGAIN|timeout|timed out|GENDOWNLOAD_(?:HEADER_TIMEOUT|NETWORK_ERROR|RATE_LIMITED)/i.test(message);
   const unavailable=/HTTP (?:404|410)|page is not available|content is unavailable|not found/i.test(message);
   const emptyFormats=!record.formats.count&&record.formats.httpStatus>=200&&record.formats.httpStatus<300;
-  if(restricted||transient||unavailable||emptyFormats){
+  if(restricted||upstreamRejected||invalidProviderMedia||emptyProviderMedia||transient||unavailable||emptyFormats){
    record.status='INCONCLUSIVE';
-   record.outcomeClass=restricted?'source_restricted':transient?'transient_provider_or_network_failure':unavailable?'source_unavailable':'no_usable_formats';
+   record.outcomeClass=restricted?'source_restricted':upstreamRejected?'upstream_request_rejected':invalidProviderMedia?'provider_invalid_media':emptyProviderMedia?'empty_provider_media_response':transient?'transient_provider_or_network_failure':unavailable?'source_unavailable':'no_usable_formats';
    report.summary.inconclusive++;
   }else{
    if(!record.formats.success)report.summary.formatFailures++;else report.summary.downloadFailures++;
