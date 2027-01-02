@@ -1803,7 +1803,7 @@ async function getInfo(url, platform, forceRefresh = false, signal = undefined, 
     const rawFormatsById = new Map((Array.isArray(output.formats) ? output.formats : [])
         .filter(format => format?.format_id != null && String(format.format_id).length > 0)
         .map(format => [String(format.format_id), format]));
-    const context = { providerName: 'yt-dlp', rawFormatsById, diagnosticId };
+    const context = { providerName: 'yt-dlp', rawFormatsById, rawInfo: output, diagnosticId };
     providerContextByData.set(data, context);
     rememberProviderContext(diagnosticId, data, context);
     console.info('[provider extraction success]', JSON.stringify({
@@ -2838,8 +2838,11 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                 const label = labelValue === undefined ? 'Formato del proveedor · calidad no verificada' : String(labelValue).trim();
                 const extValue = rawField(['ext'], providerFormat.ext ?? internalFormat.ext);
                 const ext = String(extValue ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
-                const width = rawPositiveField(['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], providerFormat.width ?? internalFormat.width);
-                const height = rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], providerFormat.height ?? internalFormat.height);
+                const reportedWidth = rawPositiveField(['width', 'videoWidth', 'resolutionWidth', 'video_width', 'resolution_width'], undefined);
+                const reportedHeight = rawPositiveField(['height', 'videoHeight', 'resolutionHeight', 'video_height', 'resolution_height'], undefined);
+                const qualityUnverified = !(Number(reportedWidth) > 0 && Number(reportedHeight) > 0);
+                const width = reportedWidth ?? providerFormat.width ?? internalFormat.width;
+                const height = reportedHeight ?? providerFormat.height ?? internalFormat.height;
                 const fps = rawPositiveField(['fps', 'frameRate', 'framerate', 'frame_rate', 'frame_rate_fps'], providerFormat.fps ?? internalFormat.fps);
                 const bitrateKbps = rawPositiveField(['bitrateKbps', 'bitrate_kbps'], providerFormat.bitrateKbps ?? internalFormat.bitrateKbps);
                 const videoCodec = normalizeCodecMetadata(rawField(['vcodec', 'videoCodec', 'video_codec'], providerFormat.videoCodec ?? providerFormat.vcodec ?? internalFormat.vcodec ?? internalFormat.videoCodec));
@@ -2890,6 +2893,7 @@ function buildPublicGenDownloadOptions(data, providerContext, url, diagnosticId)
                     ...(ext ? { ext } : {}),
                     ...(width !== undefined ? { width } : {}),
                     ...(height !== undefined ? { height } : {}),
+                    qualityUnverified,
                     ...(fps !== undefined ? { fps } : {}),
                     ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
                     ...(videoCodec !== undefined ? { videoCodec } : {}),
@@ -3190,6 +3194,21 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
     const uniqueSelectors = [...new Set(selectors)].slice(0, 1);
     const baseName = path.basename(outputTemplate).replace('.%(ext)s', '');
     const parentDir = path.dirname(outputTemplate);
+    const initialInfo = providerContext?.rawInfo;
+    const initialFormats = Array.isArray(initialInfo?.formats) ? initialInfo.formats : [];
+    if (!initialFormats.length || !providerContext?.rawFormatsById?.has(formatId)) {
+        throw new Error('La extracción inicial de yt-dlp ya no conserva el formato seleccionado. Vuelve a analizar el enlace.');
+    }
+    // Persist only inside this request's private temporary directory. This file
+    // contains the signed URLs from the first extraction and is never logged or exposed.
+    const initialInfoJson = JSON.stringify(initialInfo);
+    const initialInfoPath = path.join(parentDir, 'initial-extraction.info.json');
+    await fs.promises.writeFile(initialInfoPath, initialInfoJson, { flag: 'wx', mode: 0o600 });
+    console.info('[yt-dlp download using initial extraction]', JSON.stringify({
+        diagnosticId: providerContext.diagnosticId || null, platform,
+        formatIdPresent: true, rawFormatCount: initialFormats.length,
+        infoJsonBytes: Buffer.byteLength(initialInfoJson)
+    }));
     const startedAt = Date.now();
     let lastError;
 
@@ -3203,8 +3222,8 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
             '--no-warnings', '--no-playlist', '--no-part', '--no-overwrites',
             '--retries', '2', '--fragment-retries', '2', '--concurrent-fragments', '4',
             '--format', selector,
-            '--output', routeTemplate,
-            '--', url
+            '--load-info-json', initialInfoPath,
+            '--output', routeTemplate
         ];
         const base = buildBaseArgs(platform);
         if (base.jsRuntimes) args.unshift('--js-runtimes', base.jsRuntimes);
@@ -3215,7 +3234,7 @@ async function downloadWithHeight(url, platform, selected, outputTemplate, signa
             console.log('[download attempt]', JSON.stringify({
                 platform, height, attempt: i + 1, maxAttempts: uniqueSelectors.length, selector
             }));
-            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal });
+            await runBinary(args, { timeoutMs: 12 * 60 * 1000, signal, redactStderr: true });
             const names = (await fs.promises.readdir(routeDir)).filter(name =>
                 !name.endsWith('.part') && !name.endsWith('.ytdl') && !name.endsWith('.json')
             );
