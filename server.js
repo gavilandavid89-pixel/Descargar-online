@@ -27,6 +27,7 @@ const { createSelectionToken, readSelectionToken } = require('./selection-token'
 const { audioFormatFingerprint } = require('./audio-format-fingerprint');
 const { classifyMediaPrefix } = require('./media-response-signature');
 const { buildSeparateTrackMuxArgs } = require('./media-mux');
+const { downloadRequiredSeparateAudio } = require('./gendownload-split-audio');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -4477,26 +4478,21 @@ app.post('/api/download-best', async (req, res) => {
             if (received) {
                 let splitAudioPath = null;
                 if (selected.hasAudio === false && selected.canCombineAudio === true) {
-                    const audioCandidates = (providerContext?.providerAudioFormats || [])
-                        .filter(item => item?.url && isAllowedGenDownloadStreamUrl(item.url))
-                        .sort((a, b) => Number(b.bitrateKbps || 0) - Number(a.bitrateKbps || 0));
-                    const initialAudioFormat = audioCandidates[0];
-                    if (!initialAudioFormat) {
-                        throw new Error('El proveedor indicó que había audio separado, pero no entregó una pista de audio verificable.');
-                    }
-                    const audioExt = String(initialAudioFormat.ext || 'm4a').toLowerCase().match(/^[a-z0-9]{1,8}$/)?.[0] || 'm4a';
-                    splitAudioPath = path.join(providerDir, id + '-audio.' + audioExt);
                     updateDownloadJob(jobId, {
                         status: 'active', phase: 'descargando pista de audio', percent: 75,
                         message: 'Preparando el audio para combinarlo con el vídeo.'
                     });
-                    const audioDownload = await downloadGenDownloadAudio(
-                        initialAudioFormat.url, splitAudioPath, downloadAbortController.signal,
-                        { platform, formatId: initialAudioFormat.formatId }
-                    );
+                    splitAudioPath = await downloadRequiredSeparateAudio({
+                        selected,
+                        providerAudioFormats: providerContext?.providerAudioFormats,
+                        providerDir, id, platform,
+                        signal: downloadAbortController.signal,
+                        isAllowedUrl: isAllowedGenDownloadStreamUrl,
+                        downloadAudio: downloadGenDownloadAudio
+                    });
                     console.info('[video split audio received]', JSON.stringify({
-                        platform, formatId: initialAudioFormat.formatId,
-                        bytes: audioDownload.bytes, refreshed: false
+                        platform, separateAudioRequired: true, source: 'initial_gendownload_extraction',
+                        refreshed: false
                     }));
                 }
                 providerDownloadResult = { outputDir:providerDir, route:'gendownload-secure-server-download',
