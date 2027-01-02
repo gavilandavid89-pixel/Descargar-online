@@ -148,3 +148,43 @@ En esa misma auditoría, ocho extracciones directas consecutivas (YouTube Shorts
 El diagnóstico ahora consulta nueve casos secuenciales: mantiene X, repite YouTube y TikTok, añade un control Redgifs que ya había funcionado y utiliza un vídeo de YouTube publicado como ejemplo en la documentación oficial. También registra explícitamente los campos de salud ausentes y resume los formatos realmente utilizables. Si no confirma ninguna extracción con enlaces utilizables, el workflow termina en error después de guardar el artefacto: un diagnóstico fallido ya no aparece como CI verde.
 
 El E2E de proveedores también exige al menos una descarga validada por cada plataforma configurada. Los resultados inconclusos se conservan como inconclusos y no cuentan como cobertura exitosa.
+
+
+## Re-auditoría integral del 2 de enero de 2027
+
+Esta sección sustituye cualquier conclusión anterior que afirme que GenDownload no respondió en todas las consultas. Se basa en el artefacto `gendownload-upstream-diagnostic.zip` del run `53192598672` y en el E2E de descargas del run `53192598719`.
+
+### API oficial y observabilidad
+
+- La documentación pública oficial describe `POST /api/extract`, `GET /api/stream` y `GET /api/health`. Indica que los enlaces pueden ser CDN directos o URLs de streaming del propio servicio.
+- En la auditoría, `/api/health` respondió HTTP 200 y 11 bytes (`{"ok":true}`), pero no publicó `queue` ni `proxyPool`. No podemos atribuir las latencias a saturación de cola o a proxies sin esa telemetría.
+- Nueve solicitudes independientes de diagnóstico: ocho respuestas HTTP 200 con formatos utilizables y una HTTP 422. Los tiempos de cabeceras observados variaron entre aproximadamente 316 ms y 54,4 s. La extracción puede funcionar y, aun así, ser muy lenta; no se debe confundir ese tiempo con la transferencia del archivo.
+- La lista pública de sitios de GenDownload declara más de 1.600 sitios e incluye varios de los dominios auditados. Esa lista no demuestra que cada publicación concreta siga accesible ni garantiza que cada respuesta de su backend sea válida.
+
+### Hallazgos clasificados por fase
+
+| Fase | Evidencia observada | Interpretación |
+|---|---|---|
+| Extracción | HTTP 422 y mensaje upstream `Could not fetch this link. Please check it and try again.` | Rechazo/no obtención por GenDownload. No demuestra por sí solo que el sitio no sea compatible. |
+| Extracción | HTTP 200 y formatos presentes | La extracción sí entregó recursos; no demuestra que los enlaces sigan transfiriendo un archivo válido. |
+| Transferencia | TCP y TLS completados rápidamente, pero sin cabeceras HTTP dentro del límite de 45 s | El bloqueo ocurrió después de conectar con el host multimedia. No es evidencia de fallo DNS/TLS. |
+| Transferencia/archivo | X: HTTP 200, MIME `video/mp4`, 43.052 bytes; FFprobe no encontró `moov` y emitió advertencia HLS | Respuesta incompatible con el archivo MP4 anunciado. Es compatible con un manifiesto HLS mal etiquetado, pero el cuerpo original no se conservó y esa hipótesis no debe presentarse como confirmada. |
+| Descarga yt-dlp | adult_extra: extracción con 8 formatos y archivo final vacío | La ruta de descarga volvía a invocar yt-dlp con la URL, en vez de consumir el JSON de la extracción inicial. |
+
+### Correcciones aplicadas en esta rama
+
+- Opción 1 conserva el JSON completo de la extracción inicial y descarga mediante `--load-info-json`. No vuelve a resolver la publicación al pulsar una calidad. El archivo temporal se crea con permisos privados y no se imprimen sus URLs firmadas.
+- La prueba E2E ahora cuenta los intentos de extracción de yt-dlp y exige que se reutilice una vez el contexto inicial.
+- Las opciones originales de GenDownload exponen `qualityUnverified` cuando faltan dimensiones reales. La etiqueta de resolución puede seguir apareciendo, pero no se confunde con dimensiones verificadas.
+- La firma inicial del archivo transferido se inspecciona localmente. Los manifiestos HLS y respuestas de texto no se entregan como si fueran vídeos MP4; se registran con un código de error específico.
+- La prueba diferencia rechazos HTTP 422 del proveedor, respuestas multimedia inválidas y archivos vacíos de los fallos de lógica internos. Estos casos se conservan como inconclusos con su causa; la ausencia de una descarga válida para una plataforma sigue impidiendo declarar cobertura completa.
+- No se incorporó fallback entre opciones, renovación de URLs, reintento con otro formato, FFprobe remoto ni ampliación genérica de hosts permitidos.
+
+### Pendientes de validación
+
+- Confirmar en CI que `--load-info-json` descarga correctamente formatos reales y que la cuenta de extracciones permanece en uno.
+- Ejecutar de nuevo el caso X para comprobar si el prefijo real empieza por `#EXTM3U`. Si no, conservar el diagnóstico de archivo inválido sin afirmar que sea HLS.
+- Obtener muestras recientes y públicamente accesibles para cada plataforma que recibió HTTP 422. Hasta entonces, la compatibilidad de esos casos permanece sin confirmar.
+- Solicitar/consultar al proveedor telemetría real de cola y proxies; el endpoint de salud observado no la entregó.
+- Repetir transferencias de YouTube/Instagram para distinguir latencia intermitente del stream de expiración o invalidez del enlace firmado. No renovar enlaces automáticamente.
+
