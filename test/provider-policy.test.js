@@ -356,6 +356,11 @@ test('el servidor solo une pistas separadas como último recurso', () => {
     assert.match(source, /selected\.hasAudio === false && selected\.canCombineAudio === true/);
     assert.match(source, /formatId \+ '\+bestaudio'/);
     assert.match(source, /video-audio-last-resort-mux/);
+    // GenDownload raw selections must still download and mux a separately returned audio track.
+    assert.match(source, /if \(selected\.hasAudio === false && selected\.canCombineAudio === true\) \{/);
+    assert.doesNotMatch(source, /selected\.hasAudio === false && selected\.canCombineAudio === true && selected\.providerRawSelection !== true/);
+    assert.match(source, /if \(videoFile\.audio\) \{/);
+    assert.doesNotMatch(source, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
     assert.match(source, /-c', 'copy'/);
     assert.match(source, /No existe una pista de audio separada verificable/);
 });
