@@ -56,7 +56,8 @@ test('Opción 2 no inventa resolución ni audio para formatos originales incompl
     assert.match(server, /rawPositiveField\(\['height', 'videoHeight'/);
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8'), /if \(format\.hasAudio === false\) details\.push\('Sin audio'\)/);
     assert.match(server, /selected\.providerRawSelection = true/);
-    assert.match(server, /if \(videoFile\.audio \|\| selected\.providerRawSelection === true\)/);
+    assert.match(server, /if \(selected\.hasAudio === false && selected\.canCombineAudio === true\) \{/);
+    assert.match(server, /if \(videoFile\.audio\) \{/);
 });
 
 test('GenDownload puede entregar directamente un vídeo mudo si el enlace es seguro y progresivo', () => {
