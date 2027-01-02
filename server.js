@@ -25,6 +25,7 @@ const { enrichTikTokCreatorPage, getTikTokCreatorFromVideoUrl, isTikTokVideoUrl,
 const { getProviderUrlExpiresAt, getTemporaryPermissionExpiresAt } = require('./download-expiration');
 const { createSelectionToken, readSelectionToken } = require('./selection-token');
 const { audioFormatFingerprint } = require('./audio-format-fingerprint');
+const { classifyMediaPrefix } = require('./media-response-signature');
 
 const app = express();
 const pipelineAsync = promisify(pipeline);
@@ -1877,6 +1878,18 @@ function buildGenDownloadPublicError(error) {
         code === 'GENDOWNLOAD_UNEXPECTED_CONTENT_TYPE') {
         return { status: 502, body: {
             error: 'El enlace multimedia de GenDownload no superó la validación de seguridad o contenido.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_HLS_MANIFEST_UNSUPPORTED') {
+        return { status: 502, body: {
+            error: 'GenDownload devolvió una lista HLS en lugar del archivo de vídeo solicitado. No se entregó un archivo inválido.',
+            failureCode: code
+        } };
+    }
+    if (code === 'GENDOWNLOAD_NON_MEDIA_RESPONSE') {
+        return { status: 502, body: {
+            error: 'GenDownload devolvió una respuesta que no es un archivo multimedia.',
             failureCode: code
         } };
     }
@@ -4409,6 +4422,34 @@ app.post('/api/download-best', async (req, res) => {
                             extension: detectedExtension
                         }));
                     }
+                }
+                const signatureHandle = await fs.promises.open(providerPath, 'r');
+                const signatureBuffer = Buffer.alloc(8192);
+                let signatureBytes = 0;
+                try {
+                    ({ bytesRead: signatureBytes } = await signatureHandle.read(signatureBuffer, 0, signatureBuffer.length, 0));
+                } finally {
+                    await signatureHandle.close();
+                }
+                const mediaSignature = classifyMediaPrefix(signatureBuffer.subarray(0, signatureBytes));
+                console.info('[provider media signature]', JSON.stringify({
+                    provider: 'gendownload', platform, sourceHost: received.sourceHost,
+                    bytes: received.bytes, contentType: received.contentType || null,
+                    signature: mediaSignature.kind, marker: mediaSignature.marker
+                }));
+                if (mediaSignature.kind === 'hls-manifest') {
+                    const error = new Error('GenDownload devolvió una lista HLS en lugar del archivo de vídeo.');
+                    error.code = 'GENDOWNLOAD_HLS_MANIFEST_UNSUPPORTED';
+                    error.phase = 'media_validation';
+                    error.providerError = 'hls_manifest_returned_as_video';
+                    throw error;
+                }
+                if (mediaSignature.kind === 'non-media-response') {
+                    const error = new Error('GenDownload devolvió una respuesta de texto en lugar de un archivo multimedia.');
+                    error.code = 'GENDOWNLOAD_NON_MEDIA_RESPONSE';
+                    error.phase = 'media_validation';
+                    error.providerError = 'non_media_response_body';
+                    throw error;
                 }
                 const providerStat = await fs.promises.lstat(providerPath);
                 if (!providerStat.isFile() || providerStat.isSymbolicLink() || providerStat.size !== received.bytes || providerStat.size <= 0) {
